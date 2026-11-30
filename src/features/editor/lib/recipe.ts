@@ -214,6 +214,19 @@ export interface DraftRecipe {
   zones?: Zone[];
 }
 
+/** A second layer on the other side of the face centre line. X and rotation flip; the words and the artwork stay. */
+export function mirroredLayer(layer: Layer, id: string): Layer {
+  const copy = JSON.parse(JSON.stringify(layer)) as Layer;
+  copy.id = id;
+  copy.placement = {
+    ...copy.placement,
+    centre_mm: { x: -layer.placement.centre_mm.x, y: layer.placement.centre_mm.y },
+    rotation_deg: -layer.placement.rotation_deg,
+    arc_position_deg: -layer.placement.arc_position_deg,
+  };
+  return copy;
+}
+
 export function layerOpacity(layer: { opacity?: number }): number {
   const value = layer.opacity;
   if (typeof value !== "number" || !Number.isFinite(value)) return 1;

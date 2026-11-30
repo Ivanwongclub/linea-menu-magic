@@ -24,6 +24,7 @@ const LAYOUTS: { value: TextLayout; label: string }[] = [
 function LayerLook({ layer }: { layer: Layer }) {
   const { t } = useI18n();
   const updateLayer = useEditorStore((s) => s.updateLayer);
+  const mirrorLayer = useEditorStore((s) => s.mirrorLayer);
   const commit = useEditorStore((s) => s.commit);
   const beginDrag = useEditorStore((s) => s.beginDrag);
   const endDrag = useEditorStore((s) => s.endDrag);
@@ -58,6 +59,14 @@ function LayerLook({ layer }: { layer: Layer }) {
         className="w-full border border-foreground py-1.5 text-xs tracking-[0.05em] text-foreground hover:bg-secondary disabled:opacity-40"
       >
         {t("editor.branding.alignCenter")}
+      </button>
+      <button
+        type="button"
+        data-testid="mirror-layer"
+        onClick={() => mirrorLayer(layer.id)}
+        className="w-full border border-foreground py-1.5 text-xs tracking-[0.05em] text-foreground hover:bg-secondary"
+      >
+        {t("editor.branding.mirrorOtherSide")}
       </button>
     </div>
   );

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { applyLayerPatch, applyLayerStyle, copyLayerStyle, emptyRecipe, scaleLayers, type DraftRecipe, type Layer, type LayerPatch, type Zone } from "../lib/recipe.ts";
+import { applyLayerPatch, applyLayerStyle, copyLayerStyle, emptyRecipe, mirroredLayer, scaleLayers, type DraftRecipe, type Layer, type LayerPatch, type Zone } from "../lib/recipe.ts";
 import type { FaceTransform } from "../lib/recoveredPlacement";
 import type { PendingLogo } from "../hooks/useLogoAssets";
 import type { PartsReport } from "../components/EditorModel";
@@ -8,6 +8,7 @@ import { applyPartStyleClip, capturePartStyle, visiblePartHex, applyScopedColour
 import type { ColourGradient } from "../lib/gradient.ts";
 import { putPaintGroup, removePaintGroup as deletePaintGroup, pruneGroupLayer, moveGroupMember, type PaintGroup, type PaintGroupMember } from "../lib/paintGroups.ts";
 import { normalizeHex } from "../lib/pantone.ts";
+import { randomUUID } from "@/lib/uuid";
 
 export type WireframeLineStyle = "solid" | "dashed" | "dotted";
 
@@ -211,6 +212,8 @@ interface EditorState {
   /** Phase 6b R1: the factory's own lettering, as a Parts row rather than a staff toggle. */
   setOriginalLettering: (visible: boolean) => void;
   addLayer: (layer: Layer, pendingLogo?: PendingLogo) => void;
+  /** One undo step: a copy of this layer, flipped across the face centre line. */
+  mirrorLayer: (id: string) => void;
   /** A live edit; call `commit` when it is done. */
   updateLayer: (id: string, patch: LayerPatch) => void;
   /** One undo step: this layer's look goes onto every other layer. Raster ids stay printed. */
@@ -482,6 +485,18 @@ export const useEditorStore = create<EditorState>((set) => ({
       selection: { kind: "layer", id: layer.id },
       ...(pendingLogo ? { pendingLogos: { ...s.pendingLogos, [layer.id]: pendingLogo } } : {}),
     })),
+  mirrorLayer: (id) =>
+    set((s) => {
+      const layer = s.recipe.layers.find((item) => item.id === id);
+      if (!layer) return s;
+      const copy = mirroredLayer(layer, randomUUID());
+      const pending = s.pendingLogos[id];
+      return {
+        ...discrete(s, (r) => ({ ...r, layers: [...r.layers, copy] })),
+        selection: { kind: "layer", id: copy.id },
+        ...(pending ? { pendingLogos: { ...s.pendingLogos, [copy.id]: pending } } : {}),
+      };
+    }),
   updateLayer: (id, patch) =>
     set((s) => ({ recipe: { ...s.recipe, layers: s.recipe.layers.map((l) => (l.id === id ? applyLayerPatch(l, patch) : l)) } })),
   copyPartStyle: (index) =>
