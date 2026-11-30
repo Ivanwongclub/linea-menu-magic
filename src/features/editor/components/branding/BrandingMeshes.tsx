@@ -5,7 +5,7 @@ import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
 import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
 import { loadBundledFont } from "../../lib/fonts";
 import { glyphChar, layoutText, type TypefaceMetrics } from "../../lib/textLayout";
-import { isLogoLayer, isTextLayer, layerAppearance, layerRelief, logoHeightMm, type Layer, type LayerAppearance, type LayerRelief } from "../../lib/recipe";
+import { isLogoLayer, isTextLayer, layerAppearance, layerOpacity, layerRelief, logoHeightMm, type Layer, type LayerAppearance, type LayerRelief } from "../../lib/recipe";
 import { logoOutlines, parseLogoSvg, type LogoArtwork } from "../../lib/logoGeometry";
 import type { LogoSource } from "../../hooks/useLogoAssets";
 import { glyphOutlines } from "../../lib/glyphOutlines";
@@ -412,6 +412,28 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
     const reliefs = new Map<string, ReliefReport>();
     const built: THREE.BufferGeometry[] = [];
     const tintedRasters: THREE.MeshPhysicalMaterial[] = [];
+    const faded: THREE.Material[] = [];
+    const fadeHolder = (holder: THREE.Object3D, opacity: number) => {
+      if (opacity >= 0.999) return;
+      holder.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const current = mesh.material;
+        const list = Array.isArray(current) ? current : [current];
+        const next = list.map((entry) => {
+          if (entry === materials.mask || entry === materials.punch) return entry;
+          const clone = (entry as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial
+            ? clonePatched(entry as THREE.MeshPhysicalMaterial)
+            : entry.clone();
+          clone.transparent = true;
+          clone.opacity = opacity;
+          clone.depthWrite = false;
+          faded.push(clone);
+          return clone;
+        });
+        mesh.material = Array.isArray(current) ? next : next[0];
+      });
+    };
 
     /** The highest surface under a set of face-frame points (a logo's footprint). */
     const surfaceUnder = (points: [number, number][]) => {
@@ -493,6 +515,7 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
         // depth, so nothing is extruded and nothing is carved.
         const geometry = cached(`${key}|printed|flat`, () => openingGeometry(outlines));
         holder.add(new THREE.Mesh(geometry, materials.decal(own)));
+        fadeHolder(holder, layerOpacity(layer));
         return holder;
       }
       if (relief.type === "emboss") {
@@ -501,6 +524,7 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
         const box = geometry.boundingBox as THREE.Box3;
         entry.heightMm = span(entry.heightMm, box.max.z, box.max.z);
         holder.add(new THREE.Mesh(geometry, own));
+        fadeHolder(holder, layerOpacity(layer));
         return holder;
       }
       const opening = cached(`${key}|${reliefKey(relief)}|opening`, () => openingGeometry(outlines));
@@ -518,6 +542,7 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
       const floorMesh = new THREE.Mesh(floor, interior);
       floorMesh.renderOrder = ORDER.interior;
       holder.add(mask, punch, wallMesh, floorMesh);
+      fadeHolder(holder, layerOpacity(layer));
       floor.computeBoundingBox();
       walls.computeBoundingBox();
       const floorBox = floor.boundingBox as THREE.Box3;
@@ -561,6 +586,7 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
             tintedRasters.push(raster);
           }
           holder.add(new THREE.Mesh(geometry, raster));
+          fadeHolder(holder, layerOpacity(layer));
         } else {
           const artwork = logoArtwork(source.svg);
           if (!artwork) continue;
@@ -701,6 +727,7 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
     return () => {
       for (const geometry of built) geometry.dispose();
       for (const raster of tintedRasters) raster.dispose();
+      for (const material of faded) material.dispose();
     };
   }, [group, layers, logoSources, model, fonts, faceZ, material, layerMaterials, baseColourHex, baseGradient, gradientBounds, paintGroups, groupPaints, groupBounds, partGradientBounds, materials, textureVersion, onGroupReady, onReport]);
 

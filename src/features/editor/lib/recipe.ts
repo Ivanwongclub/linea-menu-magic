@@ -36,6 +36,8 @@ export interface LayerPlacement {
 interface LayerCommon {
   id: string;
   visible: boolean;
+  /** 0–1. Absent means fully opaque, so older recipes stay unchanged. */
+  opacity?: number;
   placement: LayerPlacement;
   /**
    * Phase 5 renders and edits it. 4j fills it only from a recovered
@@ -212,8 +214,15 @@ export interface DraftRecipe {
   zones?: Zone[];
 }
 
+export function layerOpacity(layer: { opacity?: number }): number {
+  const value = layer.opacity;
+  if (typeof value !== "number" || !Number.isFinite(value)) return 1;
+  return Math.min(1, Math.max(0, value));
+}
+
 export interface LayerPatch {
   visible?: boolean;
+  opacity?: number;
   content?: (Partial<Omit<TextLayer["content"], "font">> & { font?: TextLayer["content"]["font"] }) | Partial<LogoLayer["content"]>;
   style?: Partial<TextLayer["style"]>;
   placement?: Partial<Omit<LayerPlacement, "centre_mm">> & { centre_mm?: LayerPlacement["centre_mm"] };
@@ -300,7 +309,11 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
 /** A layer as v3 stores it: relief and appearance both present and agreeing. */
 export function upgradeLayer(layer: Layer): Layer {
   const { relief, appearance } = reconcileAppearance(layerRelief(layer), layerAppearance(layer), "relief");
-  return { ...layer, relief, appearance: normalizeAppearanceColour(appearance), fill: null };
+  const opacity = layerOpacity(layer);
+  const next: Layer = { ...layer, relief, appearance: normalizeAppearanceColour(appearance), fill: null };
+  if (opacity < 1) next.opacity = opacity;
+  else delete next.opacity;
+  return next;
 }
 
 function normalizeAppearanceColour(appearance: LayerAppearance): LayerAppearance {
@@ -412,6 +425,7 @@ function markEdited(layer: Layer, patch: LayerPatch): Layer["provenance"] {
 export interface LayerStyleCopy {
   appearance: LayerAppearance;
   relief: LayerRelief;
+  opacity: number;
   /** Present only when the source is text, and applied only onto other text. */
   text?: { style: TextLayer["style"]; fontKey: string };
 }
@@ -430,6 +444,7 @@ export function copyLayerStyle(layer: Layer): LayerStyleCopy {
   return {
     appearance: cloneAppearance(layerAppearance(layer)),
     relief: { ...layerRelief(layer) },
+    opacity: layerOpacity(layer),
     ...(isTextLayer(layer) ? { text: { style: { ...layer.style }, fontKey: layer.content.font.key } } : {}),
   };
 }
@@ -447,6 +462,7 @@ export function applyLayerStyle(layer: Layer, style: LayerStyleCopy, raster: boo
   }
   const reconciled = reconcileAppearance(relief, appearance, "appearance");
   const next = applyLayerPatch(layer, {
+    opacity: style.opacity,
     relief: reconciled.relief,
     appearance: reconciled.appearance,
     ...(style.text && isTextLayer(layer) ? { style: { ...style.text.style }, content: { font: { source: "bundled", key: style.text.fontKey } } } : {}),
@@ -465,6 +481,7 @@ export function applyLayerPatch<T extends Layer>(layer: T, patch: LayerPatch): T
   return {
     ...layer,
     ...(patch.visible !== undefined ? { visible: patch.visible } : {}),
+    ...(patch.opacity !== undefined ? { opacity: layerOpacity({ opacity: patch.opacity }) } : {}),
     content: { ...layer.content, ...patch.content },
     style: { ...layer.style, ...patch.style },
     placement: { ...layer.placement, ...patch.placement },

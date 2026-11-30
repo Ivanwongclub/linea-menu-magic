@@ -2,7 +2,8 @@ import { useI18n } from "@/features/i18n/I18nProvider";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useEditorStore } from "../../store/useEditorStore";
 import { BUNDLED_FONTS } from "../../lib/fonts";
-import { isLogoLayer, type Layer, type TextLayout } from "../../lib/recipe";
+import { isLogoLayer, layerOpacity, type Layer, type TextLayout } from "../../lib/recipe";
+import { ValueSlider } from "../controls/ValueSlider";
 import { cn } from "@/lib/utils";
 import { PositionAndCurve } from "./PositionAndCurve";
 import { LayerTextInput } from "./LayerTextInput";
@@ -20,6 +21,48 @@ const LAYOUTS: { value: TextLayout; label: string }[] = [
   { value: "circle", label: "editor.branding.layoutCircular" },
 ];
 
+function LayerLook({ layer }: { layer: Layer }) {
+  const { t } = useI18n();
+  const updateLayer = useEditorStore((s) => s.updateLayer);
+  const commit = useEditorStore((s) => s.commit);
+  const beginDrag = useEditorStore((s) => s.beginDrag);
+  const endDrag = useEditorStore((s) => s.endDrag);
+  const centered = layer.placement.centre_mm.x === 0;
+
+  return (
+    <div className="space-y-3">
+      <ValueSlider
+        id={`opacity-${layer.id}`}
+        testId="layer-opacity"
+        label={t("editor.branding.opacity")}
+        unit="pct"
+        value={Math.round(layerOpacity(layer) * 100)}
+        min={0}
+        max={100}
+        hardMin={0}
+        hardMax={100}
+        step={1}
+        onChange={(percent) => updateLayer(layer.id, { opacity: percent / 100 })}
+        onCommit={commit}
+        onDragStart={beginDrag}
+        onDragEnd={endDrag}
+      />
+      <button
+        type="button"
+        data-testid="align-center-line"
+        disabled={centered}
+        onClick={() => {
+          updateLayer(layer.id, { placement: { centre_mm: { x: 0, y: layer.placement.centre_mm.y } } });
+          commit();
+        }}
+        className="w-full border border-foreground py-1.5 text-xs tracking-[0.05em] text-foreground hover:bg-secondary disabled:opacity-40"
+      >
+        {t("editor.branding.alignCenter")}
+      </button>
+    </div>
+  );
+}
+
 export function LayerProperties({ layer, faceDiameterMm }: { layer: Layer; faceDiameterMm: number }) {
   const { t } = useI18n();
   const updateLayer = useEditorStore((s) => s.updateLayer);
@@ -30,6 +73,7 @@ export function LayerProperties({ layer, faceDiameterMm }: { layer: Layer; faceD
     return (
       <div className="space-y-4 pt-1" data-testid="logo-layer-editor">
         <CopyLayerStyleButton layerId={layer.id} />
+        <LayerLook layer={layer} />
         <PositionAndCurve layer={layer} faceDiameterMm={faceDiameterMm} />
       </div>
     );
@@ -38,6 +82,7 @@ export function LayerProperties({ layer, faceDiameterMm }: { layer: Layer; faceD
   return (
     <div className="space-y-4 pt-1" data-testid="text-layer-editor">
       <CopyLayerStyleButton layerId={layer.id} />
+      <LayerLook layer={layer} />
       <div className="space-y-1">
         <label htmlFor={`text-${layer.id}`} className={FIELD_LABEL}>
           {t("editor.branding.text")}

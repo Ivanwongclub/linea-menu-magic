@@ -34,7 +34,7 @@ const FIELD_LABEL = "text-[11px] uppercase tracking-[0.12em] text-muted-foregrou
  * `onChange` — no local copy to drift.
  */
 export function ValueSlider({ id, label, value, min, max, unit, onChange, onCommit, onDragStart, onDragEnd, hardMin, hardMax, exclusiveMin, step, testId }: ValueSliderProps) {
-  const snap = step ?? (unit === "mm" ? 0.01 : 0.1);
+  const snap = step ?? (unit === "mm" ? 0.01 : unit === "pct" ? 1 : 0.1);
   const { trackRef, valueAt } = useTrackPointer(min, max, snap);
   const percent = percentOf(value, min, max);
 
