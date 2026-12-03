@@ -22,7 +22,7 @@ export function withSmoothNormals(geometry: THREE.BufferGeometry): THREE.BufferG
  * side of it is the one carrying more geometry (relief lettering is dense).
  */
 export function decoratedFaceRotation(object: THREE.Object3D): THREE.Quaternion {
-  const box = new THREE.Box3().setFromObject(object);
+  const box = new THREE.Box3().setFromObject(object, true);
   const size = box.getSize(new THREE.Vector3());
   const axis = size.x <= size.y && size.x <= size.z ? 0 : size.y <= size.z ? 1 : 2;
   const min = box.min.getComponent(axis);

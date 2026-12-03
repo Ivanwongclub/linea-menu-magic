@@ -27,6 +27,7 @@ import { useLayerMaterials } from "../hooks/useLayerMaterials";
 import { zoneStyleFor } from "../lib/finishMaterial";
 import { zonesSentence } from "../lib/zones";
 import { finishMarketingName } from "@/features/finishes/finishAxisLine";
+import { hasSourceMaterials } from "../lib/catalogueModel";
 
 
 interface EditorViewportProps {
@@ -159,12 +160,14 @@ export function EditorViewport({
   // process's own tolerances come with the same query.
   const { data: publicFinishes } = usePublicFinishes();
   const layerMaterials = useLayerMaterials(layers, publicFinishes);
-  const { language } = useI18n();
+  const { language, t } = useI18n();
   // Phase 6b: parts and zones come from the recipe, and the zones' styles from
   // the same public-finish query the appearance picker uses.
   const hiddenGroups = useEditorStore(selectHiddenGroups);
   const zones = useEditorStore(selectZones);
   const originalLettering = useEditorStore((s) => s.recipe.view.original_lettering === true);
+  const originalMaterials = useEditorStore((s) => s.recipe.view.original_materials === true);
+  const setOriginalMaterials = useEditorStore((s) => s.setOriginalMaterials);
   const partsReport = useEditorStore((s) => s.partsReport);
   const setPartsReport = useEditorStore((s) => s.setPartsReport);
   const [occlusionState, setOcclusionState] = useState<"idle" | "pending" | "ready">("idle");
@@ -221,6 +224,8 @@ export function EditorViewport({
   }
 
   const url = supabase.storage.from("product-models").getPublicUrl(modelStoragePath).data.publicUrl;
+  const canShowSourceMaterials = hasSourceMaterials(modelStoragePath) && zones.length === 0;
+  const sourceMaterials = canShowSourceMaterials && originalMaterials;
 
   // Transparent canvas over the site's secondary token: the backdrop is the
   // design system's own colour, never tone-mapped (R2).
@@ -229,6 +234,7 @@ export function EditorViewport({
     <div
       className="relative flex-1 min-h-0 overflow-hidden bg-secondary"
       data-testid="editor-viewport"
+      data-material-mode={sourceMaterials ? "source" : "catalogue"}
       data-model-size-mm={modelSizeMm != null ? modelSizeMm.toFixed(2) : undefined}
       // Scene read-backs for the text scenarios: the rendered glyphs and the no-mirroring check.
       data-glyph-count={textReport?.glyphMeshCount}
@@ -286,6 +292,7 @@ export function EditorViewport({
             isMetal={isMetal}
             finish={finish}
             colour={colour}
+            sourceMaterials={sourceMaterials}
             controlsRef={controlsRef}
             onModelSizeMm={setModelSizeMm}
             onRulerMeasurements={ruler ? setRulerMeasurements : undefined}
@@ -343,6 +350,16 @@ export function EditorViewport({
           onZoomToFit={onZoomToFit}
           canFit={partsReport != null}
         />
+      )}
+      {!calibration && canShowSourceMaterials && (
+        <button
+          type="button"
+          aria-pressed={sourceMaterials}
+          className="absolute left-3 top-3 z-10 border border-border bg-background/90 px-2.5 py-1.5 text-xs aria-pressed:border-foreground aria-pressed:font-semibold"
+          onClick={() => setOriginalMaterials(!sourceMaterials)}
+        >
+          {t("editor.viewport.sourceMaterials")}
+        </button>
       )}
       </div>
     </>

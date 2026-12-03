@@ -3,7 +3,9 @@ import { Canvas, useLoader, useThree, type ThreeEvent } from "@react-three/fiber
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
-import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
+import { CatalogueModelLoader, hasSourceMaterials, modelUnitLabel } from "@/features/editor/lib/catalogueModel";
+import { ProceduralStudio } from "@/features/editor/components/ProceduralStudio";
+import { cornersOf } from "@/features/editor/lib/framing";
 import { decoratedFaceRotation, withSmoothNormals } from "@/features/editor/lib/prepareModel";
 import type { BrandingReference } from "@/features/admin/lib/brandingRecovery";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -51,7 +53,9 @@ function worldVertices(group: THREE.Object3D): THREE.Vector3[] {
  * with it).
  */
 function frameToPoints(camera: THREE.PerspectiveCamera, points: THREE.Vector3[], center: THREE.Vector3, direction: THREE.Vector3, fill: number) {
-  let distance = Math.max(...points.map((p) => p.distanceTo(center)), 1) * 2;
+  let radius = 0;
+  for (const point of points) radius = Math.max(radius, point.distanceTo(center));
+  let distance = radius * 2;
   const ndc = new THREE.Vector3();
   for (let i = 0; i < 8; i++) {
     camera.position.copy(center).addScaledVector(direction, distance);
@@ -122,20 +126,21 @@ function PreviewModel({
   onReady: () => void;
   onReport: (report: PreviewSceneReport) => void;
 }) {
-  const obj = useLoader(OBJLoader, url);
-  const { camera } = useThree();
+  const source = useLoader(CatalogueModelLoader, url);
+  const showSourceMaterials = hasSourceMaterials(url);
+  const { camera, invalidate } = useThree();
 
   const prepared = useMemo(() => {
-    const group = obj.clone(true);
+    const group = source.clone(true);
     group.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (mesh.isMesh) mesh.geometry = withSmoothNormals(mesh.geometry);
     });
     group.quaternion.copy(decoratedFaceRotation(group));
-    const box = new THREE.Box3().setFromObject(group);
+    const box = new THREE.Box3().setFromObject(group, true);
     group.position.sub(box.getCenter(new THREE.Vector3()));
     return group;
-  }, [obj]);
+  }, [source]);
 
   const material = useMemo(() => new THREE.MeshStandardMaterial({ color: "#9a9a9a", roughness: 0.6, metalness: 0.1 }), []);
   const highlight = useMemo(() => new THREE.MeshStandardMaterial({ color: tokenColour("--primary", "#0a0a0a"), roughness: 0.5, metalness: 0.1 }), []);
@@ -151,17 +156,19 @@ function PreviewModel({
     const marked = new Set(highlightKey ? highlightKey.split(",").map(Number) : []);
     // Direct mesh children in file order — the same indexing as `model_branding_groups`.
     const meshes = prepared.children.filter((child) => (child as THREE.Mesh).isMesh) as THREE.Mesh[];
+    const originals = source.children.filter((child) => child instanceof THREE.Mesh);
     let tinted = 0;
     let hidden = 0;
     meshes.forEach((mesh, index) => {
       const isMarked = marked.has(index);
-      mesh.material = isMarked ? highlight : material;
+      mesh.material = isMarked && !hideHighlighted ? highlight : showSourceMaterials ? originals[index].material : material;
       mesh.visible = !(isMarked && hideHighlighted);
       if (isMarked && mesh.visible) tinted++;
       if (!mesh.visible) hidden++;
     });
     onReport({ meshes: meshes.length, tinted, hidden });
-  }, [prepared, material, highlight, highlightKey, hideHighlighted, onReport]);
+    invalidate();
+  }, [source, prepared, material, highlight, highlightKey, hideHighlighted, onReport, showSourceMaterials, invalidate]);
 
   useEffect(() => onReady(), [prepared, onReady]);
 
@@ -169,8 +176,12 @@ function PreviewModel({
   // a fixed camera distance would render a small button as a speck (and
   // waste most of the two-point calibration click's pixel precision).
   useEffect(() => {
-    const points = worldVertices(prepared);
-    const center = new THREE.Box3().setFromObject(prepared).getCenter(new THREE.Vector3());
+    const box = new THREE.Box3().setFromObject(prepared, true);
+    const { min, max } = box;
+    const points = modelUnitLabel(url) === "STL"
+      ? cornersOf({ minX: min.x, maxX: max.x, minY: min.y, maxY: max.y, minZ: min.z, maxZ: max.z })
+      : worldVertices(prepared);
+    const center = box.getCenter(new THREE.Vector3());
     const distance = frameToPoints(camera as THREE.PerspectiveCamera, points, center, CAMERA_DIRECTION, VIEWPORT_FILL);
     camera.near = distance / 100;
     camera.far = distance * 100;
@@ -182,7 +193,8 @@ function PreviewModel({
       controls.maxDistance = distance * 4;
       controls.update();
     }
-  }, [prepared, camera, controlsRef]);
+    invalidate();
+  }, [prepared, camera, controlsRef, url, invalidate]);
 
   return (
     <>
@@ -245,9 +257,10 @@ function RecoveredRing({ reference, prepared }: { reference: BrandingReference; 
 }
 
 function PointMarker({ point }: { point: THREE.Vector3 }) {
+  const camera = useThree((state) => state.camera);
   return (
     <mesh position={point}>
-      <sphereGeometry args={[0.15, 12, 12]} />
+      <sphereGeometry args={[camera.near * 0.4, 12, 12]} />
       <meshBasicMaterial color="#e11d48" depthTest={false} />
     </mesh>
   );
@@ -278,7 +291,8 @@ export default function ProductModelPreview({
       data-tinted={report?.tinted}
       data-hidden={report?.hidden}
     >
-      <Canvas camera={{ fov: FOV_DEG, position: [0, 0, 25] }}>
+      <Canvas camera={{ fov: FOV_DEG, position: [0, 0, 25] }} frameloop="demand">
+        {hasSourceMaterials(url) && <ProceduralStudio />}
         <ambientLight intensity={0.6} />
         <directionalLight position={[5, 10, 7]} intensity={1} />
         <Suspense fallback={null}>

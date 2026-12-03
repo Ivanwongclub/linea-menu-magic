@@ -189,7 +189,7 @@ export interface DraftRecipe {
   size_variant_id: string | null;
   finish_id: string | null;
   colour_id: string | null;
-  view: { ruler: boolean; original_lettering?: boolean };
+  view: { ruler: boolean; original_lettering?: boolean; original_materials?: boolean };
   layers: Layer[];
   /** Phase 6b R1: OBJ groups the buyer has hidden; hiding never deletes geometry. */
   hidden_groups?: number[];
@@ -265,7 +265,11 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
     colour_id: id(raw.colour_id),
     // 6b R1: the factory's own lettering is a row in the Parts list now; it
     // stays hidden unless a design says otherwise, as it was before.
-    view: { ruler: view.ruler === true, original_lettering: view.original_lettering === true },
+    view: {
+      ruler: view.ruler === true,
+      original_lettering: view.original_lettering === true,
+      ...(view.original_materials === true ? { original_materials: true } : {}),
+    },
     layers: stored.map(upgradeLayer),
     hidden_groups: Array.isArray(raw.hidden_groups) ? (raw.hidden_groups as unknown[]).map(Number).filter((n) => Number.isInteger(n) && n >= 0) : [],
     zones: Array.isArray(raw.zones) ? (raw.zones as Zone[]) : [],

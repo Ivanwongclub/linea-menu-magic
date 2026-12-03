@@ -54,7 +54,7 @@ export function ProductBrandingMarks({
   const lastClicked = useRef<number | null>(null);
   const seeded = useRef(false);
 
-  const { branding, saveBranding } = useProductBranding(productId);
+  const { branding, saveBranding } = useProductBranding(productId, modelUrl);
   const groups = useModelGroups(modelUrl, open);
 
   const saved = branding.data;

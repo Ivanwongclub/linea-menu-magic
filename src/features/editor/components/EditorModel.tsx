@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useLoader, useThree, type ThreeEvent } from "@react-three/fiber";
 import { ContactShadows } from "@react-three/drei";
 import * as THREE from "three";
-import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
+import { CatalogueModelLoader } from "../lib/catalogueModel";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { EditorColour } from "../hooks/useEditorProduct";
 import type { PickerFinish } from "../hooks/useFinishOptions";
@@ -30,6 +30,7 @@ interface EditorModelProps {
   isMetal: boolean;
   finish: PickerFinish | null;
   colour: EditorColour | null;
+  sourceMaterials: boolean;
   controlsRef: RefObject<OrbitControlsImpl>;
   /** Reports the rendered primary dimension in mm, for the viewport's `data-model-size-mm`. */
   onModelSizeMm?: (mm: number) => void;
@@ -98,6 +99,7 @@ export function EditorModel({
   isMetal,
   finish,
   colour,
+  sourceMaterials,
   controlsRef,
   onModelSizeMm,
   onRulerMeasurements,
@@ -116,10 +118,10 @@ export function EditorModel({
   onBakeStats,
   onTextReport,
 }: EditorModelProps) {
-  const obj = useLoader(OBJLoader, url);
+  const source = useLoader(CatalogueModelLoader, url);
   const { camera, gl, size: viewport } = useThree();
 
-  const twoTone = !!(isMetal && finish?.two_tone);
+  const twoTone = !!(!sourceMaterials && isMetal && finish?.two_tone);
 
   // One builder for the part and for every layer that carries its own finish
   // (Phase 6a R2, `lib/finishMaterial.ts`).
@@ -136,7 +138,7 @@ export function EditorModel({
   // Geometry prep is per loaded file: smooth normals where missing, then the
   // rotation that brings the decorated face to +Z.
   const prepared = useMemo(() => {
-    const group = obj.clone(true);
+    const group = source.clone(true);
     group.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -147,7 +149,7 @@ export function EditorModel({
     });
     group.quaternion.copy(decoratedFaceRotation(group));
     return group;
-  }, [obj]);
+  }, [source]);
 
   const markedKey = [...markedGroupIndices].sort((a, b) => a - b).join(",");
   const partsKey = [...(hiddenGroups ?? [])].sort((a, b) => a - b).join(",");
@@ -166,12 +168,12 @@ export function EditorModel({
     // Stored scale, never a force-rescale (E1 collision 1): factor is mm per
     // raw unit at the reference variant, and variantScale carries any other
     // variant's product-size change (collision 3).
-    const rawBox = new THREE.Box3().setFromObject(clone);
+    const rawBox = new THREE.Box3().setFromObject(clone, true);
     const rawSize = rawBox.getSize(new THREE.Vector3());
     const scale = scaleFactor * variantScale;
     clone.scale.setScalar(scale);
 
-    const scaledBox = new THREE.Box3().setFromObject(clone);
+    const scaledBox = new THREE.Box3().setFromObject(clone, true);
     clone.position.sub(scaledBox.getCenter(new THREE.Vector3()));
     return { model: clone, renderedSizeMm: Math.max(rawSize.x, rawSize.y) * scale };
   }, [prepared, scaleFactor, variantScale]);
@@ -181,11 +183,13 @@ export function EditorModel({
   }, [renderedSizeMm, onModelSizeMm]);
 
   useLayoutEffect(() => {
-    model.traverse((child) => {
-      const mesh = child as THREE.Mesh;
-      if (mesh.isMesh) mesh.material = material;
+    model.children.forEach((child, index) => {
+      const original = prepared.children[index];
+      if (child instanceof THREE.Mesh && original instanceof THREE.Mesh) {
+        child.material = sourceMaterials ? original.material : material;
+      }
     });
-  }, [model, material]);
+  }, [model, prepared, material, sourceMaterials]);
 
   // The buyer view (4j): marked branding groups are not drawn. The rotation
   // was already computed on the full model (collision 10), and the framing

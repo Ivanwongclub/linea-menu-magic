@@ -1,10 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import type { Json } from "@/integrations/supabase/types";
-import { parseObjFileRawBounds, parseObjRawBounds, type ModelRawBounds } from "@/features/admin/lib/objBounds";
+import type { Database, Json } from "@/integrations/supabase/types";
+import { measureModelRawBounds, type ModelRawBounds } from "@/features/admin/lib/objBounds";
 import type { BrandingMark, BrandingReference } from "@/features/admin/lib/brandingRecovery";
+import { parseStoredCatalogueModel, prepareCatalogueUpload } from "@/features/editor/lib/catalogueModel";
+import { disposePreviewScene } from "@/features/editor/lib/localModelPreview";
 
 const BUCKET = "product-models";
+type ProductModelScaleUpdate = Database["public"]["Tables"]["products"]["Update"];
 
 export type ScaleMethod = "unit_mm" | "known_dimension" | "two_point";
 
@@ -36,52 +39,52 @@ function invalidate(queryClient: ReturnType<typeof useQueryClient>, productId: s
   queryClient.invalidateQueries({ queryKey: ["admin-product", productId] });
   queryClient.invalidateQueries({ queryKey: ["admin-products"] });
   queryClient.invalidateQueries({ queryKey: scaleQueryKey(productId) });
+  queryClient.invalidateQueries({ queryKey: ["editor-product-id", productId] });
+  queryClient.invalidateQueries({ queryKey: ["editor-product-slug"] });
 }
 
 /**
- * The .obj upload for `products.model_storage_path` (bucket `product-models`,
- * created in Phase 1). Mirrors `useProductImages`: storage object first, then
- * the row — an orphan file is recoverable, an orphan reference is not.
- *
- * Phase 4a: the raw AABB is parsed client-side (`OBJLoader.parse` on the
- * `File` text, no viewer) after a successful upload and written as
- * `model_raw_bounds` in the same row update that sets `model_storage_path`
- * (E1 collision 12). The `products_reset_model_scale` trigger (Phase 4a)
- * clears any previous confirmation, factor, method and branding marks
- * whenever `model_storage_path` changes, so replace/remove never inherit a
- * stale scale (collision 13).
+ * Validate geometry first, then publish the storage object and its raw bounds
+ * together through the product row. The scale trigger resets calibration on replacement.
  */
 export function useProductModel(productId: string) {
   const queryClient = useQueryClient();
 
   const upload = useMutation({
-    mutationFn: async ({ file, previousPath }: { file: File; previousPath: string | null }) => {
-      const path = `models/${productId}/${Date.now()}.obj`;
-      const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, file, {
-        contentType: "model/obj",
-        upsert: false,
-      });
-      if (uploadError) throw uploadError;
-
+    mutationFn: async ({ files, previousPath }: { files: File[]; previousPath: string | null }) => {
+      const { scene, file, extension, contentType } = await prepareCatalogueUpload(files);
       let rawBounds: ModelRawBounds;
       try {
-        rawBounds = await parseObjFileRawBounds(file);
-      } catch (err) {
-        // Unreadable geometry means the file itself is unusable — delete the
-        // upload rather than leave an orphan, and leave the row untouched
-        // (4a Q3, ruled in 4c).
-        await supabase.storage.from(BUCKET).remove([path]);
-        throw new Error(`Uploaded, but couldn't read its geometry: ${err instanceof Error ? err.message : String(err)}`);
+        rawBounds = measureModelRawBounds(scene);
+      } finally {
+        disposePreviewScene(scene);
       }
 
-      const { error: updateError } = await supabase
+      const path = `models/${productId}/${crypto.randomUUID()}${extension}`;
+      const storage = supabase.storage.from(BUCKET);
+      const { error: uploadError } = await storage.upload(path, file, { contentType, upsert: false });
+      if (uploadError) throw uploadError;
+
+      const update = supabase
         .from("products")
         .update({ model_storage_path: path, model_raw_bounds: rawBounds as unknown as Json })
         .eq("id", productId);
-      if (updateError) throw updateError;
+      const { data, error: updateError } = await (previousPath ? update.eq("model_storage_path", previousPath) : update.is("model_storage_path", null))
+        .select("id").maybeSingle();
+      if (updateError) {
+        const current = await supabase.from("products").select("model_storage_path").eq("id", productId).single();
+        if (current.error) throw updateError;
+        if (current.data.model_storage_path !== path) {
+          await storage.remove([path]);
+          throw updateError;
+        }
+      } else if (!data) {
+        await storage.remove([path]);
+        throw new Error("The product model changed. Reload the product and try again.");
+      }
 
       if (previousPath) {
-        await supabase.storage.from(BUCKET).remove([previousPath]);
+        await storage.remove([previousPath]);
       }
       return path;
     },
@@ -90,8 +93,10 @@ export function useProductModel(productId: string) {
 
   const remove = useMutation({
     mutationFn: async (path: string) => {
-      const { error: updateError } = await supabase.from("products").update({ model_storage_path: null }).eq("id", productId);
+      const { data, error: updateError } = await supabase.from("products").update({ model_storage_path: null })
+        .eq("id", productId).eq("model_storage_path", path).select("id").maybeSingle();
       if (updateError) throw updateError;
+      if (!data) throw new Error("The product model changed. Reload the product and try again.");
       await supabase.storage.from(BUCKET).remove([path]);
     },
     onSuccess: () => invalidate(queryClient, productId),
@@ -107,7 +112,7 @@ export function useProductModel(productId: string) {
  * interpretation, or calibrate against a typed known dimension (spec §7/§16).
  * Two-point calibration is Phase 4c.
  */
-export function useProductModelScale(productId: string) {
+export function useProductModelScale(productId: string, modelPath: string | null) {
   const queryClient = useQueryClient();
 
   const scale = useQuery({
@@ -146,19 +151,23 @@ export function useProductModelScale(productId: string) {
     };
   }
 
+  async function updateScale(fields: ProductModelScaleUpdate, path = modelPath) {
+    if (!path) throw new Error("Upload a model before calibrating it.");
+    const { data, error } = await supabase.from("products").update(fields)
+      .eq("id", productId).eq("model_storage_path", path).select("id").maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error("The product model changed. Reload the product and try again.");
+  }
+
   const confirmUnitScale = useMutation({
     mutationFn: async ({ factor, referenceVariantId }: { factor: number; referenceVariantId: string }) => {
-      const { error } = await supabase
-        .from("products")
-        .update({
-          model_scale_factor: factor,
-          model_scale_status: "confirmed",
-          model_scale_method: "unit_mm",
-          model_scale_reference_variant_id: referenceVariantId,
-          ...(await confirmedByFields()),
-        })
-        .eq("id", productId);
-      if (error) throw error;
+      await updateScale({
+        model_scale_factor: factor,
+        model_scale_status: "confirmed",
+        model_scale_method: "unit_mm",
+        model_scale_reference_variant_id: referenceVariantId,
+        ...(await confirmedByFields()),
+      });
     },
     onSuccess: () => invalidate(queryClient, productId),
   });
@@ -166,17 +175,13 @@ export function useProductModelScale(productId: string) {
   const calibrateKnownDimension = useMutation({
     mutationFn: async ({ knownMm, primaryRawUnits, referenceVariantId }: { knownMm: number; primaryRawUnits: number; referenceVariantId: string }) => {
       const factor = knownMm / primaryRawUnits;
-      const { error } = await supabase
-        .from("products")
-        .update({
-          model_scale_factor: factor,
-          model_scale_status: "confirmed",
-          model_scale_method: "known_dimension",
-          model_scale_reference_variant_id: referenceVariantId,
-          ...(await confirmedByFields()),
-        })
-        .eq("id", productId);
-      if (error) throw error;
+      await updateScale({
+        model_scale_factor: factor,
+        model_scale_status: "confirmed",
+        model_scale_method: "known_dimension",
+        model_scale_reference_variant_id: referenceVariantId,
+        ...(await confirmedByFields()),
+      });
       return factor;
     },
     onSuccess: () => invalidate(queryClient, productId),
@@ -184,23 +189,19 @@ export function useProductModelScale(productId: string) {
 
   /**
    * Phase 4c two-point calibration (spec §17): `measuredRaw` is the raycast
-   * distance between the two picked points, in raw OBJ units. Never rounds
+   * distance between the two picked points, in raw model units. Never rounds
    * the stored factor (C2/C3).
    */
   const calibrateTwoPoint = useMutation({
     mutationFn: async ({ knownMm, measuredRaw, referenceVariantId }: { knownMm: number; measuredRaw: number; referenceVariantId: string }) => {
       const factor = knownMm / measuredRaw;
-      const { error } = await supabase
-        .from("products")
-        .update({
-          model_scale_factor: factor,
-          model_scale_status: "confirmed",
-          model_scale_method: "two_point",
-          model_scale_reference_variant_id: referenceVariantId,
-          ...(await confirmedByFields()),
-        })
-        .eq("id", productId);
-      if (error) throw error;
+      await updateScale({
+        model_scale_factor: factor,
+        model_scale_status: "confirmed",
+        model_scale_method: "two_point",
+        model_scale_reference_variant_id: referenceVariantId,
+        ...(await confirmedByFields()),
+      });
       return factor;
     },
     onSuccess: () => invalidate(queryClient, productId),
@@ -209,11 +210,7 @@ export function useProductModelScale(productId: string) {
   /** The re-calibration path (4a Q2): back to `unconfirmed` without touching the file. */
   const markUnconfirmed = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase
-        .from("products")
-        .update({ model_scale_status: "unconfirmed", model_scale_confirmed_at: null, model_scale_confirmed_by: null })
-        .eq("id", productId);
-      if (error) throw error;
+      await updateScale({ model_scale_status: "unconfirmed", model_scale_confirmed_at: null, model_scale_confirmed_by: null });
     },
     onSuccess: () => invalidate(queryClient, productId),
   });
@@ -228,9 +225,14 @@ export function useProductModelScale(productId: string) {
     mutationFn: async (path: string) => {
       const { data, error: downloadError } = await supabase.storage.from(BUCKET).download(path);
       if (downloadError) throw downloadError;
-      const rawBounds = parseObjRawBounds(await data.text());
-      const { error } = await supabase.from("products").update({ model_raw_bounds: rawBounds as unknown as Json }).eq("id", productId);
-      if (error) throw error;
+      const scene = await parseStoredCatalogueModel(data, path);
+      let rawBounds: ModelRawBounds;
+      try {
+        rawBounds = measureModelRawBounds(scene);
+      } finally {
+        disposePreviewScene(scene);
+      }
+      await updateScale({ model_raw_bounds: rawBounds as unknown as Json }, path);
       return rawBounds;
     },
     onSuccess: () => invalidate(queryClient, productId),
@@ -254,11 +256,11 @@ function brandingQueryKey(productId: string) {
  * written together — a reference is only ever the analysis of the marks
  * saved beside it, and stays null on low confidence (C9).
  */
-export function useProductBranding(productId: string) {
+export function useProductBranding(productId: string, modelUrl: string) {
   const queryClient = useQueryClient();
 
   const branding = useQuery({
-    queryKey: brandingQueryKey(productId),
+    queryKey: [...brandingQueryKey(productId), modelUrl],
     queryFn: async (): Promise<ProductBranding> => {
       const { data, error } = await supabase
         .from("products")

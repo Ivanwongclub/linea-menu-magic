@@ -87,6 +87,7 @@ interface EditorState {
   setSizeVariantId: (id: string, ratio?: number) => void;
   setFinishId: (id: string) => void;
   setColourId: (id: string) => void;
+  setOriginalMaterials: (visible: boolean) => void;
   setRuler: (ruler: boolean) => void;
   /** Phase 6b R1: the factory's own lettering, as a Parts row rather than a staff toggle. */
   setOriginalLettering: (visible: boolean) => void;
@@ -168,8 +169,17 @@ export const useEditorStore = create<EditorState>((set) => ({
   loadRecipe: (recipe) => set((s) => ({ ...discrete(s, () => recipe), selection: null, paintZoneId: null })),
   setSizeVariantId: (id, ratio = 1) =>
     set((s) => discrete(s, (r) => ({ ...r, size_variant_id: id, layers: scaleLayers(r.layers, ratio) }))),
-  setFinishId: (id) => set((s) => discrete(s, (r) => (r.finish_id === id ? r : { ...r, finish_id: id }))),
-  setColourId: (id) => set((s) => discrete(s, (r) => (r.colour_id === id ? r : { ...r, colour_id: id }))),
+  setFinishId: (id) => set((s) => discrete(s, (r) => {
+    if (r.finish_id === id && !r.view.original_materials) return r;
+    return { ...r, finish_id: id, view: { ...r.view, original_materials: undefined } };
+  })),
+  setColourId: (id) => set((s) => discrete(s, (r) => {
+    if (r.colour_id === id && !r.view.original_materials) return r;
+    return { ...r, colour_id: id, view: { ...r.view, original_materials: undefined } };
+  })),
+  setOriginalMaterials: (visible) => set((s) => discrete(s, (r) => ({
+    ...r, view: { ...r.view, original_materials: visible || undefined },
+  }))),
   setRuler: (ruler) => set((s) => discrete(s, (r) => ({ ...r, view: { ...r.view, ruler } }))),
   setOriginalLettering: (visible) => set((s) => discrete(s, (r) => ({ ...r, view: { ...r.view, original_lettering: visible } }))),
   addLayer: (layer, pendingLogo) =>

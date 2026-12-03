@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { ProceduralStudio } from "../components/ProceduralStudio";
 import { cornersOf, fitDistance, homeDirection } from "../lib/framing";
-import { disposePreviewScene, loadPreviewModel, PreviewFileError, type PreviewModel } from "../lib/localModelPreview";
+import { disposePreviewScene, loadPreviewModel, MODEL_FILE_ACCEPT, PreviewFileError, type PreviewModel } from "../lib/localModelPreview";
 import { GL_SETTINGS } from "../lib/renderSettings";
 
 function PreviewScene({ model, resetCount }: { model: PreviewModel; resetCount: number }) {
@@ -85,7 +85,7 @@ export default function LocalModelPreview() {
         <input
           type="file"
           multiple
-          accept=".glb,.obj,.mtl,image/*"
+          accept={MODEL_FILE_ACCEPT}
           aria-label={t("editor.preview.chooseFiles")}
           aria-describedby="preview-formats"
           className="max-w-full text-sm file:mr-3 file:cursor-pointer file:border file:border-input file:bg-background file:px-3 file:py-2 file:text-sm file:font-medium file:text-foreground"
