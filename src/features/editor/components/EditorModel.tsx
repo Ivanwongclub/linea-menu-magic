@@ -173,8 +173,12 @@ export function EditorModelScene({
     for (const mesh of meshes) {
       if (!retained.has(mesh)) mesh.geometry.dispose();
     }
-    group.remove(...meshes);
-    group.add(...parts.map(({ mesh }) => mesh));
+    // GLB primitives already enter as individual meshes. Avoid detaching and
+    // reattaching the entire hierarchy when detection only adds part names.
+    if (parts.length !== meshes.length) {
+      for (const mesh of meshes) group.remove(mesh);
+      for (const { mesh } of parts) group.add(mesh);
+    }
     return { prepared: group, parts };
   }, [source, url]);
 

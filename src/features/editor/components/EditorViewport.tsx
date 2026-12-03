@@ -1,5 +1,5 @@
-import { Suspense, useCallback, useMemo, useRef, useState } from "react";
-import { Canvas } from "@react-three/fiber";
+import { Component, Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { Canvas, useLoader } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { Box } from "lucide-react";
@@ -27,7 +27,7 @@ import { useLayerMaterials } from "../hooks/useLayerMaterials";
 import { zoneStyleFor } from "../lib/finishMaterial";
 import { zonesSentence } from "../lib/zones";
 import { finishMarketingName } from "@/features/finishes/finishAxisLine";
-import { hasSourceMaterials } from "../lib/catalogueModel";
+import { CatalogueModelLoader, hasSourceMaterials } from "../lib/catalogueModel";
 import { ModelFormatSelect } from "./ModelFormatSelect";
 import type { useModelChoice } from "../hooks/useProductModelFormats";
 
@@ -61,6 +61,24 @@ function ViewportFallback() {
       <div className="w-16 h-16 bg-foreground/[0.06] border border-foreground/10 animate-pulse" />
     </div>
   );
+}
+
+class ViewportBoundary extends Component<
+  { children: ReactNode; fallback: ReactNode; onFailure: () => void },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onFailure();
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : (
+      <Suspense fallback={<ViewportFallback />}>{this.props.children}</Suspense>
+    );
+  }
 }
 
 /** Never a demo mesh — a product with no uploaded model gets an empty state (v3-review §10). */
@@ -179,6 +197,7 @@ export function EditorViewport({
   const partsReport = useEditorStore((s) => s.partsReport);
   const setPartsReport = useEditorStore((s) => s.setPartsReport);
   const [occlusionState, setOcclusionState] = useState<"idle" | "pending" | "ready">("idle");
+  const [modelAttempt, setModelAttempt] = useState(0);
   const [bakeStats, setBakeStats] = useState<{ mainThreadMs: number; totalMs: number } | null>(null);
   const zoneStyles = useMemo(() => {
     const byId = new Map((publicFinishes ?? []).map((f) => [f.id, f]));
@@ -285,7 +304,25 @@ export function EditorViewport({
       data-occlusion-main-ms={bakeStats ? Math.round(bakeStats.mainThreadMs) : undefined}
       data-occlusion-total-ms={bakeStats ? Math.round(bakeStats.totalMs) : undefined}
     >
-      <Suspense fallback={<ViewportFallback />}>
+      <ViewportBoundary
+        key={`${url}:${modelAttempt}`}
+        onFailure={() => {
+          setPartsReport(null);
+          setModelSizeMm(null);
+          setFaceZ(null);
+          setRulerMeasurements(null);
+        }}
+        fallback={
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center"
+            role="alert" data-testid="editor-model-error">
+            <p className="text-sm text-foreground">{t("editor.viewport.loadFailed")}</p>
+            <button type="button" className="border border-foreground px-3 py-1.5 text-xs" onClick={() => {
+              useLoader.clear(CatalogueModelLoader, url);
+              setModelAttempt((attempt) => attempt + 1);
+            }}>{t("editor.viewport.retryModel")}</button>
+          </div>
+        }
+      >
         <Canvas
           camera={{ fov: 35, position: [20, 20, 60] }}
           dpr={[1, 2]}
@@ -347,7 +384,7 @@ export function EditorViewport({
             onStart={() => setAutoRotate(false)}
           />
         </Canvas>
-      </Suspense>
+      </ViewportBoundary>
       {!calibration && faceZ != null && selectedLayer && (
         <HandlesOverlay key={selectedLayer.id} layer={selectedLayer} bridge={handleBridge} elements={handleElements} />
       )}
