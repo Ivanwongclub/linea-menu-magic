@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Box3, Matrix4, Mesh, Vector3, type BufferGeometry } from "three";
 import { supabase } from "@/integrations/supabase/client";
 import { useEditorProductBySlug } from "../hooks/useEditorProduct";
-import { parseStoredCatalogueModel } from "../lib/catalogueModel";
+import { loadCatalogueModel } from "../lib/catalogueModel";
 import { disposePreviewScene } from "../lib/localModelPreview";
 import { decoratedFaceRotation } from "../lib/prepareModel";
 
@@ -22,9 +22,7 @@ export function useCalibrationProduct(enabled: boolean): { sample?: ProductSampl
     const parts: BufferGeometry[] = [];
     const load = async () => {
       const { publicUrl } = supabase.storage.from("product-models").getPublicUrl(storagePath).data;
-      const response = await fetch(publicUrl, { signal: controller.signal });
-      if (!response.ok) throw new Error(`Product model request failed (${response.status}).`);
-      const root = await parseStoredCatalogueModel(await response.blob(), storagePath);
+      const root = await loadCatalogueModel(publicUrl, controller.signal);
       try {
         if (controller.signal.aborted) return;
         root.quaternion.copy(decoratedFaceRotation(root));

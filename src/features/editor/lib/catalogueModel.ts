@@ -1,5 +1,6 @@
 import { Group, Loader, Mesh, SkinnedMesh } from "three";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
+import { localProductModelRequestUrl } from "../../../lib/productModelEndpoint";
 import { disposePreviewScene, loadPreviewModel, PreviewFileError, selectModelFile } from "./localModelPreview";
 
 const BUNDLE_SUFFIX = ".obj.zip";
@@ -104,8 +105,11 @@ export async function parseStoredCatalogueModel(data: Blob, path: string): Promi
   return parseCatalogueFiles(files, selectModelFile(files));
 }
 
-export async function loadCatalogueModel(url: string): Promise<Group> {
-  const response = await fetch(url);
+export async function loadCatalogueModel(url: string, signal?: AbortSignal): Promise<Group> {
+  const requestUrl = import.meta.env?.DEV
+    ? localProductModelRequestUrl(url, import.meta.env.VITE_SUPABASE_URL)
+    : url;
+  const response = await fetch(requestUrl, { signal });
   if (!response.ok) throw new Error(`Couldn't load the model (${response.status})`);
   return parseStoredCatalogueModel(await response.blob(), url);
 }
