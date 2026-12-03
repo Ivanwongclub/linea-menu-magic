@@ -2,6 +2,8 @@
 
 This proposal is for ChatGPT/product-planning review. It is based on docs/project/CODEBASE_AUDIT.md and is not an implementation decision.
 
+The [WIN-CYC Master Enhancement Plan v1.3](WIN-CYC-MASTER-ENHANCEMENT-PLAN.md) records the current P0 baseline, AUD-01–15, A02/A02-B proposals and owner decisions. The audit notes below retain their original dates.
+
 ## Guardrails
 
 1. Keep the new 3D editor (designs) and legacy composer (design_sessions) explicit; do not create a third overlapping design model.
