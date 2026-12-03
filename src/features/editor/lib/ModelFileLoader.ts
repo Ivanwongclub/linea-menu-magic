@@ -42,6 +42,10 @@ export class ModelFileLoader extends Loader<Group> {
     onProgress?: (event: ProgressEvent) => void,
     onError?: (err: unknown) => void,
   ) {
+    if (/\.(?:glb|obj\.zip)(?:$|[?#])/i.test(url)) {
+      void import("./catalogueModel").then(({ loadCatalogueModel }) => loadCatalogueModel(url)).then(onLoad, onError);
+      return;
+    }
     const format = modelFormatFromName(url) ?? this.formatHint ?? "obj";
     const materialTextHint = url.startsWith("blob:") ? this.materialTextHint : null;
     const fileLoader = new FileLoader(this.manager);

@@ -97,6 +97,9 @@ const DesignerStudio = () => {
                 </Button>
               </Link>
             </div>
+            <Link to="/designer-studio/editor/preview" className="mt-4 inline-block text-sm underline underline-offset-4">
+              {t("editor.preview.title")}
+            </Link>
           </div>
 
           <div className="lg:pl-4">

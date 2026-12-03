@@ -297,7 +297,7 @@ async function fetchProductBySlug(slug: string): Promise<Product | null> {
   // private product, a draft) is "not found", not an error.
   const { data, error: queryError } = await supabase
     .from('products')
-    .select(PRODUCT_SELECT)
+    .select(PRODUCT_SELECT as string)
     .eq('slug', slug)
     .maybeSingle();
 

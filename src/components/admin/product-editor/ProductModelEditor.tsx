@@ -3,6 +3,14 @@ import { toast } from "sonner";
 import { Box, CheckCircle2, Loader2, Trash2, UploadCloud } from "lucide-react";
 import * as THREE from "three";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -16,6 +24,9 @@ import { ProductBrandingMarks } from "./ProductBrandingMarks";
 import { ProductModelPreviewSlot, preloadProductModelPreview } from "./ProductModelPreviewSlot";
 import { modelFilesFromDrop } from "@/features/editor/lib/modelImport";
 import type { BrandingReference } from "@/features/admin/lib/brandingRecovery";
+import { MODEL_FILE_ACCEPT, PreviewFileError, selectModelFile } from "@/features/editor/lib/localModelPreview";
+import { modelUnitLabel } from "@/features/editor/lib/catalogueModel";
+import { ProductModelFormats } from "./ProductModelFormats";
 
 
 const METHOD_KEY: Record<ScaleMethod, string> = {
@@ -25,8 +36,9 @@ const METHOD_KEY: Record<ScaleMethod, string> = {
 };
 
 /**
- * "3D model (.obj)" upload — one file, immediate write, following
- * ProductImagesEditor's pattern (storage object first, then the row).
+ * Catalogue model upload — with a confirmation step for the
+ * first import and an immediate replacement path (storage object first, then
+ * the row).
  * The editor (src/features/editor/**) loads from `model_storage_path`; a
  * product with none shows an empty state there, never a demo mesh.
  *
@@ -40,7 +52,7 @@ const METHOD_KEY: Record<ScaleMethod, string> = {
 export function ProductModelEditor({ productId, modelStoragePath }: { productId: string; modelStoragePath: string | null }) {
   const { t } = useI18n();
   const { upload, remove } = useProductModel(productId);
-  const { scale, variants, confirmUnitScale, calibrateKnownDimension, calibrateTwoPoint, markUnconfirmed, measureExistingFile } = useProductModelScale(productId);
+  const { scale, variants, confirmUnitScale, calibrateKnownDimension, calibrateTwoPoint, markUnconfirmed, measureExistingFile } = useProductModelScale(productId, modelStoragePath);
   const inputRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
   const busy = upload.isPending || remove.isPending;
@@ -57,6 +69,7 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
   const [brandingMarked, setBrandingMarked] = useState<number[]>([]);
   const [brandingResult, setBrandingResult] = useState<BrandingReference | null>(null);
   const [previewAsBuyer, setPreviewAsBuyer] = useState(false);
+  const [pendingImport, setPendingImport] = useState<{ files: File[]; name: string } | null>(null);
   const measuredRaw = pointA && pointB ? pointA.distanceTo(pointB) : null;
 
   const variantOptions = variants.data ?? [];
@@ -79,25 +92,38 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
     setTwoPointMm("");
     setCalibrating(false);
     setBrandingMarked([]);
+    setBrandingResult(null);
   }, [modelStoragePath]);
 
-  const onError = (error: unknown) => toast.error(describeSupabaseError(error as { message: string; code?: string }));
+  const onError = (error: unknown) => toast.error(error instanceof PreviewFileError
+    ? t(error.key, { file: error.file ?? "" })
+    : describeSupabaseError(error as { message: string; code?: string }));
 
-  const handleFiles = (files: File[]) => {
-    const file = files.find((entry) => /\.(obj|stl)$/i.test(entry.name));
-    if (!files.length) return;
-    if (!file) { toast.error(t("editor.viewport.badModelFile")); return; }
-    if (!/\.(obj|stl)$/i.test(file.name)) {
-      toast.error(t("editor.viewport.badModelFile"));
-      return;
-    }
+  const uploadFiles = (files: File[]) => {
     upload.mutate(
-      { file, files, previousPath: modelStoragePath },
+      { files, previousPath: modelStoragePath },
       {
         onSuccess: (result) => { toast.success("3D model uploaded"); if (result.warnings.length) toast.warning(result.warnings.join(" · ")); },
         onError,
       },
     );
+  };
+
+  const handleFiles = (files: File[]) => {
+    if (!files.length || busy) return;
+    let model: File;
+    try {
+      const geometry = files.filter(file => /\.(?:obj|stl|glb)$/i.test(file.name));
+      model = geometry.length === 1 && /\.obj$/i.test(geometry[0].name) ? geometry[0] : selectModelFile(files);
+    } catch (error) {
+      onError(error);
+      return;
+    }
+    if (!modelStoragePath) {
+      setPendingImport({ files, name: model.name });
+      return;
+    }
+    uploadFiles(files);
   };
 
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -111,6 +137,7 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
   const proposal = primaryRaw != null && referenceVariant ? proposeScaleFactor(primaryRaw, referenceVariant.size_primary_mm) : null;
 
   const confirmed = scale.data?.model_scale_status === "confirmed";
+  const unit = modelUnitLabel(modelStoragePath);
   const modelUrl = modelStoragePath ? supabase.storage.from("product-models").getPublicUrl(modelStoragePath).data.publicUrl : null;
   useEffect(() => {
     if (modelUrl) preloadProductModelPreview();
@@ -181,7 +208,7 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
           ) : (
             <div className="space-y-1">
               <UploadCloud className="w-5 h-5 mx-auto text-muted-foreground" strokeWidth={1.5} />
-              <p className="text-sm text-foreground">{t("editor.viewport.dropModel")}</p>
+              <p className="text-sm text-foreground">{t("admin.model.import.drop")}</p>
             </div>
           )}
         </div>
@@ -190,7 +217,7 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
         ref={inputRef}
         data-testid="model-input"
         type="file"
-        accept=".obj,.stl,.mtl,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+        accept={MODEL_FILE_ACCEPT}
         multiple
         className="hidden"
         onChange={(e) => {
@@ -204,6 +231,41 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
       <input ref={folderRef} type="file" multiple {...{ webkitdirectory: "" }} className="hidden" data-testid="model-folder-input" onChange={(e) => {
         handleFiles(Array.from(e.target.files ?? [])); e.target.value = "";
       }} />
+
+      <Dialog open={!!pendingImport} onOpenChange={(open) => !open && setPendingImport(null)}>
+        <DialogContent data-testid="model-import-dialog">
+          <DialogHeader>
+            <DialogTitle>{t("admin.model.import.title")}</DialogTitle>
+            <DialogDescription>
+              {t("admin.model.import.description", { file: pendingImport?.name ?? "" })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="model-import-cancel"
+              onClick={() => setPendingImport(null)}
+              disabled={upload.isPending}
+            >
+              {t("admin.model.import.cancel")}
+            </Button>
+            <Button
+              type="button"
+              data-testid="model-import-confirm"
+              disabled={upload.isPending || !pendingImport}
+              onClick={() => {
+                if (!pendingImport) return;
+                const { files } = pendingImport;
+                setPendingImport(null);
+                uploadFiles(files);
+              }}
+            >
+              {t("admin.model.import.confirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {modelStoragePath && rawBounds && (
         <div className="space-y-3 border border-border p-3" data-testid="model-scale-panel">
@@ -224,6 +286,7 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
 
           <p className="text-xs text-muted-foreground font-mono" data-testid="model-scale-raw-dimensions">
             {t("admin.model.scale.rawDimensionsLine", {
+              unit,
               x: (rawBounds.max[0] - rawBounds.min[0]).toFixed(3),
               y: (rawBounds.max[1] - rawBounds.min[1]).toFixed(3),
               z: (rawBounds.max[2] - rawBounds.min[2]).toFixed(3),
@@ -242,6 +305,7 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
 
           {previewOpen && modelUrl && (
             <ProductModelPreviewSlot
+              key={modelUrl}
               url={modelUrl}
               picking={twoPointMode}
               highlightIndices={brandingMarked}
@@ -258,7 +322,7 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
 
           {confirmed ? (
             <div className="text-sm text-foreground space-y-1">
-              <div data-testid="model-scale-factor">{t("admin.model.scale.factorLine", { factor: scale.data!.model_scale_factor!.toFixed(6) })}</div>
+              <div data-testid="model-scale-factor">{t("admin.model.scale.factorLine", { unit, factor: scale.data!.model_scale_factor!.toFixed(6) })}</div>
               <div className="text-xs text-muted-foreground">
                 {scale.data?.model_scale_method ? t(METHOD_KEY[scale.data.model_scale_method]) : null}
                 {scale.data?.model_scale_method === "two_point" ? ` · ${t("admin.model.scale.twoPointPrecision")}` : null}
@@ -304,11 +368,13 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
                 <p className="text-xs text-muted-foreground" data-testid="model-scale-proposal">
                   {proposal.withinBand
                     ? t("admin.model.scale.residualWithinBand", {
+                        unit,
                         measured: primaryRaw!.toFixed(3),
                         reference: referenceVariant.size_primary_mm.toFixed(2),
                         residual: `${proposal.residual >= 0 ? "+" : ""}${(proposal.residual * 100).toFixed(2)}%`,
                       })
                     : t("admin.model.scale.proposalOutsideBand", {
+                        unit,
                         factor: proposal.factor.toFixed(6),
                         reference: referenceVariant.size_primary_mm.toFixed(2),
                         raw: primaryRaw!.toFixed(3),
@@ -368,7 +434,7 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
                   </p>
                   {measuredRaw != null && (
                     <p className="text-sm text-foreground" data-testid="two-point-measured">
-                      {t("admin.model.scale.twoPointMeasuredLine", { measured: measuredRaw.toFixed(3) })} · {t("admin.model.scale.twoPointPrecision")}
+                      {t("admin.model.scale.twoPointMeasuredLine", { unit, measured: measuredRaw.toFixed(3) })} · {t("admin.model.scale.twoPointPrecision")}
                     </p>
                   )}
                   <Label className="text-xs">{t("admin.model.scale.twoPointDistanceLabel")}</Label>
@@ -497,8 +563,14 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
         </div>
       )}
 
+      {modelStoragePath && (
+        <ProductModelFormats productId={productId} primaryPath={modelStoragePath}
+          primaryMm={confirmed && primaryRaw && scale.data?.model_scale_factor ? primaryRaw * scale.data.model_scale_factor : null} />
+      )}
+
       {modelStoragePath && rawBounds && modelUrl && (
         <ProductBrandingMarks
+          key={modelUrl}
           productId={productId}
           modelUrl={modelUrl}
           confirmedFactor={confirmed ? scale.data?.model_scale_factor ?? null : null}

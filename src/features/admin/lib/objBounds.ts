@@ -22,15 +22,15 @@ export interface ModelRawBounds {
 export function boundsFromGroup(group: THREE.Object3D): ModelRawBounds {
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const vertex = new THREE.Vector3();
+  group.updateWorldMatrix(true, true);
 
   group.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
     const position = child.geometry.getAttribute("position");
     if (!position) return;
     for (let i = 0; i < position.count; i++) {
-      const x = position.getX(i);
-      const y = position.getY(i);
-      const z = position.getZ(i);
+      const { x, y, z } = vertex.fromBufferAttribute(position, i).applyMatrix4(child.matrixWorld);
       if (x < min[0]) min[0] = x;
       if (y < min[1]) min[1] = y;
       if (z < min[2]) min[2] = z;
@@ -40,12 +40,13 @@ export function boundsFromGroup(group: THREE.Object3D): ModelRawBounds {
     }
   });
 
-  if (!Number.isFinite(min[0])) throw new Error("Model file has no vertex data");
+  if (![...min, ...max].every(Number.isFinite)) throw new Error("Model file has no valid vertex data");
 
   const extent: [number, number, number] = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
   const faceAxis: 0 | 1 | 2 = extent[0] <= extent[1] && extent[0] <= extent[2] ? 0 : extent[1] <= extent[2] ? 1 : 2;
   const others = ([0, 1, 2] as const).filter((axis) => axis !== faceAxis);
   const primaryRaw = Math.max(extent[others[0]], extent[others[1]]);
+  if (!(primaryRaw > 0)) throw new Error("Model file has no measurable geometry");
 
   return { min, max, face_axis: faceAxis, primary_raw: primaryRaw };
 }

@@ -6,6 +6,7 @@ import { usePartAppearance } from "../hooks/usePartAppearance";
 import { getLocalModelColours } from "../lib/localModelAppearance";
 import { AppearanceControl } from "./branding/AppearanceControl";
 import { CopyPartStyleButton } from "./CopyPartStyleButton";
+import { partDisplayName } from "../lib/partNames";
 
 /**
  * A part of the model, once it is the selection (E2 U6). A part is the file's,
@@ -22,6 +23,7 @@ export function PartProperties({ index }: { index: number }) {
   const isolatedPartIndex = useEditorStore((s) => s.isolatedPartIndex);
   const toggleIsolatePart = useEditorStore((s) => s.toggleIsolatePart);
   const localModel = useEditorStore((s) => s.localModel);
+  const partNames = useEditorStore((s) => s.recipe.part_names);
 
   const group = report?.groups.find((g) => g.index === index);
   if (!group) return <p className="text-xs text-muted-foreground">{t("editor.parts.empty")}</p>;
@@ -37,7 +39,7 @@ export function PartProperties({ index }: { index: number }) {
         <div className="flex items-baseline justify-between gap-2">
           <dt className="uppercase tracking-[0.12em] text-muted-foreground">{t("editor.parts.name")}</dt>
           <dd className="min-w-0 truncate text-foreground" data-testid="part-properties-name">
-            {group.name}
+            {partDisplayName(index, group.name, partNames)}
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-2">

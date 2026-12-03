@@ -1,4 +1,4 @@
-import { Mesh, MeshPhysicalMaterial, type Group, type Material, type MeshPhongMaterial } from "three";
+import { Mesh, MeshPhysicalMaterial, MeshStandardMaterial, type Object3D, type Material, type MeshPhongMaterial } from "three";
 import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { applyShaderPatches, type ZoneStyle } from "./shaderPatch.ts";
 
@@ -28,7 +28,7 @@ export function rewriteMaterialTextures(text: string, resolve: (name: string) =>
   }).join("\n");
 }
 
-export function hasSourceAppearance(root: Group): boolean {
+export function hasSourceAppearance(root: Object3D): boolean {
   let found = root.userData.hasSourceMaterials === true;
   root.traverse((child) => {
     const mesh = child as Mesh;
@@ -47,6 +47,16 @@ export function describeSourceMaterials(material: Material | Material[]) {
 
 /** Convert the MTL preview to the editor's shader model so per-face zones still work. */
 export function sourcePhysicalMaterial(source: Material, vertexColors: boolean, zones: ZoneStyle[] | null, colourHex?: string | null): MeshPhysicalMaterial {
+  if (source instanceof MeshStandardMaterial) {
+    const material = new MeshPhysicalMaterial();
+    if (source instanceof MeshPhysicalMaterial) material.copy(source);
+    else MeshStandardMaterial.prototype.copy.call(material, source);
+    material.vertexColors = vertexColors;
+    if (colourHex) material.color.set(colourHex);
+    material.defines = { ...material.defines, PHYSICAL: "" };
+    applyShaderPatches(material, { zones });
+    return material;
+  }
   const original = source as MeshPhongMaterial;
   const material = new MeshPhysicalMaterial({
     name: source.name,

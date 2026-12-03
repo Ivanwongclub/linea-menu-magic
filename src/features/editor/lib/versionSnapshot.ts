@@ -1,6 +1,7 @@
 import type { PickerFinish } from "../hooks/useFinishOptions";
 import type { EditorColour, EditorProduct, EditorSizeVariant } from "../hooks/useEditorProduct";
 import type { PaintGroup } from "./paintGroups";
+import type { BaseColour } from "./pantone";
 
 /**
  * What a saved version freezes (Phase 1 R2, extended by Phase 4a R3): a
@@ -43,6 +44,7 @@ export interface VersionSnapshot {
   base_gradient?: import("./gradient").ColourGradient;
   part_gradients?: Record<string, import("./gradient").ColourGradient>;
   paint_groups?: PaintGroup[];
+  base_colour?: BaseColour;
   /**
    * The OBJ this version renders from and how it is scaled. `sha256` is null
    * until something hashes the file — the editor never reads its bytes (see
@@ -83,6 +85,7 @@ export function buildSnapshot({
   baseGradient,
   partGradients,
   paintGroups,
+  baseColour,
   savedAt,
 }: {
   product: EditorProduct;
@@ -94,6 +97,7 @@ export function buildSnapshot({
   baseGradient?: import("./gradient").ColourGradient;
   partGradients?: Record<string, import("./gradient").ColourGradient>;
   paintGroups?: PaintGroup[];
+  baseColour?: BaseColour;
   savedAt: string;
 }): VersionSnapshot {
   return {
@@ -114,7 +118,8 @@ export function buildSnapshot({
           size_primary_mm: sizeVariant.size_primary_mm,
         }
       : null,
-    colour: colour && !product.is_metal ? { id: colour.id, name: colour.name, hex: colour.hex } : null,
+    colour: colour && !product.is_metal && !baseColour ? { id: colour.id, name: colour.name, hex: colour.hex } : null,
+    ...(baseColour ? { base_colour: { ...baseColour } } : {}),
     ...(baseColourHex ? { base_colour_hex: baseColourHex } : {}),
     ...(partColours ? { part_colours: { ...partColours } } : {}),
     ...(baseGradient ? { base_gradient: cloneGradient(baseGradient) } : {}),

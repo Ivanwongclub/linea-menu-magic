@@ -7,10 +7,11 @@
  * No path aliases and no React here: the node unit tests import this file.
  */
 
+import { normalizeHex, normalizePantone, type BaseColour } from "./pantone.ts";
 import type { ZoneMethod, ZonePlane } from "./zones.ts";
-import { normalizeHex } from "./pantone.ts";
 import { normalizeGradient, type ColourGradient } from "./gradient.ts";
 import { normalizePaintGroups, type PaintGroup } from "./paintGroups.ts";
+import { normalizePartNames, type PartNames } from "./partNames.ts";
 
 /** `free` is a logo's placement: centre, width and rotation, no curve (4k R3). */
 export type TextLayout = "straight" | "circle" | "free";
@@ -196,6 +197,7 @@ export interface DraftRecipe {
   size_variant_id: string | null;
   finish_id: string | null;
   colour_id: string | null;
+  base_colour?: BaseColour;
   /** Independent model colour; absent keeps the selected material's authored colour. */
   base_colour_hex?: string;
   /** Independent colour per source mesh index; shared MTLs remain untouched. */
@@ -206,10 +208,12 @@ export interface DraftRecipe {
   part_gradients?: Record<string, ColourGradient>;
   /** Colour groups share one fill over their combined footprint; meshes stay separate. */
   paint_groups?: PaintGroup[];
-  view: { ruler: boolean; original_lettering?: boolean; model_appearance_mode?: "source" | "finish" | "colour"; /** Temporary imports only; never written to catalogue drafts. */ local_appearance_mode?: "source" | "finish" | "colour" };
+  view: { original_materials?: boolean; ruler: boolean; original_lettering?: boolean; model_appearance_mode?: "source" | "finish" | "colour"; /** Temporary imports only; never written to catalogue drafts. */ local_appearance_mode?: "source" | "finish" | "colour" };
   layers: Layer[];
   /** Phase 6b R1: OBJ groups the buyer has hidden; hiding never deletes geometry. */
   hidden_groups?: number[];
+  /** User labels for model parts, keyed by stable OBJ child index. */
+  part_names?: PartNames;
   /** Phase 6b R2: optional, so a recipe without zones stays exactly as v3 wrote it. */
   zones?: Zone[];
 }
@@ -291,6 +295,9 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
   if (!isRecord(raw)) return base;
   const id = (v: unknown) => (typeof v === "string" ? v : null);
   const view = isRecord(raw.view) ? raw.view : {};
+  const colour = isRecord(raw.base_colour) ? raw.base_colour : {};
+  const colourHex = typeof colour.hex === "string" ? normalizeHex(colour.hex) : null;
+  const baseHex = (typeof raw.base_colour_hex === "string" ? normalizeHex(raw.base_colour_hex) : null) ?? colourHex;
   const version = raw.recipe_version;
   const stored = (version === 2 || version === 3) && Array.isArray(raw.layers) ? (raw.layers as Layer[]) : [];
   const paintGroups = normalizePaintGroups(raw.paint_groups, new Set(stored.map(layer => layer.id)));
@@ -299,23 +306,29 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
     size_variant_id: id(raw.size_variant_id),
     finish_id: id(raw.finish_id),
     colour_id: id(raw.colour_id),
-    ...(typeof raw.base_colour_hex === "string" && normalizeHex(raw.base_colour_hex) ? { base_colour_hex: normalizeHex(raw.base_colour_hex)! } : {}),
+    ...(baseHex ? { base_colour_hex: baseHex } : {}),
     ...(isRecord(raw.part_colours) ? { part_colours: Object.fromEntries(Object.entries(raw.part_colours).flatMap(([index, value]) => /^(0|[1-9]\d*)$/.test(index) && typeof value === "string" && normalizeHex(value) ? [[index, normalizeHex(value)!]] : [])) } : {}),
     ...(() => { const locks = Array.isArray(raw.colour_locks) ? [...new Set((raw.colour_locks as unknown[]).filter((item): item is string => typeof item === "string" && /^(all|(part|layer|zone|group):[\w-]+)$/.test(item)))].slice(0, 64) : []; return locks.length ? { colour_locks: locks } : {}; })(),
     ...(normalizeGradient(raw.base_gradient) ? { base_gradient: normalizeGradient(raw.base_gradient)! } : {}),
     ...(isRecord(raw.part_gradients) ? { part_gradients: Object.fromEntries(Object.entries(raw.part_gradients).flatMap(([index, value]) => /^(0|[1-9]\d*)$/.test(index) && normalizeGradient(value) ? [[index, normalizeGradient(value)!]] : [])) } : {}),
     ...(paintGroups.length ? { paint_groups: paintGroups } : {}),
+    ...(colourHex && baseHex === colourHex ? { base_colour: {
+      hex: colourHex,
+      pantone: typeof colour.pantone === "string" ? normalizePantone(colour.pantone) : null,
+    } } : {}),
     // 6b R1: the factory's own lettering is a row in the Parts list now; it
     // stays hidden unless a design says otherwise, as it was before.
     view: {
       ruler: view.ruler === true,
       original_lettering: view.original_lettering === true,
+      ...(view.original_materials === true ? { original_materials: true, model_appearance_mode: "source" as const } : {}),
       ...(["source", "finish", "colour"].includes(String(view.model_appearance_mode)) ? { model_appearance_mode: view.model_appearance_mode as "source" | "finish" | "colour" } : {}),
       ...(["source", "finish", "colour"].includes(String(view.local_appearance_mode)) ? { local_appearance_mode: view.local_appearance_mode as "source" | "finish" | "colour" } : {}),
     },
     layers: stored.map(upgradeLayer),
     hidden_groups: Array.isArray(raw.hidden_groups) ? (raw.hidden_groups as unknown[]).map(Number).filter((n) => Number.isInteger(n) && n >= 0) : [],
     zones: Array.isArray(raw.zones) ? (raw.zones as Zone[]).map(zone => zone?.appearance ? { ...zone, appearance: normalizeAppearanceColour(zone.appearance) } : zone) : [],
+    ...(Object.keys(normalizePartNames(raw.part_names)).length > 0 ? { part_names: normalizePartNames(raw.part_names) } : {}),
   };
 }
 

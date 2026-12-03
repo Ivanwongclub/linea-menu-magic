@@ -1,4 +1,5 @@
-import { Eye, EyeOff, Grid2X2, GripVertical } from "lucide-react";
+import { useState } from "react";
+import { Check, Pencil, X, Focus, Eye, EyeOff, Grid2X2, GripVertical } from "lucide-react";
 import { useDraggable } from "@dnd-kit/core";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,9 @@ export function PartRow({
   onHoverEnd,
   onSelect,
   onDoubleSelect,
+  onRename,
+  onIsolate,
+  isolated,
   onToggle,
 }: {
   testId: string;
@@ -31,9 +35,14 @@ export function PartRow({
   /** The lettering row is the recipe's, not one of the model's parts: it has nothing to select. */
   onSelect?: () => void;
   onDoubleSelect?: () => void;
+  onRename?: (value: string) => void;
+  onIsolate?: () => void;
+  isolated?: boolean;
   onToggle: () => void;
 }) {
   const { t } = useI18n();
+  const [draft, setDraft] = useState<string | null>(null);
+  const saveRename = () => { if (draft !== null) onRename?.(draft); setDraft(null); };
   const wireframeOn = useEditorStore((s) => index != null && (s.outlineParts[String(index)]?.enabled ?? false));
   const toggleWireframePart = useEditorStore((s) => s.toggleWireframePart);
   const select = useEditorStore((s) => s.select);
@@ -60,7 +69,14 @@ export function PartRow({
       onPointerLeave={onHoverEnd}
     >
       {index != null && onSelect && <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} data-testid="part-drag-handle" aria-label={t("editor.groups.dragMember", { name })} title={t("editor.groups.dragHint")} className="shrink-0 cursor-grab touch-none text-muted-foreground active:cursor-grabbing"><GripVertical className="h-3.5 w-3.5" /></button>}
-      {onSelect ? (
+      {draft !== null ? (
+        <input autoFocus value={draft} data-testid="part-name-input" aria-label={t("editor.parts.renameInput", { name })}
+          onChange={e => setDraft(e.target.value)} onKeyDown={e => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Enter") saveRename();
+            if (e.key === "Escape") setDraft(null);
+          }} className="min-w-0 flex-1" />
+      ) : onSelect ? (
         <button type="button" data-testid="part-select" aria-pressed={selected} onPointerDown={event => listeners?.onPointerDown?.(event)} onClick={onSelect} onDoubleClick={onDoubleSelect} className="flex min-w-0 flex-1 touch-none items-center gap-2 text-left">
           <span className="min-w-0 flex-1 truncate text-xs text-foreground">{name}</span>
           <span className="shrink-0 text-[10px] text-muted-foreground">{detail}</span>
@@ -71,6 +87,11 @@ export function PartRow({
           <span className="shrink-0 text-[10px] text-muted-foreground">{detail}</span>
         </>
       )}
+      {onRename && (draft === null
+        ? <button type="button" data-testid="part-rename" aria-label={t("editor.parts.rename", { name })} onClick={() => setDraft(name)}><Pencil size={14} /></button>
+        : <><button type="button" data-testid="part-rename-save" aria-label={t("editor.parts.saveName")} onClick={saveRename}><Check size={14} /></button>
+            <button type="button" data-testid="part-rename-cancel" aria-label={t("editor.parts.cancelRename")} onClick={() => setDraft(null)}><X size={14} /></button></>)}
+      {onIsolate && <button type="button" data-testid="part-isolate" aria-pressed={!!isolated} aria-label={t(isolated ? "editor.parts.restoreAll" : "editor.parts.isolateNamed", { name })} onClick={onIsolate}><Focus size={14} /></button>}
       {index != null && (
         <button
           type="button"

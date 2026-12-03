@@ -67,6 +67,7 @@ function applyPaint(recipe: DraftRecipe, target: ColourTarget | null, hex: strin
   if (same && (target || !hasScopedPaint(recipe))) return recipe;
   if (!target) {
     const next = { ...recipe };
+    delete next.base_colour;
     delete next.base_colour_hex;
     delete next.base_gradient;
     delete next.part_colours;

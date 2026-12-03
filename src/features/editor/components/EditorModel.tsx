@@ -2,18 +2,18 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useLoader, useThree, type ThreeEvent } from "@react-three/fiber";
 import { ContactShadows } from "@react-three/drei";
 import * as THREE from "three";
+import { disposePreviewScene } from "../lib/localModelPreview";
 import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { ModelFileLoader } from "../lib/ModelFileLoader";
 import { describeSourceMaterials, hasSourceAppearance, sourcePhysicalMaterial } from "../lib/modelMaterials";
 import { modelFormatFromName, type ModelFormat } from "../lib/modelFormat";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { EditorColour } from "../hooks/useEditorProduct";
-import type { PickerFinish } from "../hooks/useFinishOptions";
 import { decoratedFaceRotation, withSmoothNormals } from "../lib/prepareModel";
 import { MeshBVH } from "three-mesh-bvh";
 import { applyBakedOcclusion, bakeOcclusion, occlusionKey, type BakeStats } from "../lib/ambientOcclusion";
 import { DEFAULT_OUTLINE, EMPTY_ZONES, outlineForLayer, outlineForPart, selectSelectedPartIndex, useEditorStore } from "../store/useEditorStore";
-import { colourMaterial, finishMaterial, materialWithColour, materialWithGradient, applyMaterialGradient } from "../lib/finishMaterial";
+import { colourMaterial, finishMaterial, materialWithColour, materialWithGradient, applyMaterialGradient, type FinishMaterialInput } from "../lib/finishMaterial";
 import type { Layer, Zone } from "../lib/recipe";
 import { decodeRuns, encodeRuns, facesForGroups, facesForPlane, resolveZones, totalFaces } from "../lib/zones";
 import { applyShaderPatches, clonePatched, type ShaderPatchOptions, type ZoneStyle } from "../lib/shaderPatch";
@@ -27,6 +27,9 @@ import { WireframeOverlay, type OutlineMeshItem } from "./WireframeOverlay";
 import { ZoneSelectionPreview } from "./branding/ZoneSelectionPreview";
 import { brandingLayerId } from "../lib/wireframeMeshes";
 import { boundedZonePlane } from "../lib/zones";
+import { defaultPartName } from "../lib/partNames";
+import type { MaterialRecipe } from "../lib/materials/recipe";
+import type { MaterialSurface } from "../lib/materials/surfaceFrame";
 
 interface EditorModelProps {
   url: string;
@@ -39,8 +42,10 @@ interface EditorModelProps {
   /** Real-world size of the selected variant. Kept for the ruler (Phase 4e) — not used for scaling. */
   sizePrimaryMm: number;
   isMetal: boolean;
-  finish: PickerFinish | null;
+  finish: FinishMaterialInput | null;
   colour: EditorColour | null;
+  baseColourHex?: string;
+  sourceMaterials: boolean;
   controlsRef: RefObject<OrbitControlsImpl>;
   /** Reports the rendered primary dimension in mm, for the viewport's `data-model-size-mm`. */
   onModelSizeMm?: (mm: number) => void;
@@ -58,6 +63,7 @@ interface EditorModelProps {
   zones?: Zone[];
   zoneStyles?: ZoneStyle[];
   showRegionTools?: boolean;
+  primaryParts?: boolean;
   /** Phase 6b R1/R2: what the model is made of, and what the zones cover. */
   onPartsReport?: (report: PartsReport) => void;
   /** Phase 6b R4: whether the occlusion bake is running, and what it cost. */
@@ -72,6 +78,26 @@ interface EditorModelProps {
   /** Phase 6a R2: per-layer appearance materials, by layer id. */
   layerMaterials?: Record<string, THREE.MeshPhysicalMaterial>;
   onTextReport?: (report: TextSceneReport) => void;
+}
+
+interface CalibrationPass {
+  recipe: MaterialRecipe | null;
+  prepare: (geometry: THREE.BufferGeometry, meshToProductMm: THREE.Matrix4, frontZ: number) => MaterialSurface | null;
+  compile: (recipe: MaterialRecipe, surface: MaterialSurface) => THREE.MeshPhysicalMaterial;
+}
+
+export function EditorModel(props: EditorModelProps) {
+  const local = useEditorStore(s => s.localModel);
+  const source = useLoader(ModelFileLoader, props.url, loader => {
+    loader.formatHint = modelFormatFromName(props.sourceName) ?? "obj";
+    loader.materialTextHint = local?.materialText ?? null;
+  });
+  useEffect(() => () => {
+    if (!props.url.startsWith("blob:")) return;
+    useLoader.clear(ModelFileLoader, props.url);
+    disposePreviewScene(source);
+  }, [props.url, source]);
+  return <EditorModelScene {...props} source={source} />;
 }
 
 /** What the Parts list and the strip read back (6b R1/R2/R7). */
@@ -106,7 +132,9 @@ export interface RulerMeasurements {
  * antique finish (`two_tone`) mixes buffed metal and oxide by baked occlusion.
  * A non-metal product renders its colour as a plain dielectric.
  */
-export function EditorModel({
+export function EditorModelScene({
+  source,
+  calibration,
   url,
   sourceName,
   scaleFactor,
@@ -115,6 +143,8 @@ export function EditorModel({
   isMetal,
   finish,
   colour,
+  baseColourHex,
+  sourceMaterials: explicitSource,
   controlsRef,
   onModelSizeMm,
   onRulerMeasurements,
@@ -129,11 +159,12 @@ export function EditorModel({
   zones,
   zoneStyles,
   showRegionTools = true,
+  primaryParts = true,
   onPartsReport,
   onOcclusionState,
   onBakeStats,
   onTextReport,
-}: EditorModelProps) {
+}: EditorModelProps & { source: THREE.Object3D; calibration?: CalibrationPass }) {
   const localModel = useEditorStore((s) => s.localModel);
   const materialOverride = useEditorStore((s) => s.modelMaterialOverride?.modelUrl === url ? s.modelMaterialOverride : null);
   const selectedPartIndex = useEditorStore(selectSelectedPartIndex);
@@ -141,44 +172,25 @@ export function EditorModel({
   const setHoveredPart = useEditorStore((s) => s.setHoveredPart);
   const select = useEditorStore((s) => s.select);
   const modelAppearanceMode = useEditorStore((s) => s.recipe.view.model_appearance_mode);
-  const baseColourHex = useEditorStore((s) => s.recipe.base_colour_hex);
-  const partColours = useEditorStore((s) => s.recipe.part_colours);
-  const baseGradient = useEditorStore(s => s.recipe.base_gradient);
-  const partGradients = useEditorStore(s => s.recipe.part_gradients);
-  const paintGroups = useEditorStore(s => s.recipe.paint_groups);
+  const partColours = useEditorStore((s) => primaryParts && !calibration ? s.recipe.part_colours : undefined);
+  const baseGradient = useEditorStore(s => calibration ? undefined : s.recipe.base_gradient);
+  const partGradients = useEditorStore(s => primaryParts && !calibration ? s.recipe.part_gradients : undefined);
+  const paintGroups = useEditorStore(s => primaryParts && !calibration ? s.recipe.paint_groups : undefined);
   const selection = useEditorStore(s => s.selection);
   const zoneDraft = useEditorStore(s => s.zoneDraft);
   const zonePicking = useEditorStore(s => s.zonePicking);
   const editingZone = zoneDraft ?? (selection?.kind === "zone" ? zones?.find(zone => zone.id === selection.id) : null);
-  const format: ModelFormat = modelFormatFromName(sourceName) ?? modelFormatFromName(url) ?? "obj";
-  const obj = useLoader(ModelFileLoader, url, (loader) => {
-    loader.formatHint = format;
-    loader.materialTextHint = localModel?.materialText ?? null;
-  });
-  useEffect(() => () => {
-    if (!url.startsWith("blob:")) return;
-    useLoader.clear(ModelFileLoader, url);
-    const textures = new Set<THREE.Texture>();
-    obj.traverse((child) => {
-      const mesh = child as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      mesh.geometry.dispose();
-      for (const entry of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-        for (const value of Object.values(entry)) if (value instanceof THREE.Texture) textures.add(value);
-        entry.dispose();
-      }
-    });
-    textures.forEach((texture) => texture.dispose());
-  }, [obj, url]);
   const { camera, gl, size: viewport } = useThree();
 
-  const preserveSource = localModel ? localModel.appearanceMode === "source" : (materialOverride || hasSourceAppearance(obj)) && (!modelAppearanceMode || modelAppearanceMode === "source");
+  const preserveSource = !calibration && (explicitSource || (localModel ? localModel.appearanceMode === "source" : (materialOverride || hasSourceAppearance(source)) && (!modelAppearanceMode || modelAppearanceMode === "source")));
   const twoTone = !preserveSource && !!(isMetal && finish?.two_tone);
+  const fixture = import.meta.env.DEV ? calibration : undefined;
+  const isCalibration = !!fixture;
 
   // Geometry prep is per loaded file: smooth normals where missing, then the
   // rotation that brings the decorated face to +Z.
   const prepared = useMemo(() => {
-    const group = obj.clone(true);
+    const group = source.clone(true);
     group.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -189,7 +201,7 @@ export function EditorModel({
     });
     group.quaternion.copy(decoratedFaceRotation(group));
     return group;
-  }, [obj]);
+  }, [source]);
   useEffect(() => () => prepared.traverse((child) => {
     if ((child as THREE.Mesh).isMesh) (child as THREE.Mesh).geometry.dispose();
   }), [prepared]);
@@ -201,12 +213,12 @@ export function EditorModel({
     // Stored scale, never a force-rescale (E1 collision 1): factor is mm per
     // raw unit at the reference variant, and variantScale carries any other
     // variant's product-size change (collision 3).
-    const rawBox = new THREE.Box3().setFromObject(clone);
+    const rawBox = new THREE.Box3().setFromObject(clone, true);
     const rawSize = rawBox.getSize(new THREE.Vector3());
     const scale = scaleFactor * variantScale;
     clone.scale.setScalar(scale);
 
-    const scaledBox = new THREE.Box3().setFromObject(clone);
+    const scaledBox = new THREE.Box3().setFromObject(clone, true);
     clone.position.sub(scaledBox.getCenter(new THREE.Vector3()));
     return { model: clone, renderedSizeMm: Math.max(rawSize.x, rawSize.y) * scale };
   }, [prepared, scaleFactor, variantScale]);
@@ -318,6 +330,41 @@ export function EditorModel({
       if (mesh.isMesh) mesh.material = partMaterials[index] ?? (preserveSource && sourceMaterials[index] ? sourceMaterials[index] : material);
     });
   }, [model, material, preserveSource, sourceMaterials, partMaterials]);
+  const prepareCalibration = fixture?.recipe && isMetal && !preserveSource && !baseColourHex
+    && !zones?.length && !zoneStyles?.length && !layers.length ? fixture.prepare : undefined;
+  const calibrationSurfaces = useMemo(() => {
+    if (!prepareCalibration) return [];
+    model.updateMatrixWorld(true);
+    const frontZ = new THREE.Box3().setFromObject(model, true).max.z;
+    return model.children.flatMap((child) => {
+      if (!(child instanceof THREE.Mesh)) return [];
+      const surface = prepareCalibration(child.geometry, child.matrixWorld, frontZ);
+      return surface ? [{ mesh: child, surface }] : [];
+    });
+  }, [model, prepareCalibration]);
+
+  useLayoutEffect(() => () => {
+    calibrationSurfaces.forEach(({ surface }) => surface.geometry.dispose());
+  }, [calibrationSurfaces]);
+
+  useLayoutEffect(() => {
+    if (!fixture?.recipe) return;
+    const { recipe, compile } = fixture;
+    const passes = calibrationSurfaces.map(({ mesh, surface }) => {
+      const legacyGeometry = mesh.geometry;
+      const compiled = compile(recipe, surface);
+      mesh.geometry = surface.geometry;
+      mesh.material = compiled;
+      return { mesh, legacyGeometry, compiled };
+    });
+    return () => {
+      passes.forEach(({ mesh, legacyGeometry, compiled }) => {
+        mesh.geometry = legacyGeometry;
+        if (mesh.material === compiled) mesh.material = material;
+        compiled.dispose();
+      });
+    };
+  }, [fixture, material, calibrationSurfaces]);
 
   // The buyer view (4j): marked branding groups are not drawn. The rotation
   // was already computed on the full model (collision 10), and the framing
@@ -404,7 +451,7 @@ export function EditorModel({
         const partBox = new THREE.Box3().setFromObject(mesh);
         return {
           index,
-          name: mesh.name || `group_${index + 1}`,
+          name: mesh.name || defaultPartName(index),
           faces: counts[index],
           visible: mesh.visible,
           bounds: { minX: partBox.min.x, maxX: partBox.max.x, minY: partBox.min.y, maxY: partBox.max.y, minZ: partBox.min.z, maxZ: partBox.max.z },
@@ -412,13 +459,13 @@ export function EditorModel({
           renderedMaterials: describeSourceMaterials(mesh.material),
         };
       }),
-      hasSourceAppearance: !!materialOverride || hasSourceAppearance(obj),
-      materialWarnings: materialOverride?.warnings ?? localModel?.warnings ?? obj.userData.materialWarnings ?? [],
+      hasSourceAppearance: !!materialOverride || hasSourceAppearance(source),
+      materialWarnings: materialOverride?.warnings ?? localModel?.warnings ?? source.userData.materialWarnings ?? [],
       zoneFaces: zoneRuns.map((runs) => decodeRuns(runs).length),
       overlaps,
       totalFaces: total,
     });
-  }, [model, faceData, zoneRuns, zones, hiddenIndices, onPartsReport, authoredMaterials, obj, material, sourceMaterials, preserveSource, localModel?.warnings, materialOverride, partMaterials]);
+  }, [model, faceData, zoneRuns, zones, hiddenIndices, onPartsReport, authoredMaterials, source, material, sourceMaterials, preserveSource, localModel?.warnings, materialOverride, partMaterials]);
 
   /**
    * The occlusion bake, in its worker (6b R4): once per file, hidden set and
@@ -428,9 +475,10 @@ export function EditorModel({
   const [occlusionState, setOcclusionState] = useState<"idle" | "pending" | "ready">("idle");
   const reliefGroup = useRef<THREE.Object3D | null>(null);
   const [reliefKey, setReliefKey] = useState("");
+  const needsLegacyOcclusion = twoTone && (!isCalibration || calibrationSurfaces.length !== faceData.meshes.length);
 
   useEffect(() => {
-    if (!twoTone) {
+    if (!needsLegacyOcclusion) {
       setOcclusionState("idle");
       return;
     }
@@ -455,7 +503,7 @@ export function EditorModel({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, url, twoTone, hiddenIndices, reliefKey]);
+  }, [model, url, needsLegacyOcclusion, hiddenIndices, reliefKey]);
 
   useEffect(() => {
     onOcclusionState?.(occlusionState);
@@ -584,6 +632,7 @@ export function EditorModel({
   // projected bounding box fills TARGET_VIEWPORT_FILL of the limiting
   // viewport dimension. saveState() makes this the double-click home.
   useEffect(() => {
+    if (fixture) return;
     const perspective = camera as THREE.PerspectiveCamera;
     const center = bounds.getCenter(new THREE.Vector3());
     // E2 U9: the same solve the cluster's zoom-to-fit runs (`lib/framing`), so
@@ -608,15 +657,15 @@ export function EditorModel({
       controls.update();
       controls.saveState();
     }
-  }, [bounds, camera, gl, controlsRef, viewport.width, viewport.height]);
+  }, [bounds, camera, gl, controlsRef, viewport.width, viewport.height, fixture]);
 
   const size = bounds.getSize(new THREE.Vector3());
   const footprint = Math.max(size.x, size.z) * 2.5;
   const matchedPartIndices = useEditorStore((s) => s.matchedPartIndices);
-  const highlightedPartIndex = hoveredPartIndex ?? selectedPartIndex;
+  const highlightedPartIndex = primaryParts && !calibration ? hoveredPartIndex ?? selectedPartIndex : null;
   const highlightedMesh = highlightedPartIndex != null && !hiddenIndices.includes(highlightedPartIndex)
     ? faceData.meshes[highlightedPartIndex] ?? null : null;
-  const matchedMeshes = matchedPartIndices
+  const matchedMeshes = (primaryParts && !calibration ? matchedPartIndices : [])
     .filter((index) => index !== highlightedPartIndex && !hiddenIndices.includes(index))
     .map((index) => faceData.meshes[index])
     .filter((mesh): mesh is THREE.Mesh => !!mesh);
@@ -625,7 +674,7 @@ export function EditorModel({
   const outlineItems = useMemo(() => {
     const items: OutlineMeshItem[] = [];
     faceData.meshes.forEach((mesh, index) => {
-      if (!mesh.visible || hiddenIndices.includes(index)) return;
+      if (!primaryParts || calibration || !mesh.visible || hiddenIndices.includes(index)) return;
       const settings = outlineForPart({ outlineParts }, index);
       if (settings.enabled) items.push({ mesh, settings });
     });
@@ -645,7 +694,7 @@ export function EditorModel({
       });
     }
     return items;
-  }, [faceData.meshes, hiddenIndices, outlineParts, outlineLayers, reliefKey]);
+  }, [faceData.meshes, hiddenIndices, outlineParts, outlineLayers, reliefKey, primaryParts, calibration]);
 
   useEffect(() => {
     const applyFill = (mesh: THREE.Mesh, hide: boolean) => {
@@ -683,15 +732,18 @@ export function EditorModel({
       <primitive
         object={model}
         onPointerOver={(event: ThreeEvent<PointerEvent>) => {
+          if (!primaryParts || calibration) return;
           if (editingZone || paintZoneId || event.buttons || event.pointerType === "touch") return;
           event.stopPropagation();
           setHoveredPart(hitPartIndex(event));
         }}
         onPointerOut={(event: ThreeEvent<PointerEvent>) => {
+          if (!primaryParts || calibration) return;
           const index = faceData.meshes.indexOf(event.object as THREE.Mesh);
           if (useEditorStore.getState().hoveredPartIndex === index) setHoveredPart(null);
         }}
         onPointerDown={(event: ThreeEvent<PointerEvent>) => {
+          if (!primaryParts || calibration) return;
           setHoveredPart(null);
           if (zonePicking) { event.stopPropagation(); return; }
           if (!paintZoneId) return;
@@ -701,6 +753,7 @@ export function EditorModel({
           paintAt(event.point);
         }}
         onPointerMove={(event: ThreeEvent<PointerEvent>) => {
+          if (!primaryParts || calibration) return;
           if (paintZoneId) {
             if (!painting.current) return;
             event.stopPropagation();
@@ -711,6 +764,7 @@ export function EditorModel({
           }
         }}
         onPointerUp={(event: ThreeEvent<PointerEvent>) => {
+          if (!primaryParts || calibration) return;
           if (zonePicking && editingZone && event.delta <= 4) {
             event.stopPropagation();
             const index = hitPartIndex(event);
@@ -750,6 +804,7 @@ export function EditorModel({
           useEditorStore.getState().endDrag();
         }}
         onDoubleClick={(event: ThreeEvent<MouseEvent>) => {
+          if (!primaryParts || calibration) return;
           if (suppressSelect.current) {
             suppressSelect.current = false;
             event.stopPropagation();
@@ -804,7 +859,7 @@ export function EditorModel({
         }}
         onReport={onTextReport}
       />
-      <ContactShadows
+      {!fixture && <ContactShadows
         key={`${renderedSizeMm}-${url}`}
         position={[0, bounds.min.y - 0.01, 0]}
         scale={footprint}
@@ -813,7 +868,7 @@ export function EditorModel({
         opacity={0.45}
         resolution={512}
         frames={1}
-      />
+      />}
     </>
   );
 }

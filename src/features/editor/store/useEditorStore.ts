@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { applyLayerPatch, applyLayerStyle, copyLayerStyle, emptyRecipe, mirroredLayer, scaleLayers, type DraftRecipe, type Layer, type LayerPatch, type Zone } from "../lib/recipe.ts";
+import { renamePartName } from "../lib/partNames.ts";
 import type { FaceTransform } from "../lib/recoveredPlacement";
 import type { PendingLogo } from "../hooks/useLogoAssets";
 import type { PartsReport } from "../components/EditorModel";
@@ -8,7 +9,7 @@ import { applyPartStyleClip, capturePartStyle, visiblePartHex, applyScopedColour
 import type { ColourGradient } from "../lib/gradient.ts";
 import { putPaintGroup, removePaintGroup as deletePaintGroup, pruneGroupLayer, moveGroupMember, type PaintGroup, type PaintGroupMember } from "../lib/paintGroups.ts";
 import { normalizeHex } from "../lib/pantone.ts";
-import { randomUUID } from "@/lib/uuid";
+import { randomUUID } from "../../../lib/uuid.ts";
 
 export type WireframeLineStyle = "solid" | "dashed" | "dotted";
 
@@ -208,6 +209,7 @@ interface EditorState {
   removePaintGroup: (id: string) => void;
   movePaintGroupMember: (member: PaintGroupMember, groupId: string | null, overLayerId?: string) => void;
   createPaintGroupForMember: (member: PaintGroupMember, id: string, name: string) => void;
+  setBaseColour: (colour: BaseColour | null) => void;
   setRuler: (ruler: boolean) => void;
   /** Phase 6b R1: the factory's own lettering, as a Parts row rather than a staff toggle. */
   setOriginalLettering: (visible: boolean) => void;
@@ -262,6 +264,8 @@ interface EditorState {
   toggleHiddenGroup: (index: number) => void;
   /** Show only this part. The same part again restores the recipe's visibility. */
   toggleIsolatePart: (index: number) => void;
+  /** User labels are keyed by OBJ child index and persist with the recipe. */
+  renamePart: (index: number, name: string) => void;
   /** Phase 6b R2: zones are edited like layers — live while dragging, one undo entry per change. */
   addZone: (zone: Zone) => void;
   startZoneDraft: (zone: Zone) => void;
@@ -430,21 +434,24 @@ export const useEditorStore = create<EditorState>((set) => ({
   setSizeVariantId: (id, ratio = 1) =>
     set((s) => ({ ...discrete(s, (r) => ({ ...r, size_variant_id: id, layers: scaleLayers(r.layers, ratio) })), zoneDraft: null, zonePicking: false, paintZoneId: null })),
   setFinishId: (id) => set((s) => {
-    const next = discrete(s, (r) => r.finish_id === id && (!s.localModel || r.view.local_appearance_mode === "finish") ? r : {
+    const next = discrete(s, (r) => r.finish_id === id && !r.view.original_materials && r.view.model_appearance_mode !== "source" && (!s.localModel || r.view.local_appearance_mode === "finish") ? r : {
       ...r,
       finish_id: id,
-      ...(s.localModel ? { view: { ...r.view, local_appearance_mode: "finish" as const } } : {}),
+      view: { ...r.view, original_materials: undefined, ...(s.localModel ? { local_appearance_mode: "finish" as const } : { model_appearance_mode: "finish" as const }) },
     });
     return { ...next, ...syncLocalAppearance(s, next.recipe) };
   }),
   setColourId: (id) => set((s) => {
-    const next = discrete(s, (r) => r.colour_id === id && (!s.localModel || r.view.local_appearance_mode === "colour") ? r : {
+    const next = discrete(s, (r) => r.colour_id === id && !r.base_colour_hex && !r.view.original_materials && r.view.model_appearance_mode !== "source" && (!s.localModel || r.view.local_appearance_mode === "colour") ? r : {
       ...r,
-      colour_id: id,
-      ...(s.localModel ? { view: { ...r.view, local_appearance_mode: "colour" as const } } : {}),
+      colour_id: id, base_colour: undefined, base_colour_hex: undefined,
+      view: { ...r.view, original_materials: undefined, ...(s.localModel ? { local_appearance_mode: "colour" as const } : { model_appearance_mode: "colour" as const }) },
     });
     return { ...next, ...syncLocalAppearance(s, next.recipe) };
   }),
+  setBaseColour: (colour) => set((s) => isColourLocked(s.recipe, null) ? s : discrete(s, (r) => ({
+    ...applyScopedColour(r, null, colour?.hex ?? null), base_colour: colour ?? undefined, view: { ...r.view, original_materials: undefined },
+  }))),
   setRuler: (ruler) => set((s) => discrete(s, (r) => ({ ...r, view: { ...r.view, ruler } }))),
   setBaseColourHex: (hex) => set((s) => isColourLocked(s.recipe, null) ? s : { recipe: applyScopedColour(s.recipe, null, hex) }),
   setColourForTarget: (target, hex) => set((s) => {
@@ -640,6 +647,13 @@ export const useEditorStore = create<EditorState>((set) => ({
       return { ...next, hoveredPartIndex: next.recipe.hidden_groups?.includes(s.hoveredPartIndex ?? -1) ? null : s.hoveredPartIndex };
     }),
   toggleIsolatePart: (index) => set((s) => ({ isolatedPartIndex: s.isolatedPartIndex === index ? null : index, hoveredPartIndex: null })),
+  renamePart: (index, name) =>
+    set((s) =>
+      discrete(s, (r) => {
+        const names = renamePartName(r.part_names ?? {}, index, name);
+        return Object.keys(names).length > 0 ? { ...r, part_names: names } : { ...r, part_names: undefined };
+      }),
+    ),
   addZone: (zone) =>
     set((s) => ({ ...discrete(s, (r) => ({ ...r, zones: [...(r.zones ?? []), zone] })), selection: { kind: "zone", id: zone.id } })),
   startZoneDraft: zone => set({ zoneDraft: zone, selection: null, hoveredPartIndex: null, zonePreviewVisible: true, zonePicking: zone.method === "groups", paintZoneId: zone.method === "paint" ? zone.id : null }),
@@ -716,7 +730,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       });
       return { ...next, ...syncLocalAppearance(s, next.recipe) };
     }),
-  setModelAppearanceMode: (mode) => set((s) => discrete(s, (r) => ({ ...r, view: { ...r.view, model_appearance_mode: mode } }))),
+  setModelAppearanceMode: (mode) => set((s) => discrete(s, (r) => ({ ...r, view: { ...r.view, original_materials: mode === "source" || undefined, model_appearance_mode: mode } }))),
 }));
 
 /**
@@ -752,3 +766,4 @@ export function outlineForLayer(s: Pick<EditorState, "outlineLayers">, id: strin
 
 export const selectCanUndo = (s: EditorState) => canUndo(history(s));
 export const selectCanRedo = (s: EditorState) => canRedo(history(s));
+import type { BaseColour } from "../lib/pantone";

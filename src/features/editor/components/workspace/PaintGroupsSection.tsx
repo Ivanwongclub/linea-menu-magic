@@ -1,3 +1,4 @@
+import { partDisplayName } from "../../lib/partNames";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { ChevronRight, Folder, FolderOpen, Plus, Settings2, Ungroup } from "lucide-react";
@@ -56,6 +57,10 @@ function PaintGroupRow({ group, markedGroupIndices }: { group: PaintGroup; marke
   const [expanded, setExpanded] = useState(true);
   const selection = useEditorStore(s => s.selection);
   const select = useEditorStore(s => s.select);
+  const partNames = useEditorStore(s => s.recipe.part_names);
+  const renamePart = useEditorStore(s => s.renamePart);
+  const isolatePart = useEditorStore(s => s.toggleIsolatePart);
+  const isolatedPart = useEditorStore(s => s.isolatedPartIndex);
   const parts = useEditorStore(s => s.partsReport?.groups);
   const allLayers = useEditorStore(s => s.recipe.layers);
   const originalLettering = useEditorStore(s => s.recipe.view.original_lettering === true);
@@ -93,7 +98,7 @@ function PaintGroupRow({ group, markedGroupIndices }: { group: PaintGroup; marke
             if (!part) return null;
             const active = selection?.kind === "part" && selection.id === member.id;
             const shown = markedGroupIndices.includes(part.index) ? originalLettering : !hidden.includes(part.index);
-            return <PartRow key={member.id} testId="part-row" index={part.index} name={part.name} detail={t("editor.parts.faceCount", { count: part.faces })} visible={shown} selected={active || matchedParts.includes(part.index)} hovered={hovered === part.index} onHover={() => setHoveredPart(shown ? part.index : null)} onHoverEnd={() => { if (useEditorStore.getState().hoveredPartIndex === part.index) setHoveredPart(null); }} onSelect={() => { const tool = useEditorStore.getState(); select(tool.eyedropperArmed || tool.paintBucketArmed || tool.eraserArmed || tool.sameColourArmed || tool.isolateToolArmed || !active ? { kind: "part", id: member.id } : null); }} onDoubleSelect={() => select({ kind: "part", id: member.id })} onToggle={() => markedGroupIndices.includes(part.index) ? setOriginalLettering(!originalLettering) : toggleHiddenGroup(part.index)} />;
+            return <PartRow key={member.id} testId="part-row" index={part.index} name={partDisplayName(part.index, part.name, partNames)} onRename={name => renamePart(part.index, name)} isolated={isolatedPart === part.index} onIsolate={() => isolatePart(part.index)} detail={t("editor.parts.faceCount", { count: part.faces })} visible={shown} selected={active || matchedParts.includes(part.index)} hovered={hovered === part.index} onHover={() => setHoveredPart(shown ? part.index : null)} onHoverEnd={() => { if (useEditorStore.getState().hoveredPartIndex === part.index) setHoveredPart(null); }} onSelect={() => { const tool = useEditorStore.getState(); select(tool.eyedropperArmed || tool.paintBucketArmed || tool.eraserArmed || tool.sameColourArmed || tool.isolateToolArmed || !active ? { kind: "part", id: member.id } : null); }} onDoubleSelect={() => select({ kind: "part", id: member.id })} onToggle={() => markedGroupIndices.includes(part.index) ? setOriginalLettering(!originalLettering) : toggleHiddenGroup(part.index)} />;
           })}
         </ul>
         {layers.length > 0 && <LayerList layers={layers} logoSources={logoSources} />}

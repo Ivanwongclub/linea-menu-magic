@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { lazy, Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useParams, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -16,19 +16,21 @@ import PageBreadcrumb from '@/components/ui/PageBreadcrumb';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import ProductCard from '@/components/products/ProductCard';
 import ProductGallery from '@/components/product/ProductGallery';
 import SizeSelector from '@/components/product/SizeSelector';
 import ProductColourFinish from '@/components/product/ProductColourFinish';
-import Model3DViewer from '@/components/designer-studio/Model3DViewer';
+import { ProductPreviewControls } from '@/components/product/ProductPreviewControls';
+import { PREVIEW_FINISHES, useProductPreview } from '@/components/product/useProductPreview';
 import { ThreeDBadge } from '@/components/products/ThreeDBadge';
 import { editorUrlForProduct, is3DReady } from '@/features/products/utils/model3d';
 import { useProduct } from '@/features/products/hooks/useProduct';
 import { useProducts } from '@/features/products/hooks/useProducts';
 import { getProductImageUrl } from '@/lib/productImage';
 import type { Product, ProductImage } from '@/features/products/types';
+
+const ProductModelStage = lazy(() => import('@/components/product/ProductModelStage'));
 
 /* ─── Section nav items ─────────────────────────────── */
 
@@ -170,7 +172,16 @@ export default function ProductDetail() {
   const { t, language } = useI18n();
   const isStudioContext = location.pathname.startsWith('/designer-studio');
   const { product, loading, error } = useProduct(slug ?? '');
-  const [show3D, setShow3D] = useState(false);
+  const [media, setMedia] = useState<{ path: string; model: boolean }>();
+  const galleryRef = useRef<HTMLDivElement>(null);
+  const hasModel = !!(product?.model_storage_path || product?.model_url);
+  const show3D = hasModel && (media?.path === location.pathname ? media.model : isStudioContext);
+  const preview = useProductPreview(hasModel ? slug ?? null : null, product?.model_url ?? null, product?.model_storage_path);
+  const showModel = () => setMedia({ path: location.pathname, model: true });
+  const openModel = () => {
+    showModel();
+    galleryRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
   const [sizeId, setSizeId] = useState<string | null>(null);
   // `name` is the English base; the zh columns carry the translations.
   const displayName = product ? localizedName(product, language) : '';
@@ -306,14 +317,23 @@ export default function ProductDetail() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-start">
 
             {/* LEFT — Media */}
-            <ProductGallery
+            <div ref={galleryRef} className="min-w-0 scroll-mt-24">
+            <ProductGallery key={product.id}
               images={galleryImages}
               productName={displayName}
               itemCode={product.item_code}
               categoryName={primaryCat?.name}
-              has3D={!!product.model_url}
-              onOpen3D={() => setShow3D(true)}
+              has3D={hasModel}
+              onOpen3D={showModel}
+              onOpenPhoto={() => setMedia({ path: location.pathname, model: false })}
+              modelPreview={show3D && preview.url ? (
+                <Suspense fallback={<Skeleton className="aspect-square" />}>
+                  <ProductModelStage url={preview.url} finish={preview.finish} hex={preview.custom?.hex ?? preview.selectedColour?.hex}
+                    roughness={preview.surface ? PREVIEW_FINISHES[preview.surface] : null} />
+                </Suspense>
+              ) : undefined}
             />
+            </div>
 
             {/* RIGHT — Compact decision panel */}
             <div className="flex flex-col">
@@ -361,6 +381,8 @@ export default function ProductDetail() {
                 </p>
               )}
 
+              {show3D && preview.url && <ProductPreviewControls preview={preview} />}
+
               {/* Compact key specs — 2-column grid tiles */}
               {/* Above-fold scan. Size and finish are omitted: they get their
                   own controls in items 5 and 6, where a value belongs to a
@@ -391,7 +413,7 @@ export default function ProductDetail() {
 
               <SizeSelector variants={sizeVariants} selected={selectedSize} onSelect={setSizeId} />
 
-              <ProductColourFinish product={product} />
+              {!(show3D && preview.url) && <ProductColourFinish product={product} />}
 
               {/* CTAs */}
               <div className="space-y-3 mt-auto">
@@ -422,8 +444,8 @@ export default function ProductDetail() {
                     <BookmarkPlus className="h-3.5 w-3.5" />
                     {t('product.cta.addToLibrary')}
                   </Button>
-                  {product.model_url ? (
-                    <Button variant="ghost" size="sm" className="gap-1.5 text-[11px] h-9" onClick={() => setShow3D(true)}>
+                  {hasModel ? (
+                    <Button variant="ghost" size="sm" className="gap-1.5 text-[11px] h-9" onClick={openModel}>
                       <Box className="h-3.5 w-3.5" />
                       {t('product.cta.view3D')}
                     </Button>
@@ -573,7 +595,7 @@ export default function ProductDetail() {
                 </button>
                 {product.model_url && (
                   <button
-                    onClick={() => setShow3D(true)}
+                    onClick={openModel}
                     className="border border-border p-5 text-left hover:border-foreground hover:bg-secondary/30 transition-all duration-200 group"
                   >
                     <Box className="h-5 w-5 text-muted-foreground group-hover:text-foreground mb-3 transition-colors" />
@@ -588,17 +610,6 @@ export default function ProductDetail() {
 
         {/* ── Related Trims ── */}
         <RelatedProducts product={product} />
-      {/* 3D Model Dialog */}
-      {product.model_url && (
-        <Dialog open={show3D} onOpenChange={setShow3D}>
-          <DialogContent className="max-w-3xl h-[70vh]">
-            <DialogTitle>{t('product.dialog.model3d', { name: displayName })}</DialogTitle>
-            <div className="flex-1 min-h-0">
-              <Model3DViewer hasModel modelUrl={product.model_url} />
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
     </>
   );
 }

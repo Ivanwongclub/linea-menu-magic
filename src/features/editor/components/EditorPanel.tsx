@@ -1,3 +1,4 @@
+import { useEditorStore } from "../store/useEditorStore";
 import { useState, type ReactNode } from "react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
@@ -11,13 +12,15 @@ import { tradeLigne } from "../lib/ligne";
 import { processThresholds } from "../lib/manufacturing";
 import { LayersDock } from "./workspace/LayersDock";
 import { PropertiesPanel } from "./workspace/PropertiesPanel";
+import { ManufacturingLines } from "./ManufacturingStrip";
+import { showsTab, useWorkspace } from "./workspace/WorkspaceContext";
 import { OutputDock, type OutputSection } from "./workspace/OutputDock";
 import { VersionsSection } from "./workspace/VersionsSection";
 import type { PickerFinish } from "../hooks/useFinishOptions";
 import type { EditorColour, EditorProduct, EditorSizeVariant } from "../hooks/useEditorProduct";
-import { useEditorStore } from "../store/useEditorStore";
 import { ModelColourControl } from "./ModelColourControl";
 import { OutlineModule } from "./OutlineModule";
+import { ColourPalette } from "./ColourPalette";
 
 interface EditorPanelProps {
   product: EditorProduct;
@@ -27,11 +30,14 @@ interface EditorPanelProps {
   selectedFinish: PickerFinish | null;
   onSelectFinish: (finish: PickerFinish) => void;
   selectedColour: EditorColour | null;
+  colours: EditorColour[];
+  onSelectColour: (colour: EditorColour) => void;
   localModelName?: string;
   appearanceMode?: "source" | "finish" | "colour";
   onAppearanceModeChange?: (mode: "source" | "finish" | "colour") => void;
   /** Phase 7: the design versions belong to. Null on the anonymous `/new` path, which has nothing to version yet. */
   designId?: string | null;
+  alternateModel?: boolean;
 }
 
 /** `group` is what a scenario looks for: the heading is copy, and copy changes (E2 U3). */
@@ -65,14 +71,25 @@ export function EditorPanel({
   selectedFinish,
   onSelectFinish,
   selectedColour,
+  colours,
+  onSelectColour,
   localModelName,
   appearanceMode,
   onAppearanceModeChange,
   designId = null,
+  alternateModel = false,
 }: EditorPanelProps) {
   const { t, language } = useI18n();
   const modelSizeMm = useEditorStore((s) => s.modelSizeMm);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // E2 U11: on a phone this column is a sheet with three segments, so each
+  // part of it renders only when its segment is showing. On a desk `showsTab`
+  // is true for all three and the panel is the column it has always been.
+  const workspace = useWorkspace();
+  const layers = useEditorStore((s) => s.recipe.layers);
+  const baseColour = useEditorStore(s => s.recipe.base_colour);
+  const baseHex = useEditorStore(s => s.recipe.base_colour_hex);
+  const setBaseColour = useEditorStore((s) => s.setBaseColour);
   const selectedVariant = product.size_variants.find((v) => v.id === sizeVariantId) ?? null;
   const local = !!localModelName;
   const isMetal = appearanceMode ? appearanceMode === "finish" : product.is_metal;
@@ -111,6 +128,8 @@ export function EditorPanel({
     // a panel that filled it would leave nothing to scroll.
     <div className="min-w-0" data-testid="editor-panel">
       <div className="p-4 space-y-4">
+        {showsTab(workspace, "layers") && (
+          <>
         <PanelGroup group="product" title={t("editor.panel.product")}>
           <div className="space-y-0.5">
             <p className="text-sm font-medium text-foreground" data-testid="active-model-name">{localModelName ?? product.name}</p>
@@ -153,6 +172,10 @@ export function EditorPanel({
             })}
           </div>
         )}
+        <PanelGroup group="colour" title={t("editor.panel.colour")}>
+          <ColourPalette colours={product.is_metal ? [] : colours} selectedId={selectedColour?.id ?? null}
+            custom={baseColour ?? (baseHex ? { hex: baseHex, pantone: null } : null)} onSelect={onSelectColour} onCustom={setBaseColour} />
+        </PanelGroup>
 
         <PanelGroup group={appearanceMode === "source" ? "source" : "finish"} title={t(appearanceMode === "source" ? "editor.panel.source" : "editor.panel.finish")}>
           {appearanceMode === "source" ? (
@@ -192,19 +215,30 @@ export function EditorPanel({
             parts (6b R1) — in one dock with a height of its own, so what
             follows it is not what follows a 33-row list. */}
         <LayersDock
-          reference={local ? null : product.model_branding_reference}
+          reference={local || alternateModel ? null : product.model_branding_reference}
           scaleFactor={local ? 1 : product.model_scale_factor}
+          alternateModel={alternateModel && !local}
           process={processThresholds(selectedFinish?.process, language)}
           faceDiameterMm={faceDiameterMm}
-          markedGroupIndices={local ? [] : product.model_branding_group_indices ?? []}
+          markedGroupIndices={local || alternateModel ? [] : product.model_branding_group_indices ?? []}
         />
-
-        {/* E2 U6: one panel for whatever is selected. Since U5 it is reached
-            without scrolling past the layers, which is standing ruling 3. */}
-        <PropertiesPanel faceDiameterMm={faceDiameterMm} />
 
         {/* E2 U8: the socket, with Phase 7's versions in it. */}
         <OutputDock sections={outputSections} />
+          </>
+        )}
+
+        {/* E2 U6: one panel for whatever is selected. Since U5 it is reached
+            without scrolling past the layers, which is standing ruling 3. */}
+        {showsTab(workspace, "properties") && <PropertiesPanel faceDiameterMm={faceDiameterMm} />}
+
+        {/* E2 U11: on a phone the verdict's lines live here, not in the strip,
+            so there is only ever one copy of them on the page. */}
+        {!workspace.wide && workspace.tab === "check" && (
+          <div className="border border-border" data-testid="sheet-check">
+            <ManufacturingLines layers={layers} process={processThresholds(selectedFinish?.process, language)} />
+          </div>
+        )}
       </div>
 
       <Sheet open={pickerOpen} onOpenChange={setPickerOpen}>

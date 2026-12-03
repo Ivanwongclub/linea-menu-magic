@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WIN-CYC Product CMS Full Page Reference</title>
+  <style>
+    :root { --ink:#171714; --muted:#6e6a63; --line:#ded8ce; --paper:#fbfaf6; --panel:#fff; --accent:#b98a4a; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#ece9e2; color:var(--ink); font-family:Arial,"PingFang TC","Microsoft JhengHei",sans-serif; }
+    .shell { width:1440px; min-height:100vh; margin:0 auto; display:grid; grid-template-columns:230px 1fr; background:var(--paper); }
+    aside { position:relative; background:var(--ink); color:#fff; padding:34px 24px; }
+    .brand { font-size:25px; font-weight:700; letter-spacing:.08em; }
+    .brand small { display:block; margin-top:5px; color:#aaa69d; font-size:9px; font-weight:400; letter-spacing:.18em; }
+    .nav { margin-top:58px; display:grid; gap:8px; }
+    .nav div { padding:12px 14px; color:#aaa69d; font-size:13px; letter-spacing:.04em; }
+    .nav .active { color:#fff; border-left:3px solid var(--accent); background:#24231f; }
+    .aside-note { position:absolute; bottom:32px; left:24px; right:24px; font-size:11px; color:#8f8b82; line-height:1.55; }
+    main { padding:34px 46px 70px; }
+    .topbar { display:flex; justify-content:space-between; align-items:flex-start; padding-bottom:24px; border-bottom:1px solid var(--line); }
+    .back { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.1em; }
+    h1 { margin:12px 0 0; font-size:28px; font-weight:500; }
+    .badge { display:inline-block; margin-left:12px; padding:5px 9px; border:1px solid #d7c5aa; color:#8c642e; font-size:10px; text-transform:uppercase; vertical-align:4px; }
+    .actions { display:flex; gap:10px; }
+    button { border:1px solid var(--ink); background:#fff; padding:10px 16px; font-weight:600; }
+    button.primary { background:var(--ink); color:#fff; }
+    .notice { margin:18px 0 0; font-size:12px; color:var(--muted); }
+    section { margin-top:22px; border:1px solid var(--line); background:var(--panel); padding:22px; }
+    .section-title { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:16px; }
+    h2 { margin:0; font-size:14px; font-weight:700; letter-spacing:.04em; }
+    .hint { margin:5px 0 0; color:var(--muted); font-size:11px; }
+    .tabs { display:flex; gap:0; margin-bottom:16px; border-bottom:1px solid var(--line); }
+    .tab { padding:9px 16px; color:var(--muted); font-size:12px; }
+    .tab.active { color:var(--ink); border-bottom:2px solid var(--ink); }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:15px; }
+    .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:15px; }
+    .field.full { grid-column:1/-1; }
+    label { display:block; margin-bottom:7px; color:var(--muted); font-size:10px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; }
+    .input { min-height:39px; border:1px solid var(--line); background:#fff; padding:10px 12px; font-size:12px; color:#7f7a72; }
+    .input.area { min-height:76px; }
+    .toggle { display:flex; gap:10px; align-items:center; border:1px solid var(--line); padding:12px; }
+    .switch { width:34px; height:18px; border-radius:10px; background:var(--ink); position:relative; }
+    .switch:after { content:""; position:absolute; width:14px; height:14px; right:2px; top:2px; border-radius:50%; background:#fff; }
+    .upload { border:1px dashed #bbb5aa; padding:24px; text-align:center; color:var(--muted); font-size:12px; }
+    .image-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+    .image-card { height:112px; border:1px solid var(--line); background:linear-gradient(145deg,#f7f3eb,#e9e2d5); display:flex; align-items:center; justify-content:center; color:#9a9388; font-size:11px; }
+    .model { display:grid; grid-template-columns:1.2fr .8fr; gap:16px; }
+    .model-preview { min-height:220px; background:radial-gradient(circle at 50% 45%,#f4f2ec 0,#e4e0d8 55%,#d2cdc3 100%); display:flex; align-items:center; justify-content:center; }
+    .ring { width:116px; height:116px; border-radius:50%; border:24px solid #8c887c; box-shadow:inset 0 0 0 6px #e8e4da,0 18px 22px #b9b3a8; transform:rotateX(55deg) rotateZ(-18deg); }
+    .status { display:inline-block; padding:5px 8px; background:#eaf4ef; color:#386c57; font-size:10px; font-weight:700; }
+    table { width:100%; border-collapse:collapse; font-size:11px; }
+    th { text-align:left; padding:9px 8px; color:#fff; background:#2d2c28; font-weight:600; }
+    td { padding:9px 8px; border-bottom:1px solid var(--line); color:#6f6b63; }
+    .pill { display:inline-block; padding:4px 7px; border:1px solid var(--line); margin:2px 4px 2px 0; font-size:10px; }
+    .footer { margin-top:26px; padding-top:16px; border-top:1px solid var(--line); display:flex; justify-content:space-between; color:#8b867d; font-size:10px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside>
+      <div class="brand">WIN-CYC<small>GROUP LIMITED · ADMIN CMS</small></div>
+      <div class="nav"><div class="active">Products</div><div>Taxonomy</div><div>Finishes</div><div>Users & Access</div></div>
+      <div class="aside-note">Product CMS full-page reference<br/>Current field structure for data collection and review.</div>
+    </aside>
+    <main>
+      <div class="topbar">
+        <div><div class="back">← Products</div><h1>Metal Shank Button <span class="badge">Draft</span></h1></div>
+        <div class="actions"><button>Save</button><button class="primary">Publish</button></div>
+      </div>
+      <p class="notice">Reference screen showing the complete Product CMS field structure on one page.</p>
+
+      <section>
+        <div class="section-title"><div><h2>Product content</h2><p class="hint">Product name and description by language.</p></div></div>
+        <div class="tabs"><div class="tab active">English</div><div class="tab">繁體</div><div class="tab">简体</div></div>
+        <div class="grid2"><div class="field full"><label>Product name</label><div class="input">Metal Shank Button</div></div><div class="field full"><label>Description</label><div class="input area">To be provided by WIN-CYC</div></div></div>
+      </section>
+
+      <section>
+        <div class="section-title"><div><h2>Identity & publishing</h2><p class="hint">CMS identity, item code and public visibility.</p></div></div>
+        <div class="grid2"><div><label>Slug</label><div class="input">metal-shank-button</div></div><div><label>Item code / SKU</label><div class="input">To be provided</div></div><div class="toggle full"><div class="switch"></div><div><strong>Visible on public website</strong><div class="hint">Enable after content and assets are approved.</div></div></div></div>
+      </section>
+
+      <section>
+        <div class="section-title"><div><h2>Product images</h2><p class="hint">Upload, reorder, select primary image and maintain alt text.</p></div></div>
+        <div class="image-grid"><div class="image-card">Primary image</div><div class="image-card">Gallery image 2</div><div class="image-card">Gallery image 3</div><div class="image-card">+ Upload image</div></div>
+      </section>
+
+      <section>
+        <div class="section-title"><div><h2>3D model</h2><p class="hint">OBJ, OBJ + MTL or STL asset, scale confirmation and editor setup.</p></div><span class="status">Scale confirmed</span></div>
+        <div class="model"><div class="model-preview"><div class="ring"></div></div><div class="grid2"><div class="field full"><label>3D asset format</label><div class="input">OBJ + MTL</div></div><div class="field full"><label>File name</label><div class="input">product-code.obj</div></div><div><label>Model unit</label><div class="input">mm</div></div><div><label>Reference dimension</label><div class="input">10.80 mm</div></div><div class="field full"><label>Part / zone names</label><div class="input">To be confirmed</div></div><div class="field full"><label>Branding groups</label><div class="input">To be confirmed</div></div></div></div>
+      </section>
+
+      <section>
+        <div class="section-title"><div><h2>Classification</h2><p class="hint">Product family, category, material and attachment method.</p></div></div>
+        <div class="grid2"><div><label>Product family</label><div class="input">Buttons</div></div><div><label>Product category</label><div class="input">Metal & Shank Buttons</div></div><div><label>Material</label><div class="input">To be selected</div></div><div><label>Attachment</label><div class="input">Shank</div></div></div>
+      </section>
+
+      <section>
+        <div class="section-title"><div><h2>Physical attributes</h2></div></div>
+        <div class="grid3"><div><label>Face style</label><div class="input">To be provided</div></div><div><label>Hole count</label><div class="input">0</div></div><div><label>Logo customisable</label><div class="input">Yes / No</div></div></div>
+      </section>
+
+      <section>
+        <div class="section-title"><div><h2>Commercial information</h2></div></div>
+        <div class="grid3"><div><label>MOQ quantity</label><div class="input">To be provided</div></div><div><label>MOQ unit</label><div class="input">pcs</div></div><div><label>Sample time (days)</label><div class="input">To be provided</div></div><div><label>Lead time min. (days)</label><div class="input">To be provided</div></div><div><label>Lead time max. (days)</label><div class="input">To be provided</div></div><div><label>Origin</label><div class="input">To be provided</div></div></div>
+      </section>
+
+      <section>
+        <div class="section-title"><div><h2>Technical & compliance</h2></div></div>
+        <div class="grid2"><div><label>Tensile strength</label><div class="input">To be provided</div></div><div><label>Wash resistance</label><div class="input">To be provided</div></div><div><label>Nickel release compliant</label><div class="input">Unknown / Yes / No</div></div><div><label>Compliance standards</label><div><span class="pill">REACH</span><span class="pill">CPSIA</span><span class="pill">OEKO-TEX</span><span class="pill">EN 1811</span></div></div></div>
+      </section>
+
+      <section>
+        <div class="section-title"><div><h2>Size variants</h2><p class="hint">Add one row per product size.</p></div></div>
+        <table><thead><tr><th>Primary mm</th><th>Secondary mm</th><th>Size label</th><th>Ligne</th><th>Weight g</th><th>Thickness mm</th><th>Default</th></tr></thead><tbody><tr><td>10.80</td><td></td><td>16L</td><td>17.0L</td><td></td><td></td><td>Yes</td></tr><tr><td colspan="7">+ Add size variant</td></tr></tbody></table>
+      </section>
+
+      <section>
+        <div class="section-title"><div><h2>Colour & finish</h2><p class="hint">Non-metal products use colours. Metal products use assigned CYC Finish profiles.</p></div></div>
+        <div class="grid2"><div><label>Colour options</label><div class="input area">Name · 繁體 · 简体 · HEX</div></div><div><label>Assigned metal finishes</label><div class="input area">CYC Finish Code · Default · Sort order</div></div></div>
+      </section>
+
+      <div class="footer"><span>WIN-CYC Product CMS</span><span>Full-page field reference · 24 November 2026</span></div>
+    </main>
+  </div>
+</body>
+</html>

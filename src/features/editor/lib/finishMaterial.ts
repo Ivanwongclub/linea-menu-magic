@@ -5,6 +5,11 @@ import { applyShaderPatches, brushForSurface, clonePatched, type ShaderPatchOpti
 import { NON_METAL_ROUGHNESS } from "./renderSettings.ts";
 import type { ColourGradient, GradientBounds, GradientPaint } from "./gradient.ts";
 
+export type FinishMaterialInput = Pick<PickerFinish,
+  "base_color_hex" | "hex_approx" | "metalness" | "roughness" | "anisotropy" |
+  "clearcoat" | "clearcoat_roughness" | "two_tone" | "oxide_color_hex" | "surface"
+>;
+
 /**
  * One finish row → one material, for the part and for a layer alike
  * (Phase 6a R2). The database derives every appearance column (3b–3e for
@@ -13,7 +18,7 @@ import type { ColourGradient, GradientBounds, GradientPaint } from "./gradient.t
  * clearcoat, plus the two-tone and brushed shader patches through the one
  * composer (E1 §6 R7).
  */
-export function finishMaterial(finish: PickerFinish, zones: ZoneStyle[] | null = null, colourHex?: string | null): THREE.MeshPhysicalMaterial {
+export function finishMaterial(finish: FinishMaterialInput, zones: ZoneStyle[] | null = null, colourHex?: string | null): THREE.MeshPhysicalMaterial {
   const material = new THREE.MeshPhysicalMaterial({
     color: colourHex ?? finish.base_color_hex ?? finish.hex_approx ?? "#9a9a9a",
     metalness: finish.metalness,

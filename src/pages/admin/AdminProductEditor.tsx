@@ -561,8 +561,8 @@ export default function AdminProductEditor() {
       {/* 3D model — Phase 2 (docs/3d-editor/STATUS.md) */}
       <section className="border border-border p-6 space-y-4">
         <div>
-          <h2 className="text-sm font-medium tracking-wide text-foreground">{t("editor.viewport.cmsModelTitle")}</h2>
-          <p className="text-xs text-muted-foreground">Used by the Designer Studio editor. One file per product.</p>
+          <h2 className="text-sm font-medium tracking-wide text-foreground">{t("editor.format.primary")}</h2>
+          <p className="text-xs text-muted-foreground">{t("editor.format.primaryHelp")}</p>
         </div>
         {isNew || !id ? (
           <p className="text-xs text-muted-foreground">{t("admin.images.createFirst")}</p>

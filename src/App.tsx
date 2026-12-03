@@ -33,6 +33,8 @@ const loadDesignerStudio = () => import("./pages/DesignerStudio");
 const loadDesignerStudioTrimLibrary = () => import("./pages/DesignerStudioTrimLibrary");
 const loadDesignerStudioDesigns = () => import("./pages/DesignerStudioDesigns");
 const loadEditorRoute = () => import("./features/editor/EditorRoute");
+const LocalModelPreview = lazy(() => import("./features/editor/pages/LocalModelPreview"));
+const MaterialCalibration = import.meta.env.DEV ? lazy(() => import("./features/editor/pages/MaterialCalibration")) : null;
 const loadDesignerStudioWorkspace = () => import("./pages/DesignerStudioWorkspace");
 const loadComposerPage = () => import("./features/designer/pages/ComposerPage");
 const loadPresentationPage = () => import("./features/designer/pages/PresentationPage");
@@ -217,6 +219,7 @@ const App = () => (
               <BackToTop />
               <ErrorBoundary>
                 <Routes>
+                  {MaterialCalibration && <Route path="/designer-studio/calibration/g1" element={withRouteSuspense(<MaterialCalibration />)} />}
                   {/* /admin sits outside the customer-facing Layout (no Header/Footer) —
                       its own shell, its own login, gated on catalogue_editors. */}
                   <Route path="/admin/login" element={<AdminLogin />} />
@@ -257,6 +260,7 @@ const App = () => (
                     <Route path="/designer-studio/designs" element={withRouteSuspense(<DesignerStudioDesigns />)} />
                     <Route path="/designer-studio/editor" element={<EditorBareRedirect />} />
                     <Route path="/designer-studio/editor/new" element={withRouteSuspense(<EditorRoute />)} />
+                    <Route path="/designer-studio/editor/preview" element={withRouteSuspense(<LocalModelPreview />)} />
                     <Route path="/designer-studio/editor/:designId" element={withRouteSuspense(<EditorRoute />)} />
                     <Route path="/designer-studio/products/:slug" element={withRouteSuspense(<ProductDetail />)} />
                     <Route

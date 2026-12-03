@@ -4,6 +4,7 @@ import { selectHiddenGroups, selectSelectedPartIndex, useEditorStore } from "../
 import { VIRTUALISE_ABOVE, rowWindow, type RowWindow } from "../lib/rowWindow";
 import { DockSection } from "./workspace/DockSection";
 import { PartRow } from "./PartRow";
+import { partDisplayName } from "../lib/partNames";
 
 /**
  * Parts (Phase 6b R1), as the layers dock's third section since E2 U5: the
@@ -38,6 +39,10 @@ export function PartsGroup({
   const hidden = useEditorStore(selectHiddenGroups);
   const originalLettering = useEditorStore((s) => s.recipe.view.original_lettering === true);
   const toggleHiddenGroup = useEditorStore((s) => s.toggleHiddenGroup);
+  const isolatePart = useEditorStore(s => s.toggleIsolatePart);
+  const isolatedPart = useEditorStore(s => s.isolatedPartIndex);
+  const renamePart = useEditorStore((s) => s.renamePart);
+  const partNames = useEditorStore((s) => s.recipe.part_names);
   const setOriginalLettering = useEditorStore((s) => s.setOriginalLettering);
   const select = useEditorStore((s) => s.select);
   const selectedPart = useEditorStore(selectSelectedPartIndex);
@@ -129,7 +134,7 @@ export function PartsGroup({
             key={group.index}
             testId="part-row"
             index={group.index}
-            name={group.name}
+            name={partDisplayName(group.index, group.name, partNames)}
             detail={t("editor.parts.faceCount", { count: group.faces })}
             visible={!hiddenSet.has(group.index)}
             selected={selectedPart === group.index || matchedParts.includes(group.index)}
@@ -144,6 +149,9 @@ export function PartsGroup({
             }}
             onDoubleSelect={() => select({ kind: "part", id: String(group.index) })}
             onToggle={() => toggleHiddenGroup(group.index)}
+            isolated={isolatedPart === group.index}
+            onIsolate={() => isolatePart(group.index)}
+            onRename={(name) => renamePart(group.index, name)}
           />
         ))}
         {window_.padBottomPx > 0 && <li aria-hidden="true" style={{ height: window_.padBottomPx }} />}

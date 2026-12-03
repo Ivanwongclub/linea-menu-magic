@@ -15,6 +15,7 @@ import { WorkspaceShell } from "../components/workspace/WorkspaceShell";
 import { EditorViewport } from "../components/EditorViewport";
 import { EditorPanel } from "../components/EditorPanel";
 import { ManufacturingStrip } from "../components/ManufacturingStrip";
+import { useModelChoice } from "../hooks/useProductModelFormats";
 
 interface DesignRow {
   id: string;
@@ -56,7 +57,8 @@ export function EditorDesignPage({ designId }: { designId: string }) {
   });
 
   const { data: product, isLoading: productLoading } = useEditorProductById(designQuery.data?.product_id ?? null);
-  const { finishOptions, selectedFinish, selectedColour, isMetal, localModel, appearanceMode, setAppearanceMode, onSelectFinish } = useEditorAppearance(product);
+  const { finishOptions, selectedFinish, selectedColour, colours, onSelectColour, isMetal, localModel, appearanceMode, setAppearanceMode, onSelectFinish } = useEditorAppearance(product);
+  const modelChoice = useModelChoice(product?.id, product?.model_storage_path, product?.model_scale_status === "confirmed");
   const { isEditor: isCatalogueEditor } = useCatalogueEditorStatus();
 
   const recipe = useEditorStore((s) => s.recipe);
@@ -129,6 +131,7 @@ export function EditorDesignPage({ designId }: { designId: string }) {
       viewport={
         <EditorViewport
           modelStoragePath={product.model_storage_path}
+          modelChoice={modelChoice}
           scaleStatus={product.model_scale_status}
           scaleFactor={product.model_scale_factor}
           variantScale={variantScale}
@@ -156,11 +159,14 @@ export function EditorDesignPage({ designId }: { designId: string }) {
           localModelName={localModel?.name}
           appearanceMode={appearanceMode}
           onAppearanceModeChange={setAppearanceMode}
+          alternateModel={!!modelChoice.alternate}
           sizeVariantId={sizeVariantId}
           onSizeVariantChange={(id) => setSizeVariantId(id, variantRatio(product, sizeVariantId, id))}
           finishOptions={finishOptions}
           selectedFinish={selectedFinish}
           onSelectFinish={onSelectFinish}
+          colours={colours}
+          onSelectColour={onSelectColour}
           selectedColour={selectedColour}
           designId={localModel ? null : designId}
         />

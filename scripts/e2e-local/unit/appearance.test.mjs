@@ -3,7 +3,8 @@
 // Run: node --test "scripts/e2e-local/unit/*.test.mjs"
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PANTONE_COATED, isHex, normalizeHex, normalizePantone, pantoneHex, resolveCustomColour } from "../../../src/features/editor/lib/pantone.ts";
+import { PANTONE_COATED, isHex, normalizeHex, normalizePantone, pantoneHex, resolveCustomColour, parseColourInput } from "../../../src/features/editor/lib/pantone.ts";
+import { hexToPickerColour, pickerColourToHex, resolvePaletteColour, rgbText } from "../../../src/features/editor/lib/paletteColour.ts";
 import {
   DEFAULT_APPEARANCE,
   applyLayerPatch,
@@ -50,6 +51,30 @@ test("R3: a known code wins, an unknown code keeps the buyer's hex, a picked col
   assert.equal(resolveCustomColour({ pantone: "1234 C" }), null, "a code with no colour behind it is not a colour");
   assert.deepEqual(resolveCustomColour({ hex: "#abc" }), { pantone: null, hex: "#AABBCC" });
   assert.equal(resolveCustomColour({}), null);
+});
+
+test("the model palette accepts RGB, hex and Pantone paste and preserves the custom colour in a recipe", () => {
+  assert.deepEqual(parseColourInput("rgb(35, 58, 94)"), { hex: "#233A5E", pantone: null });
+  assert.deepEqual(parseColourInput("35 58 94"), { hex: "#233A5E", pantone: null });
+  assert.deepEqual(parseColourInput("#185"), { hex: "#118855", pantone: null });
+  assert.deepEqual(parseColourInput("185 C"), { hex: "#E4002B", pantone: "185 C" });
+  assert.equal(parseColourInput("rgb(256, 0, 0)"), null);
+  assert.equal(parseColourInput("1234 C"), null);
+  const base_colour = parseColourInput("1234 C", "35, 58, 94");
+  assert.deepEqual(normalizeRecipe({ base_colour }).base_colour, { hex: "#233A5E", pantone: "1234 C" });
+  assert.equal(normalizeRecipe({ base_colour: { hex: "bad data" } }).base_colour, undefined);
+});
+
+test("the visual picker round-trips the chosen colour and distinguishes HEX from Pantone", () => {
+  for (const hex of ["#000000", "#FFFFFF", "#808080", "#E4002B", "#233A5E", "#32D677", "#A73ADD"]) {
+    assert.equal(pickerColourToHex(hexToPickerColour(hex, 260)), hex);
+  }
+  assert.equal(hexToPickerColour("#808080", 260).hue, 260);
+  assert.equal(rgbText("#233A5E"), "35, 58, 94");
+  assert.deepEqual(resolvePaletteColour("hex", "185"), { hex: "#118855", pantone: null });
+  assert.deepEqual(resolvePaletteColour("pantone", "185"), { hex: "#E4002B", pantone: "185 C" });
+  assert.equal(resolvePaletteColour("pantone", "1234 C"), null);
+  assert.deepEqual(resolvePaletteColour("pantone", "1234 C", "35, 58, 94"), { hex: "#233A5E", pantone: "1234 C" });
 });
 
 test("R5: a v2 recipe reads forward — every layer gets the appearance it implied", () => {

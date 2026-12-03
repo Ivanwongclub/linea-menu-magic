@@ -15,6 +15,7 @@ import { PartsGroup } from "../PartsGroup";
 import { DockSection } from "./DockSection";
 import { PaintGroupsSection } from "./PaintGroupsSection";
 import { LayerDragProvider, UngroupedDropTarget } from "./LayerDragProvider";
+import { useWorkspace } from "./WorkspaceContext";
 
 /**
  * The layers dock (E2 U5): everything that is on the part, in three sections
@@ -37,6 +38,7 @@ export function LayersDock({
   scaleFactor,
   process,
   markedGroupIndices,
+  alternateModel = false,
 }: {
   faceDiameterMm: number;
   /** The product's recovered branding (raw units, C8); null → E1 §3.3 fallbacks. */
@@ -45,14 +47,15 @@ export function LayersDock({
   /** The selected finish's process: a new layer's depth starts at its minimum (Phase 5 R1). */
   process: ProcessThresholds | null;
   markedGroupIndices: number[];
+  alternateModel?: boolean;
 }) {
   const { t } = useI18n();
   const body = useRef<HTMLDivElement>(null);
-  // Parts closed, the rest open (E2 §3.4 item 3). Section state is the
-  // workspace's, not the design's, and a reload starts here again — see U5's
-  // open question on persisting it.
-  const [open, setOpen] = useState({ branding: true, zones: true, parts: false });
-  const toggle = (key: keyof typeof open) => () => setOpen((s) => ({ ...s, [key]: !s[key] }));
+  // Parts closed, the rest open (E2 §3.4 item 3). Since U11 the sections are
+  // the workspace's own state: remembered per user, reset by Reset workspace,
+  // and discarded with the rest of a stale layout version.
+  const { sections: open, toggleSection } = useWorkspace();
+  const toggle = (key: keyof typeof open) => () => toggleSection(key);
 
   // Where a new plane zone cuts by default: half way up the part (6b R2).
   const partsReport = useEditorStore((s) => s.partsReport);
@@ -91,7 +94,7 @@ export function LayersDock({
                 type="button"
                 data-testid="add-text"
                 onClick={() => {
-                  setOpen((previous) => ({ ...previous, branding: true }));
+                  if (!open.branding) toggleSection("branding");
                   // 4j: where the factory lettering was, once the model is on screen; E1 §3.3 fallbacks otherwise.
                   addLayer(
                     newTextLayer(
@@ -142,8 +145,11 @@ export function LayersDock({
           {rootLayers.length || !layers.length ? <LayerList layers={rootLayers} logoSources={logoSources} /> : <p className="text-xs text-muted-foreground">{t("editor.groups.allBrandingGrouped")}</p>}
         </DockSection></UngroupedDropTarget>
 
-        <PaintGroupsSection markedGroupIndices={markedGroupIndices} />
+        {!alternateModel && <PaintGroupsSection markedGroupIndices={markedGroupIndices} />}
 
+        {alternateModel ? (
+          <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{t("editor.format.primaryTools")}</p>
+        ) : <>
         <DockSection
           testId="zones-section"
           toggleTestId="zones-toggle"
@@ -158,6 +164,7 @@ export function LayersDock({
         </DockSection>
 
         <UngroupedDropTarget kind="part"><PartsGroup markedGroupIndices={markedGroupIndices} open={open.parts} onToggle={toggle("parts")} scrollerRef={body} /></UngroupedDropTarget>
+        </>}
       </div>
     </div></LayerDragProvider>
   );
