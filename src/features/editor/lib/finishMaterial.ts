@@ -4,6 +4,11 @@ import type { LayerAppearance } from "./recipe";
 import { applyShaderPatches, brushForSurface, type ZoneStyle } from "./shaderPatch";
 import { NON_METAL_ROUGHNESS } from "./renderSettings";
 
+export type FinishMaterialInput = Pick<PickerFinish,
+  "base_color_hex" | "hex_approx" | "metalness" | "roughness" | "anisotropy" |
+  "clearcoat" | "clearcoat_roughness" | "two_tone" | "oxide_color_hex" | "surface"
+>;
+
 /**
  * One finish row → one material, for the part and for a layer alike
  * (Phase 6a R2). The database derives every appearance column (3b–3e for
@@ -12,7 +17,7 @@ import { NON_METAL_ROUGHNESS } from "./renderSettings";
  * clearcoat, plus the two-tone and brushed shader patches through the one
  * composer (E1 §6 R7).
  */
-export function finishMaterial(finish: PickerFinish, zones: ZoneStyle[] | null = null, tint?: string): THREE.MeshPhysicalMaterial {
+export function finishMaterial(finish: FinishMaterialInput, zones: ZoneStyle[] | null = null, tint?: string): THREE.MeshPhysicalMaterial {
   const material = new THREE.MeshPhysicalMaterial({
     color: tint ?? finish.base_color_hex ?? finish.hex_approx ?? "#9a9a9a",
     metalness: finish.metalness,

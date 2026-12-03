@@ -5,12 +5,11 @@ import * as THREE from "three";
 import { CatalogueModelLoader } from "../lib/catalogueModel";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { EditorColour } from "../hooks/useEditorProduct";
-import type { PickerFinish } from "../hooks/useFinishOptions";
 import { decoratedFaceRotation, withSmoothNormals } from "../lib/prepareModel";
 import { MeshBVH } from "three-mesh-bvh";
 import { applyBakedOcclusion, bakeOcclusion, occlusionKey, type BakeStats } from "../lib/ambientOcclusion";
 import { EMPTY_ZONES, useEditorStore } from "../store/useEditorStore";
-import { colourMaterial, finishMaterial } from "../lib/finishMaterial";
+import { colourMaterial, finishMaterial, type FinishMaterialInput } from "../lib/finishMaterial";
 import type { Layer, Zone } from "../lib/recipe";
 import { decodeRuns, encodeRuns, facesForGroups, facesForPlane, resolveZones, totalFaces } from "../lib/zones";
 import type { ZoneStyle } from "../lib/shaderPatch";
@@ -18,6 +17,8 @@ import type { LogoSource } from "../hooks/useLogoAssets";
 import { BrandingMeshes, type TextSceneReport } from "./branding/BrandingMeshes";
 import { cornersOf, fitDistance, homeDirection, type BoundsMm } from "../lib/framing";
 import { defaultPartName } from "../lib/partNames";
+import type { MaterialRecipe } from "../lib/materials/recipe";
+import type { MaterialSurface } from "../lib/materials/surfaceFrame";
 
 interface EditorModelProps {
   url: string;
@@ -28,7 +29,7 @@ interface EditorModelProps {
   /** Real-world size of the selected variant. Kept for the ruler (Phase 4e) — not used for scaling. */
   sizePrimaryMm: number;
   isMetal: boolean;
-  finish: PickerFinish | null;
+  finish: FinishMaterialInput | null;
   colour: EditorColour | null;
   baseColourHex?: string;
   sourceMaterials: boolean;
@@ -64,6 +65,17 @@ interface EditorModelProps {
   onTextReport?: (report: TextSceneReport) => void;
 }
 
+interface CalibrationPass {
+  recipe: MaterialRecipe | null;
+  prepare: (geometry: THREE.BufferGeometry, meshToProductMm: THREE.Matrix4, frontZ: number) => MaterialSurface | null;
+  compile: (recipe: MaterialRecipe, surface: MaterialSurface) => THREE.MeshPhysicalMaterial;
+}
+
+export function EditorModel(props: EditorModelProps) {
+  const source = useLoader(CatalogueModelLoader, props.url);
+  return <EditorModelScene {...props} source={source} />;
+}
+
 /** What the Parts list and the strip read back (6b R1/R2/R7). */
 export interface PartsReport {
   groups: { index: number; name: string; faces: number; visible: boolean }[];
@@ -92,7 +104,9 @@ export interface RulerMeasurements {
  * antique finish (`two_tone`) mixes buffed metal and oxide by baked occlusion.
  * A non-metal product renders its colour as a plain dielectric.
  */
-export function EditorModel({
+export function EditorModelScene({
+  source,
+  calibration,
   url,
   scaleFactor,
   variantScale,
@@ -119,10 +133,11 @@ export function EditorModel({
   onOcclusionState,
   onBakeStats,
   onTextReport,
-}: EditorModelProps) {
-  const source = useLoader(CatalogueModelLoader, url);
+}: EditorModelProps & { source: THREE.Object3D; calibration?: CalibrationPass }) {
   const { camera, gl, size: viewport } = useThree();
 
+  const fixture = import.meta.env.DEV ? calibration : undefined;
+  const isCalibration = !!fixture;
   const twoTone = !!(!sourceMaterials && isMetal && finish?.two_tone);
 
   // One builder for the part and for every layer that carries its own finish
@@ -152,6 +167,19 @@ export function EditorModel({
     group.quaternion.copy(decoratedFaceRotation(group));
     return group;
   }, [source]);
+
+  useLayoutEffect(() => {
+    if (!isCalibration) return;
+    const originals = new Set<THREE.BufferGeometry>();
+    source.traverse((child) => {
+      if (child instanceof THREE.Mesh) originals.add(child.geometry);
+    });
+    return () => {
+      prepared.traverse((child) => {
+        if (child instanceof THREE.Mesh && !originals.has(child.geometry)) child.geometry.dispose();
+      });
+    };
+  }, [prepared, source, isCalibration]);
 
   const markedKey = [...markedGroupIndices].sort((a, b) => a - b).join(",");
   const partsKey = [...(hiddenGroups ?? [])].sort((a, b) => a - b).join(",");
@@ -192,6 +220,42 @@ export function EditorModel({
       }
     });
   }, [model, prepared, material, sourceMaterials]);
+
+  const prepareCalibration = fixture?.recipe && isMetal && !sourceMaterials && !baseColourHex
+    && !zones?.length && !zoneStyles?.length && !layers.length ? fixture.prepare : undefined;
+  const calibrationSurfaces = useMemo(() => {
+    if (!prepareCalibration) return [];
+    model.updateMatrixWorld(true);
+    const frontZ = new THREE.Box3().setFromObject(model, true).max.z;
+    return model.children.flatMap((child) => {
+      if (!(child instanceof THREE.Mesh)) return [];
+      const surface = prepareCalibration(child.geometry, child.matrixWorld, frontZ);
+      return surface ? [{ mesh: child, surface }] : [];
+    });
+  }, [model, prepareCalibration]);
+
+  useLayoutEffect(() => () => {
+    calibrationSurfaces.forEach(({ surface }) => surface.geometry.dispose());
+  }, [calibrationSurfaces]);
+
+  useLayoutEffect(() => {
+    if (!fixture?.recipe) return;
+    const { recipe, compile } = fixture;
+    const passes = calibrationSurfaces.map(({ mesh, surface }) => {
+      const legacyGeometry = mesh.geometry;
+      const compiled = compile(recipe, surface);
+      mesh.geometry = surface.geometry;
+      mesh.material = compiled;
+      return { mesh, legacyGeometry, compiled };
+    });
+    return () => {
+      passes.forEach(({ mesh, legacyGeometry, compiled }) => {
+        mesh.geometry = legacyGeometry;
+        if (mesh.material === compiled) mesh.material = material;
+        compiled.dispose();
+      });
+    };
+  }, [fixture, material, calibrationSurfaces]);
 
   // The buyer view (4j): marked branding groups are not drawn. The rotation
   // was already computed on the full model (collision 10), and the framing
@@ -287,9 +351,10 @@ export function EditorModel({
   const [occlusionState, setOcclusionState] = useState<"idle" | "pending" | "ready">("idle");
   const reliefGroup = useRef<THREE.Object3D | null>(null);
   const [reliefKey, setReliefKey] = useState("");
+  const needsLegacyOcclusion = twoTone && (!isCalibration || calibrationSurfaces.length !== faceData.meshes.length);
 
   useEffect(() => {
-    if (!twoTone) {
+    if (!needsLegacyOcclusion) {
       setOcclusionState("idle");
       return;
     }
@@ -314,7 +379,7 @@ export function EditorModel({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, url, twoTone, hiddenIndices, reliefKey]);
+  }, [model, url, needsLegacyOcclusion, hiddenIndices, reliefKey]);
 
   useEffect(() => {
     onOcclusionState?.(occlusionState);
@@ -423,6 +488,7 @@ export function EditorModel({
   // projected bounding box fills TARGET_VIEWPORT_FILL of the limiting
   // viewport dimension. saveState() makes this the double-click home.
   useEffect(() => {
+    if (fixture) return;
     const perspective = camera as THREE.PerspectiveCamera;
     const center = bounds.getCenter(new THREE.Vector3());
     // E2 U9: the same solve the cluster's zoom-to-fit runs (`lib/framing`), so
@@ -447,7 +513,7 @@ export function EditorModel({
       controls.update();
       controls.saveState();
     }
-  }, [bounds, camera, gl, controlsRef, viewport.width, viewport.height]);
+  }, [bounds, camera, gl, controlsRef, viewport.width, viewport.height, fixture]);
 
   const size = bounds.getSize(new THREE.Vector3());
   const footprint = Math.max(size.x, size.z) * 2.5;
@@ -486,7 +552,7 @@ export function EditorModel({
         }}
         onReport={onTextReport}
       />
-      <ContactShadows
+      {!fixture && <ContactShadows
         key={`${renderedSizeMm}-${url}`}
         position={[0, bounds.min.y - 0.01, 0]}
         scale={footprint}
@@ -495,7 +561,7 @@ export function EditorModel({
         opacity={0.45}
         resolution={512}
         frames={1}
-      />
+      />}
     </>
   );
 }
