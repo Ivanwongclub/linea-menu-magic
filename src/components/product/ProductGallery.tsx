@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Box, Camera, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { getProductImageUrl } from '@/lib/productImage';
@@ -12,6 +12,8 @@ interface Props {
   categoryName?: string | null;
   has3D?: boolean;
   onOpen3D?: () => void;
+  onOpenPhoto?: () => void;
+  modelPreview?: ReactNode;
 }
 
 const ZOOM = 2.5;
@@ -29,7 +31,7 @@ const ZOOM = 2.5;
  * stand-in photograph of another product. Most of the catalogue is in that
  * position until photography arrives.
  */
-export default function ProductGallery({ images, productName, itemCode, categoryName, has3D = false, onOpen3D }: Props) {
+export default function ProductGallery({ images, productName, itemCode, categoryName, has3D = false, onOpen3D, onOpenPhoto, modelPreview }: Props) {
   const { t } = useI18n();
 
   const ordered = useMemo(() => [...images].sort((a, b) => a.sort_order - b.sort_order), [images]);
@@ -80,11 +82,20 @@ export default function ProductGallery({ images, productName, itemCode, category
     setOrigin({ x: 50, y: 50 });
   }, [lightboxOpen]);
 
+  const modelButton = has3D && onOpen3D && (
+    <button type="button" data-testid="gallery-3d" aria-label={t("product.cta.view3D")} aria-current={!!modelPreview}
+      onClick={onOpen3D}
+      className="flex h-16 w-16 shrink-0 flex-col items-center justify-center gap-1 border border-border bg-secondary text-muted-foreground transition-colors hover:border-foreground hover:text-foreground aria-[current=true]:border-foreground aria-[current=true]:text-foreground">
+      <Box className="h-4 w-4" aria-hidden="true" />
+      <span className="text-[8px] uppercase tracking-wider font-medium">3D</span>
+    </button>
+  );
+
   /* ── No photography yet ───────────────────────────────── */
   if (ordered.length === 0) {
     return (
       <div className="flex flex-col gap-3">
-        <div
+        {modelPreview ?? <div
           data-testid="gallery-empty"
           className="aspect-square border border-border bg-secondary flex flex-col items-center justify-center text-center px-8 gap-4"
         >
@@ -101,17 +112,8 @@ export default function ProductGallery({ images, productName, itemCode, category
           <p className="text-[11px] text-muted-foreground leading-relaxed max-w-[30ch]">
             {t('product.gallery.sampleOnRequest')}
           </p>
-        </div>
-        {has3D && onOpen3D && (
-          <button
-            type="button"
-            onClick={onOpen3D}
-            className="h-16 w-16 flex flex-col items-center justify-center gap-1 border border-border bg-secondary text-muted-foreground hover:text-foreground hover:border-foreground transition-colors"
-          >
-            <Box className="h-4 w-4" aria-hidden="true" />
-            <span className="text-[8px] uppercase tracking-wider font-medium">3D</span>
-          </button>
-        )}
+        </div>}
+        {modelButton}
       </div>
     );
   }
@@ -122,7 +124,7 @@ export default function ProductGallery({ images, productName, itemCode, category
   return (
     <div className="flex flex-col gap-3">
       {/* Hero */}
-      <button
+      {modelPreview ?? <button
         type="button"
         data-testid="gallery-hero"
         onClick={() => setLightboxOpen(true)}
@@ -139,7 +141,7 @@ export default function ProductGallery({ images, productName, itemCode, category
         <span className="absolute bottom-3 right-3 text-[10px] uppercase tracking-[0.12em] text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity bg-background/85 px-2 py-1">
           {t('product.gallery.viewLarger')}
         </span>
-      </button>
+      </button>}
 
       {/* Thumbnails — below the hero, never rendered empty */}
       {showStrip && (
@@ -149,11 +151,11 @@ export default function ProductGallery({ images, productName, itemCode, category
               key={img.id}
               type="button"
               data-testid="gallery-thumb"
-              onClick={() => goTo(i)}
+              onClick={() => { goTo(i); onOpenPhoto?.(); }}
               aria-label={describe(img, i)}
-              aria-current={i === active}
+              aria-current={!modelPreview && i === active}
               className={`shrink-0 h-16 w-16 overflow-hidden border transition-all duration-200 ${
-                i === active ? 'border-foreground' : 'border-border opacity-70 hover:opacity-100'
+                !modelPreview && i === active ? 'border-foreground' : 'border-border opacity-70 hover:opacity-100'
               }`}
             >
               <img
@@ -165,16 +167,7 @@ export default function ProductGallery({ images, productName, itemCode, category
               />
             </button>
           ))}
-          {has3D && onOpen3D && (
-            <button
-              type="button"
-              onClick={onOpen3D}
-              className="shrink-0 h-16 w-16 flex flex-col items-center justify-center gap-1 border border-border bg-secondary text-muted-foreground hover:text-foreground hover:border-foreground transition-colors"
-            >
-              <Box className="h-4 w-4" aria-hidden="true" />
-              <span className="text-[8px] uppercase tracking-wider font-medium">3D</span>
-            </button>
-          )}
+          {modelButton}
         </div>
       )}
 

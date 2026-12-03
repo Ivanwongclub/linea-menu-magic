@@ -35,7 +35,8 @@ const DesignerStudioTrimLibrary = () => {
   // Single source of truth shared with the Designer Studio landing
   // Featured Trims strip — see pickFamilyFeatured().
   const { families } = useCatalogueTaxonomy();
-  const displayProducts = useMemo(() => pickFamilyFeatured(products, families), [products, families]);
+  const browsingResults = !!(searchQuery.trim() || activeFamily || activeBrandBadge);
+  const displayProducts = useMemo(() => browsingResults ? products : pickFamilyFeatured(products, families), [browsingResults, products, families]);
 
   // Family chips from the database taxonomy, in the interface language.
   const familyChips = useMemo(

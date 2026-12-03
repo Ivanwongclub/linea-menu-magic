@@ -18,6 +18,7 @@ import { OutputDock, type OutputSection } from "./workspace/OutputDock";
 import { VersionsSection } from "./workspace/VersionsSection";
 import type { PickerFinish } from "../hooks/useFinishOptions";
 import type { EditorColour, EditorProduct, EditorSizeVariant } from "../hooks/useEditorProduct";
+import { ColourPalette } from "./ColourPalette";
 
 interface EditorPanelProps {
   product: EditorProduct;
@@ -31,6 +32,7 @@ interface EditorPanelProps {
   onSelectColour: (colour: EditorColour) => void;
   /** Phase 7: the design versions belong to. Null on the anonymous `/new` path, which has nothing to version yet. */
   designId?: string | null;
+  alternateModel?: boolean;
 }
 
 /** `group` is what a scenario looks for: the heading is copy, and copy changes (E2 U3). */
@@ -67,6 +69,7 @@ export function EditorPanel({
   selectedColour,
   onSelectColour,
   designId = null,
+  alternateModel = false,
 }: EditorPanelProps) {
   const { t, language } = useI18n();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -75,6 +78,8 @@ export function EditorPanel({
   // is true for all three and the panel is the column it has always been.
   const workspace = useWorkspace();
   const layers = useEditorStore((s) => s.recipe.layers);
+  const baseColour = useEditorStore((s) => s.recipe.base_colour ?? null);
+  const setBaseColour = useEditorStore((s) => s.setBaseColour);
   const selectedVariant = product.size_variants.find((v) => v.id === sizeVariantId) ?? null;
   const faceDiameterMm = selectedVariant?.size_primary_mm ?? product.size_variants[0]?.size_primary_mm ?? 10;
 
@@ -145,35 +150,18 @@ export function EditorPanel({
               </Button>
             )}
           </PanelGroup>
-        ) : (
-          <PanelGroup group="colour" title={t("editor.panel.colour")}>
-            {colours.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {colours.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    data-testid="colour-swatch"
-                    aria-pressed={c.id === selectedColour?.id}
-                    onClick={() => onSelectColour(c)}
-                    title={c.name}
-                    className={`w-9 h-9 border ${c.id === selectedColour?.id ? "border-foreground" : "border-border"}`}
-                    style={{ backgroundColor: c.hex ?? undefined }}
-                  />
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">{t("editor.colour.noneAvailable")}</p>
-            )}
-            {selectedColour && <p className="text-sm text-foreground">{selectedColour.name}</p>}
-          </PanelGroup>
-        )}
+        ) : null}
+        <PanelGroup group="colour" title={t("editor.panel.colour")}>
+          <ColourPalette colours={product.is_metal ? [] : colours} selectedId={selectedColour?.id ?? null}
+            custom={baseColour} onSelect={onSelectColour} onCustom={setBaseColour} />
+        </PanelGroup>
 
         {/* E2 U5: what is on the part — branding, zones and the model's own
             parts (6b R1) — in one dock with a height of its own, so what
             follows it is not what follows a 33-row list. */}
         <LayersDock
-          reference={product.model_branding_reference}
+          reference={alternateModel ? null : product.model_branding_reference}
+          alternateModel={alternateModel}
           scaleFactor={product.model_scale_factor}
           process={processThresholds(selectedFinish?.process, language)}
           faceDiameterMm={faceDiameterMm}

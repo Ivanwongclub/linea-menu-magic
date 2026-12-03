@@ -19,6 +19,7 @@ import { EditorViewport } from "../components/EditorViewport";
 import { EditorPanel } from "../components/EditorPanel";
 import { ManufacturingStrip } from "../components/ManufacturingStrip";
 import { SignInBanner } from "../components/SignInBanner";
+import { useModelChoice } from "../hooks/useProductModelFormats";
 
 function defaultSizeVariantId(product: EditorProduct): string | null {
   return product.size_variants.find((v) => v.is_default)?.id ?? product.size_variants[0]?.id ?? null;
@@ -75,6 +76,7 @@ export function EditorNewPage({ productSlug }: { productSlug: string | null }) {
   const { isStaff, loading: staffLoading } = useDesignerStaffStatus();
   const { isEditor: isCatalogueEditor } = useCatalogueEditorStatus();
   const { data: product, isLoading, error } = useEditorProductBySlug(productSlug);
+  const modelChoice = useModelChoice(product?.id, product?.model_storage_path, product?.model_scale_status === "confirmed");
   const { data: finishOptions = [] } = useFinishOptions(product?.id ?? null, product?.is_metal ?? false);
 
   const recipe = useEditorStore((s) => s.recipe);
@@ -215,6 +217,7 @@ export function EditorNewPage({ productSlug }: { productSlug: string | null }) {
       viewport={
         <EditorViewport
           modelStoragePath={product.model_storage_path}
+          modelChoice={modelChoice}
           scaleStatus={product.model_scale_status}
           scaleFactor={product.model_scale_factor}
           variantScale={variantScale}
@@ -239,6 +242,7 @@ export function EditorNewPage({ productSlug }: { productSlug: string | null }) {
       panel={
         <EditorPanel
           product={product}
+          alternateModel={!!modelChoice.alternate}
           sizeVariantId={sizeVariantId}
           onSizeVariantChange={(id) => setSizeVariantId(id, variantRatio(product, sizeVariantId, id))}
           finishOptions={finishOptions}

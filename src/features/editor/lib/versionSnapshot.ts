@@ -1,5 +1,6 @@
 import type { PickerFinish } from "../hooks/useFinishOptions";
 import type { EditorColour, EditorProduct, EditorSizeVariant } from "../hooks/useEditorProduct";
+import type { BaseColour } from "./pantone";
 
 /**
  * What a saved version freezes (Phase 1 R2, extended by Phase 4a R3): a
@@ -34,6 +35,7 @@ export interface VersionSnapshot {
   finish: { id: string; cyc_code: string | null; marketing_name: string | null; material: SnapshotFinishMaterial } | null;
   size_variant: { id: string; size_label: string | null; size_ligne: number | null; size_primary_mm: number } | null;
   colour: { id: string; name: string; hex: string | null } | null;
+  base_colour?: BaseColour;
   /**
    * The OBJ this version renders from and how it is scaled. `sha256` is null
    * until something hashes the file — the editor never reads its bytes (see
@@ -69,12 +71,14 @@ export function buildSnapshot({
   finish,
   sizeVariant,
   colour,
+  baseColour,
   savedAt,
 }: {
   product: EditorProduct;
   finish: PickerFinish | null;
   sizeVariant: EditorSizeVariant | null;
   colour: EditorColour | null;
+  baseColour?: BaseColour;
   savedAt: string;
 }): VersionSnapshot {
   return {
@@ -95,7 +99,8 @@ export function buildSnapshot({
           size_primary_mm: sizeVariant.size_primary_mm,
         }
       : null,
-    colour: colour && !product.is_metal ? { id: colour.id, name: colour.name, hex: colour.hex } : null,
+    colour: colour && !product.is_metal && !baseColour ? { id: colour.id, name: colour.name, hex: colour.hex } : null,
+    ...(baseColour ? { base_colour: { ...baseColour } } : {}),
     model: {
       storage_path: product.model_storage_path,
       sha256: null,

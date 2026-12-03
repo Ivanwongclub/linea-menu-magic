@@ -18,7 +18,18 @@ export function hasSourceMaterials(path: string) {
 }
 
 export function modelUnitLabel(path: string | null) {
-  return modelExtension(path ?? "").split(".")[1].toUpperCase();
+  return modelFormat(path ?? "").toUpperCase();
+}
+
+export type ModelFormat = "stl" | "glb" | "obj";
+
+export function modelFormat(path: string): ModelFormat {
+  const extension = modelExtension(path);
+  return extension === ".glb" ? "glb" : extension === ".stl" ? "stl" : "obj";
+}
+
+export function formatLabel(format: ModelFormat, path: string) {
+  return format === "obj" && hasSourceMaterials(path) ? "OBJ + MTL" : format.toUpperCase();
 }
 
 /** Uploaded models enter the editor as a flat, ordered list of static mesh parts. */

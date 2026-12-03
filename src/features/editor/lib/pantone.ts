@@ -96,6 +96,26 @@ export function normalizeHex(input: string): string | null {
 
 export const isHex = (input: string): boolean => normalizeHex(input) !== null;
 
+export function normalizeRgb(input: string): string | null {
+  const value = input.trim().replace(/^rgb\(\s*(.*?)\s*\)$/i, "$1");
+  const channels = /^(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})$/.exec(value);
+  if (!channels) return null;
+  const rgb = channels.slice(1).map(Number);
+  if (rgb.some((channel) => channel > 255)) return null;
+  return `#${rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+}
+
+export type BaseColour = { hex: string; pantone: string | null };
+
+export function parseColourInput(input: string, fallback = ""): BaseColour | null {
+  const rgb = normalizeRgb(input);
+  if (rgb) return { hex: rgb, pantone: null };
+  const code = normalizePantone(input);
+  const hex = normalizeHex(input);
+  if (hex && (!code || input.trim().startsWith("#"))) return { hex, pantone: null };
+  return code ? resolveCustomColour({ pantone: code, hex: normalizeRgb(fallback) ?? fallback }) : null;
+}
+
 export interface CustomColourInput {
   pantone?: string;
   hex?: string;

@@ -35,6 +35,7 @@ export function LayersDock({
   scaleFactor,
   process,
   markedGroupIndices,
+  alternateModel = false,
 }: {
   faceDiameterMm: number;
   /** The product's recovered branding (raw units, C8); null → E1 §3.3 fallbacks. */
@@ -43,6 +44,7 @@ export function LayersDock({
   /** The selected finish's process: a new layer's depth starts at its minimum (Phase 5 R1). */
   process: ProcessThresholds | null;
   markedGroupIndices: number[];
+  alternateModel?: boolean;
 }) {
   const { t } = useI18n();
   const body = useRef<HTMLDivElement>(null);
@@ -136,6 +138,9 @@ export function LayersDock({
           <LayerList layers={layers} logoSources={logoSources} />
         </DockSection>
 
+        {alternateModel ? (
+          <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{t("editor.format.primaryTools")}</p>
+        ) : <>
         <DockSection
           testId="zones-section"
           toggleTestId="zones-toggle"
@@ -149,6 +154,7 @@ export function LayersDock({
         </DockSection>
 
         <PartsGroup markedGroupIndices={markedGroupIndices} open={open.parts} onToggle={toggle("parts")} scrollerRef={body} />
+        </>}
       </div>
     </div>
   );

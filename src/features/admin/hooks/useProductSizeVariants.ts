@@ -74,7 +74,10 @@ export function useProductSizeVariants(productId: string) {
         if (error) throw error;
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: key(productId) }),
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: key(productId) }),
+      queryClient.invalidateQueries({ queryKey: ["admin-product-model-scale-variants", productId] }),
+    ]),
   });
 
   return { query, saveAll };

@@ -1661,6 +1661,41 @@ export type Database = {
         }
         Relationships: []
       }
+      product_model_formats: {
+        Row: {
+          format: string
+          primary_storage_path: string
+          product_id: string
+          raw_primary: number
+          scale_factor: number | null
+          storage_path: string
+        }
+        Insert: {
+          format: string
+          primary_storage_path: string
+          product_id: string
+          raw_primary: number
+          scale_factor?: number | null
+          storage_path: string
+        }
+        Update: {
+          format?: string
+          primary_storage_path?: string
+          product_id?: string
+          raw_primary?: number
+          scale_factor?: number | null
+          storage_path?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_model_formats_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       product_size_variants: {
         Row: {
           id: string

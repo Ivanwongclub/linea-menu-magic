@@ -30,6 +30,7 @@ interface EditorModelProps {
   isMetal: boolean;
   finish: PickerFinish | null;
   colour: EditorColour | null;
+  baseColourHex?: string;
   sourceMaterials: boolean;
   controlsRef: RefObject<OrbitControlsImpl>;
   /** Reports the rendered primary dimension in mm, for the viewport's `data-model-size-mm`. */
@@ -99,6 +100,7 @@ export function EditorModel({
   isMetal,
   finish,
   colour,
+  baseColourHex,
   sourceMaterials,
   controlsRef,
   onModelSizeMm,
@@ -129,9 +131,9 @@ export function EditorModel({
   const zoneStyleKey = JSON.stringify(zoneStyles ?? []);
   const material = useMemo(() => {
     const styles = zoneStyles?.length ? zoneStyles : null;
-    return isMetal && finish ? finishMaterial(finish, styles) : colourMaterial(colour?.hex, styles);
+    return isMetal && finish ? finishMaterial(finish, styles, baseColourHex) : colourMaterial(baseColourHex ?? colour?.hex, styles);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMetal, finish, colour, zoneStyleKey]);
+  }, [isMetal, finish, colour, baseColourHex, zoneStyleKey]);
 
   useEffect(() => () => material.dispose(), [material]);
 

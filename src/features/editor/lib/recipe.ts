@@ -189,6 +189,7 @@ export interface DraftRecipe {
   size_variant_id: string | null;
   finish_id: string | null;
   colour_id: string | null;
+  base_colour?: BaseColour;
   view: { ruler: boolean; original_lettering?: boolean; original_materials?: boolean };
   layers: Layer[];
   /** Phase 6b R1: OBJ groups the buyer has hidden; hiding never deletes geometry. */
@@ -256,6 +257,8 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
   if (!isRecord(raw)) return base;
   const id = (v: unknown) => (typeof v === "string" ? v : null);
   const view = isRecord(raw.view) ? raw.view : {};
+  const colour = isRecord(raw.base_colour) ? raw.base_colour : {};
+  const colourHex = typeof colour.hex === "string" ? normalizeHex(colour.hex) : null;
   const version = raw.recipe_version;
   const stored = (version === 2 || version === 3) && Array.isArray(raw.layers) ? (raw.layers as Layer[]) : [];
   return {
@@ -263,6 +266,10 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
     size_variant_id: id(raw.size_variant_id),
     finish_id: id(raw.finish_id),
     colour_id: id(raw.colour_id),
+    ...(colourHex ? { base_colour: {
+      hex: colourHex,
+      pantone: typeof colour.pantone === "string" ? normalizePantone(colour.pantone) : null,
+    } } : {}),
     // 6b R1: the factory's own lettering is a row in the Parts list now; it
     // stays hidden unless a design says otherwise, as it was before.
     view: {
@@ -450,3 +457,4 @@ export function newLogoLayer(
     fill: null,
   };
 }
+import { normalizeHex, normalizePantone, type BaseColour } from "./pantone.ts";

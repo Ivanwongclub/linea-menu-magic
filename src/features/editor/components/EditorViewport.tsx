@@ -19,7 +19,7 @@ import { centreOf, cornersOf, diagonalOf, fitDistance } from "../lib/framing";
 import { ProceduralStudio } from "./ProceduralStudio";
 import { CameraReport } from "./CameraReport";
 import { HandleProjector, HandlesOverlay, newHandleBridge, newHandleElements } from "./branding/Handles";
-import { selectHiddenGroups, selectSelectedLayerId, selectZones, useEditorStore } from "../store/useEditorStore";
+import { EMPTY_ZONES, selectHiddenGroups, selectSelectedLayerId, selectZones, useEditorStore } from "../store/useEditorStore";
 import { useLogoSources } from "../hooks/useLogoAssets";
 import type { ProcessThresholds } from "../lib/manufacturing";
 import { usePublicFinishes } from "../hooks/usePublicFinishes";
@@ -28,6 +28,8 @@ import { zoneStyleFor } from "../lib/finishMaterial";
 import { zonesSentence } from "../lib/zones";
 import { finishMarketingName } from "@/features/finishes/finishAxisLine";
 import { hasSourceMaterials } from "../lib/catalogueModel";
+import { ModelFormatSelect } from "./ModelFormatSelect";
+import type { useModelChoice } from "../hooks/useProductModelFormats";
 
 
 interface EditorViewportProps {
@@ -50,6 +52,7 @@ interface EditorViewportProps {
   markedGroupIndices: number[];
   /** The selected finish's process and its tolerances — the strip's thresholds (Phase 5 R3). */
   process: ProcessThresholds | null;
+  modelChoice: ReturnType<typeof useModelChoice>;
 }
 
 function ViewportFallback() {
@@ -134,6 +137,7 @@ export function EditorViewport({
   layers,
   markedGroupIndices,
   process,
+  modelChoice,
 }: EditorViewportProps) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const [autoRotate, setAutoRotate] = useState(true);
@@ -164,9 +168,12 @@ export function EditorViewport({
   // Phase 6b: parts and zones come from the recipe, and the zones' styles from
   // the same public-finish query the appearance picker uses.
   const hiddenGroups = useEditorStore(selectHiddenGroups);
-  const zones = useEditorStore(selectZones);
+  const savedZones = useEditorStore(selectZones);
+  const alternate = modelChoice.alternate;
+  const zones = alternate ? EMPTY_ZONES : savedZones;
   const originalLettering = useEditorStore((s) => s.recipe.view.original_lettering === true);
   const originalMaterials = useEditorStore((s) => s.recipe.view.original_materials === true);
+  const baseColourHex = useEditorStore((s) => s.recipe.base_colour?.hex);
   const setOriginalMaterials = useEditorStore((s) => s.setOriginalMaterials);
   const partsReport = useEditorStore((s) => s.partsReport);
   const setPartsReport = useEditorStore((s) => s.setPartsReport);
@@ -223,8 +230,9 @@ export function EditorViewport({
     return <AwaitingSetupState productId={productId} isCatalogueEditor={isCatalogueEditor} />;
   }
 
-  const url = supabase.storage.from("product-models").getPublicUrl(modelStoragePath).data.publicUrl;
-  const canShowSourceMaterials = hasSourceMaterials(modelStoragePath) && zones.length === 0;
+  const path = alternate?.storage_path ?? modelStoragePath;
+  const url = supabase.storage.from("product-models").getPublicUrl(path).data.publicUrl;
+  const canShowSourceMaterials = hasSourceMaterials(path) && zones.length === 0;
   const sourceMaterials = canShowSourceMaterials && originalMaterials;
 
   // Transparent canvas over the site's secondary token: the backdrop is the
@@ -234,6 +242,7 @@ export function EditorViewport({
     <div
       className="relative flex-1 min-h-0 overflow-hidden bg-secondary"
       data-testid="editor-viewport"
+      data-model-format={modelChoice.active}
       data-material-mode={sourceMaterials ? "source" : "catalogue"}
       data-model-size-mm={modelSizeMm != null ? modelSizeMm.toFixed(2) : undefined}
       // Scene read-backs for the text scenarios: the rendered glyphs and the no-mirroring check.
@@ -285,21 +294,23 @@ export function EditorViewport({
           <ProceduralStudio />
           <CameraReport />
           <EditorModel
+            key={url}
             url={url}
-            scaleFactor={scaleFactor}
+            scaleFactor={alternate?.scale_factor ?? scaleFactor}
             variantScale={variantScale}
             sizePrimaryMm={sizePrimaryMm}
             isMetal={isMetal}
             finish={finish}
             colour={colour}
+            baseColourHex={baseColourHex}
             sourceMaterials={sourceMaterials}
             controlsRef={controlsRef}
             onModelSizeMm={setModelSizeMm}
             onRulerMeasurements={ruler ? setRulerMeasurements : undefined}
             onFaceZ={setFaceZ}
-            markedGroupIndices={markedGroupIndices}
+            markedGroupIndices={alternate ? [] : markedGroupIndices}
             hideMarked={!originalLettering}
-            hiddenGroups={hiddenGroups}
+            hiddenGroups={alternate ? [] : hiddenGroups}
             zones={zones}
             zoneStyles={zoneStyles}
             onPartsReport={setPartsReport}
@@ -360,6 +371,16 @@ export function EditorViewport({
         >
           {t("editor.viewport.sourceMaterials")}
         </button>
+      )}
+      {!calibration && (
+        <div className="absolute right-3 top-3 z-10 border border-border bg-background/95 p-2">
+          <ModelFormatSelect formats={modelChoice.formats} active={modelChoice.active} onChange={(format) => {
+            const store = useEditorStore.getState();
+            store.setPaintZone(null);
+            if (store.selection?.kind !== "layer") store.select(null);
+            modelChoice.select(format);
+          }} />
+        </div>
       )}
       </div>
     </>

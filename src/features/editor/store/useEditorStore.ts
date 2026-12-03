@@ -87,6 +87,7 @@ interface EditorState {
   setSizeVariantId: (id: string, ratio?: number) => void;
   setFinishId: (id: string) => void;
   setColourId: (id: string) => void;
+  setBaseColour: (colour: BaseColour | null) => void;
   setOriginalMaterials: (visible: boolean) => void;
   setRuler: (ruler: boolean) => void;
   /** Phase 6b R1: the factory's own lettering, as a Parts row rather than a staff toggle. */
@@ -174,9 +175,12 @@ export const useEditorStore = create<EditorState>((set) => ({
     return { ...r, finish_id: id, view: { ...r.view, original_materials: undefined } };
   })),
   setColourId: (id) => set((s) => discrete(s, (r) => {
-    if (r.colour_id === id && !r.view.original_materials) return r;
-    return { ...r, colour_id: id, view: { ...r.view, original_materials: undefined } };
+    if (r.colour_id === id && !r.view.original_materials && !r.base_colour) return r;
+    return { ...r, colour_id: id, base_colour: undefined, view: { ...r.view, original_materials: undefined } };
   })),
+  setBaseColour: (colour) => set((s) => discrete(s, (r) => ({
+    ...r, base_colour: colour ?? undefined, view: { ...r.view, original_materials: undefined },
+  }))),
   setOriginalMaterials: (visible) => set((s) => discrete(s, (r) => ({
     ...r, view: { ...r.view, original_materials: visible || undefined },
   }))),
@@ -286,3 +290,4 @@ export const selectSelectedPartIndex = (s: EditorState): number | null => (s.sel
 
 export const selectCanUndo = (s: EditorState) => canUndo(history(s));
 export const selectCanRedo = (s: EditorState) => canRedo(history(s));
+import type { BaseColour } from "../lib/pantone";

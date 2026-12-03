@@ -25,6 +25,7 @@ import { ProductModelPreviewSlot, preloadProductModelPreview } from "./ProductMo
 import type { BrandingReference } from "@/features/admin/lib/brandingRecovery";
 import { MODEL_FILE_ACCEPT, PreviewFileError, selectModelFile } from "@/features/editor/lib/localModelPreview";
 import { modelUnitLabel } from "@/features/editor/lib/catalogueModel";
+import { ProductModelFormats } from "./ProductModelFormats";
 
 
 const METHOD_KEY: Record<ScaleMethod, string> = {
@@ -551,6 +552,11 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
             </div>
           )}
         </div>
+      )}
+
+      {modelStoragePath && (
+        <ProductModelFormats productId={productId} primaryPath={modelStoragePath}
+          primaryMm={confirmed && primaryRaw && scale.data?.model_scale_factor ? primaryRaw * scale.data.model_scale_factor : null} />
       )}
 
       {modelStoragePath && rawBounds && modelUrl && (

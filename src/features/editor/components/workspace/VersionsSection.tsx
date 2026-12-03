@@ -51,7 +51,7 @@ export function VersionsSection({ designId, product, finish, sizeVariant, colour
       const row = await saveVersion.mutateAsync({
         label,
         recipe,
-        snapshot: buildSnapshot({ product, finish, sizeVariant, colour, savedAt: new Date().toISOString() }),
+        snapshot: buildSnapshot({ product, finish, sizeVariant, colour, baseColour: recipe.base_colour, savedAt: new Date().toISOString() }),
       });
       setLabel("");
       setLoadedId(row.id);

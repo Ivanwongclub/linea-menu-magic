@@ -12,9 +12,9 @@ import { NON_METAL_ROUGHNESS } from "./renderSettings";
  * clearcoat, plus the two-tone and brushed shader patches through the one
  * composer (E1 §6 R7).
  */
-export function finishMaterial(finish: PickerFinish, zones: ZoneStyle[] | null = null): THREE.MeshPhysicalMaterial {
+export function finishMaterial(finish: PickerFinish, zones: ZoneStyle[] | null = null, tint?: string): THREE.MeshPhysicalMaterial {
   const material = new THREE.MeshPhysicalMaterial({
-    color: finish.base_color_hex ?? finish.hex_approx ?? "#9a9a9a",
+    color: tint ?? finish.base_color_hex ?? finish.hex_approx ?? "#9a9a9a",
     metalness: finish.metalness,
     roughness: finish.roughness,
     anisotropy: finish.anisotropy,
