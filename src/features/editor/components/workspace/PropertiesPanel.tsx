@@ -18,7 +18,7 @@ import { PartProperties } from "../PartProperties";
  * parent, not shape, so their test ids and `data-layer-id` / `data-zone-id`
  * attributes are unchanged.
  */
-export function PropertiesPanel({ faceDiameterMm }: { faceDiameterMm: number }) {
+export function PropertiesPanel({ faceDiameterMm, alternateModel }: { faceDiameterMm: number; alternateModel: boolean }) {
   const { t } = useI18n();
   const selection = useEditorStore((s) => s.selection);
   const layers = useEditorStore((s) => s.recipe.layers);
@@ -68,7 +68,7 @@ export function PropertiesPanel({ faceDiameterMm }: { faceDiameterMm: number }) 
 
       {zone && <ZoneProperties zone={zone} />}
 
-      {partIndex != null && <PartProperties index={partIndex} />}
+      {partIndex != null && <PartProperties index={partIndex} preview={alternateModel} />}
     </div>
   );
 }

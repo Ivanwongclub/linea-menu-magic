@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { applyLayerPatch, emptyRecipe, scaleLayers, type DraftRecipe, type Layer, type LayerPatch, type Zone } from "../lib/recipe";
 import { renamePartName } from "../lib/partNames";
+import { expandPartIndices, matchesPart } from "../lib/modelParts";
 import type { FaceTransform } from "../lib/recoveredPlacement";
 import type { PendingLogo } from "../hooks/useLogoAssets";
 import type { PartsReport } from "../components/EditorModel";
@@ -67,6 +68,8 @@ interface EditorState {
   modelSizeMm: number | null;
   /** Phase 6b R1: the model's own parts, as the scene reports them. Runtime only. */
   partsReport: PartsReport | null;
+  previewHiddenParts: number[];
+  resetPreviewParts: () => void;
   /** Phase 6b R2: the zone the brush is painting into, and how wide the brush is. */
   paintZoneId: string | null;
   brushRadiusMm: number;
@@ -111,9 +114,9 @@ interface EditorState {
   setBrushRadius: (mm: number) => void;
   /** Phase 6b R1: which OBJ groups the buyer has hidden. */
   setHiddenGroups: (indices: number[]) => void;
-  toggleHiddenGroup: (index: number) => void;
+  toggleHiddenGroup: (index: number, preview?: boolean) => void;
   /** Show one model part and hide every other OBJ child; repeat to restore all. */
-  isolatePart: (index: number) => void;
+  isolatePart: (index: number, preview?: boolean) => void;
   /** User labels are keyed by OBJ child index and persist with the recipe. */
   renamePart: (index: number, name: string) => void;
   /** Phase 6b R2: zones are edited like layers — live while dragging, one undo entry per change. */
@@ -151,6 +154,8 @@ export const useEditorStore = create<EditorState>((set) => ({
   modelFrame: null,
   modelSizeMm: null,
   partsReport: null,
+  previewHiddenParts: [],
+  resetPreviewParts: () => set({ previewHiddenParts: [], partsReport: null }),
   paintZoneId: null,
   brushRadiusMm: 1,
   pendingLogos: {},
@@ -160,6 +165,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       dragging: false,
       selection: null,
       modelSizeMm: null,
+      previewHiddenParts: [],
       hydratedFor,
       // Files an anonymous draft is still holding belong to the layers it is
       // being initialised with; anything else is from a previous product.
@@ -225,22 +231,23 @@ export const useEditorStore = create<EditorState>((set) => ({
     }),
   setHiddenGroups: (indices) =>
     set((s) => discrete(s, (r) => ({ ...r, hidden_groups: [...new Set(indices)].sort((a, b) => a - b) }))),
-  toggleHiddenGroup: (index) =>
-    set((s) =>
-      discrete(s, (r) => {
-        const hidden = new Set(r.hidden_groups ?? []);
-        if (hidden.has(index)) hidden.delete(index);
-        else hidden.add(index);
-        return { ...r, hidden_groups: [...hidden].sort((a, b) => a - b) };
-      }),
-    ),
-  isolatePart: (index) =>
+  toggleHiddenGroup: (index, preview) =>
     set((s) => {
-      const indices = (s.partsReport?.groups ?? []).map((group) => group.index);
-      if (indices.length <= 1 || !indices.includes(index)) return {};
-      const hidden = new Set(s.recipe.hidden_groups ?? []);
-      const alreadyIsolated = indices.every((groupIndex) => (groupIndex === index ? !hidden.has(groupIndex) : hidden.has(groupIndex)));
-      return discrete(s, (r) => ({ ...r, hidden_groups: alreadyIsolated ? [] : indices.filter((groupIndex) => groupIndex !== index) }));
+      const parts = s.partsReport?.groups ?? [];
+      const hidden = expandPartIndices(preview ? s.previewHiddenParts : s.recipe.hidden_groups ?? [], parts);
+      if (hidden.has(index)) hidden.delete(index);
+      else hidden.add(index);
+      const next = [...hidden].sort((a, b) => a - b);
+      return preview ? { previewHiddenParts: next } : discrete(s, (r) => ({ ...r, hidden_groups: next }));
+    }),
+  isolatePart: (index, preview) =>
+    set((s) => {
+      const parts = s.partsReport?.groups ?? [];
+      if (parts.length <= 1 || !parts.some((part) => part.index === index)) return {};
+      const hidden = new Set(preview ? s.previewHiddenParts : s.recipe.hidden_groups ?? []);
+      const alreadyIsolated = parts.every((part) => matchesPart(part, hidden) === (part.index !== index));
+      const next = alreadyIsolated ? [] : parts.map((part) => part.index).filter((id) => id !== index);
+      return preview ? { previewHiddenParts: next } : discrete(s, (r) => ({ ...r, hidden_groups: next }));
     }),
   renamePart: (index, name) =>
     set((s) =>

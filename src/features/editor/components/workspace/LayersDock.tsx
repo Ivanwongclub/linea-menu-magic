@@ -140,21 +140,26 @@ export function LayersDock({
 
         {alternateModel ? (
           <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{t("editor.format.primaryTools")}</p>
-        ) : <>
-        <DockSection
-          testId="zones-section"
-          toggleTestId="zones-toggle"
-          title={t("editor.zones.title")}
-          count={zones?.length ?? 0}
-          open={open.zones}
-          onToggle={toggle("zones")}
-          actions={<AddZoneButton defaultPlaneMm={defaultPlaneMm} />}
-        >
-          <ZoneList />
-        </DockSection>
-
-        <PartsGroup markedGroupIndices={markedGroupIndices} open={open.parts} onToggle={toggle("parts")} scrollerRef={body} />
-        </>}
+        ) : (
+          <DockSection
+            testId="zones-section"
+            toggleTestId="zones-toggle"
+            title={t("editor.zones.title")}
+            count={zones?.length ?? 0}
+            open={open.zones}
+            onToggle={toggle("zones")}
+            actions={<AddZoneButton defaultPlaneMm={defaultPlaneMm} />}
+          >
+            <ZoneList />
+          </DockSection>
+        )}
+        <PartsGroup
+          markedGroupIndices={alternateModel ? [] : markedGroupIndices}
+          open={open.parts}
+          onToggle={toggle("parts")}
+          scrollerRef={body}
+          preview={alternateModel}
+        />
       </div>
     </div>
   );

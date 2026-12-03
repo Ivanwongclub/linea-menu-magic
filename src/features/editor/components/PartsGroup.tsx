@@ -6,6 +6,7 @@ import { selectHiddenGroups, selectSelectedPartIndex, useEditorStore } from "../
 import { DOCK_ROW_PX, VIRTUALISE_ABOVE, rowWindow, type RowWindow } from "../lib/rowWindow";
 import { DockSection } from "./workspace/DockSection";
 import { partDisplayName } from "../lib/partNames";
+import { matchesPart } from "../lib/modelParts";
 
 /**
  * Parts (Phase 6b R1), as the layers dock's third section since E2 U5: the
@@ -28,16 +29,18 @@ export function PartsGroup({
   open,
   onToggle,
   scrollerRef,
+  preview = false,
 }: {
   markedGroupIndices: number[];
   open: boolean;
   onToggle: () => void;
   /** The dock's scroll box: what the window is measured against. */
   scrollerRef: RefObject<HTMLElement | null>;
+  preview?: boolean;
 }) {
   const { t } = useI18n();
   const report = useEditorStore((s) => s.partsReport);
-  const hidden = useEditorStore(selectHiddenGroups);
+  const hidden = useEditorStore(preview ? (s) => s.previewHiddenParts : selectHiddenGroups);
   const originalLettering = useEditorStore((s) => s.recipe.view.original_lettering === true);
   const toggleHiddenGroup = useEditorStore((s) => s.toggleHiddenGroup);
   const isolatePart = useEditorStore((s) => s.isolatePart);
@@ -48,9 +51,10 @@ export function PartsGroup({
   const selectedPart = useEditorStore(selectSelectedPartIndex);
 
   const marked = new Set(markedGroupIndices);
-  const groups = (report?.groups ?? []).filter((group) => !marked.has(group.index));
+  const groups = (report?.groups ?? []).filter((group) => !marked.has(group.sourceIndex));
   const hiddenSet = new Set(hidden);
-  const hiddenCount = groups.filter((g) => hiddenSet.has(g.index)).length + (originalLettering ? 0 : marked.size > 0 ? 1 : 0);
+  const hiddenCount = groups.filter((group) => matchesPart(group, hiddenSet)).length + (originalLettering ? 0 : marked.size > 0 ? 1 : 0);
+  const enabledParts = (report?.groups ?? []).filter((part) => !matchesPart(part, hiddenSet));
 
   const list = useRef<HTMLUListElement>(null);
   const [window_, setWindow] = useState<RowWindow>(() => rowWindow(0, 0, 0));
@@ -125,15 +129,15 @@ export function PartsGroup({
             key={group.index}
             testId="part-row"
             index={group.index}
-            name={partDisplayName(group.index, group.name, partNames)}
+            name={partDisplayName(group.index, group.name, preview ? undefined : partNames, group)}
             detail={t("editor.parts.faceCount", { count: group.faces })}
-            visible={!hiddenSet.has(group.index)}
+            visible={!matchesPart(group, hiddenSet)}
             selected={selectedPart === group.index}
             onSelect={() => select({ kind: "part", id: String(group.index) })}
-            onToggle={() => toggleHiddenGroup(group.index)}
-            isolated={report ? report.groups.length > 1 && report.groups.every((candidate) => (candidate.index === group.index ? !hiddenSet.has(candidate.index) : hiddenSet.has(candidate.index)) ) : false}
-            onIsolate={() => isolatePart(group.index)}
-            onRename={(name) => renamePart(group.index, name)}
+            onToggle={() => toggleHiddenGroup(group.index, preview)}
+            isolated={enabledParts.length === 1 && enabledParts[0].index === group.index && (report?.groups.length ?? 0) > 1}
+            onIsolate={() => isolatePart(group.index, preview)}
+            onRename={preview ? undefined : (name) => renamePart(group.index, name)}
           />
         ))}
         {window_.padBottomPx > 0 && <li aria-hidden="true" style={{ height: window_.padBottomPx }} />}

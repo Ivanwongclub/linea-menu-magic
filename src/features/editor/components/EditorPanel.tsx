@@ -175,7 +175,7 @@ export function EditorPanel({
 
         {/* E2 U6: one panel for whatever is selected. Since U5 it is reached
             without scrolling past the layers, which is standing ruling 3. */}
-        {showsTab(workspace, "properties") && <PropertiesPanel faceDiameterMm={faceDiameterMm} />}
+        {showsTab(workspace, "properties") && <PropertiesPanel faceDiameterMm={faceDiameterMm} alternateModel={alternateModel} />}
 
         {/* E2 U11: on a phone the verdict's lines live here, not in the strip,
             so there is only ever one copy of them on the page. */}

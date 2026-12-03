@@ -168,6 +168,7 @@ export function EditorViewport({
   // Phase 6b: parts and zones come from the recipe, and the zones' styles from
   // the same public-finish query the appearance picker uses.
   const hiddenGroups = useEditorStore(selectHiddenGroups);
+  const previewHiddenParts = useEditorStore((s) => s.previewHiddenParts);
   const savedZones = useEditorStore(selectZones);
   const alternate = modelChoice.alternate;
   const zones = alternate ? EMPTY_ZONES : savedZones;
@@ -310,7 +311,7 @@ export function EditorViewport({
             onFaceZ={setFaceZ}
             markedGroupIndices={alternate ? [] : markedGroupIndices}
             hideMarked={!originalLettering}
-            hiddenGroups={alternate ? [] : hiddenGroups}
+            hiddenGroups={alternate ? previewHiddenParts : hiddenGroups}
             zones={zones}
             zoneStyles={zoneStyles}
             onPartsReport={setPartsReport}
@@ -375,8 +376,10 @@ export function EditorViewport({
       {!calibration && (
         <div className="absolute right-3 top-3 z-10 border border-border bg-background/95 p-2">
           <ModelFormatSelect formats={modelChoice.formats} active={modelChoice.active} onChange={(format) => {
+            if (format === modelChoice.active) return;
             const store = useEditorStore.getState();
             store.setPaintZone(null);
+            store.resetPreviewParts();
             if (store.selection?.kind !== "layer") store.select(null);
             modelChoice.select(format);
           }} />

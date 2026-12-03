@@ -2,6 +2,8 @@ import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { useEditorStore } from "../../store/useEditorStore";
 import { runsLength } from "../../lib/zones";
+import { expandPartIndices, matchesPart } from "../../lib/modelParts";
+import { partDisplayName } from "../../lib/partNames";
 import type { AppearanceMode, Zone } from "../../lib/recipe";
 import { ValueSlider } from "../controls/ValueSlider";
 import { AppearanceControl } from "./AppearanceControl";
@@ -21,6 +23,7 @@ export function ZoneProperties({ zone }: { zone: Zone }) {
   const beginDrag = useEditorStore((s) => s.beginDrag);
   const endDrag = useEditorStore((s) => s.endDrag);
   const report = useEditorStore((s) => s.partsReport);
+  const partNames = useEditorStore((s) => s.recipe.part_names);
   const paintZoneId = useEditorStore((s) => s.paintZoneId);
   const setPaintZone = useEditorStore((s) => s.setPaintZone);
   const brushRadiusMm = useEditorStore((s) => s.brushRadiusMm);
@@ -28,6 +31,7 @@ export function ZoneProperties({ zone }: { zone: Zone }) {
 
   const bounds = report?.bounds;
   const painting = paintZoneId === zone.id;
+  const groupsInZone = new Set(zone.groups);
 
   return (
     <div className="space-y-2" data-testid="zone-properties" data-zone-id={zone.id} data-method={zone.method}>
@@ -73,7 +77,7 @@ export function ZoneProperties({ zone }: { zone: Zone }) {
       {zone.method === "groups" && (
         <ul className="max-h-40 space-y-0.5 overflow-y-auto" data-testid="zone-parts">
           {(report?.groups ?? []).map((group) => {
-            const chosen = (zone.groups ?? []).includes(group.index);
+            const chosen = matchesPart(group, groupsInZone);
             return (
               <li key={group.index}>
                 <button
@@ -82,7 +86,7 @@ export function ZoneProperties({ zone }: { zone: Zone }) {
                   data-index={group.index}
                   aria-pressed={chosen}
                   onClick={() => {
-                    const groups = new Set(zone.groups ?? []);
+                    const groups = expandPartIndices(zone.groups ?? [], report?.groups ?? []);
                     if (chosen) groups.delete(group.index);
                     else groups.add(group.index);
                     updateZone(zone.id, { groups: [...groups].sort((a, b) => a - b) });
@@ -93,7 +97,7 @@ export function ZoneProperties({ zone }: { zone: Zone }) {
                     chosen ? "border-foreground bg-secondary text-foreground" : "border-border text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <span className="min-w-0 flex-1 truncate">{group.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{partDisplayName(group.index, group.name, partNames, group)}</span>
                   <span className="shrink-0 text-[10px]">{group.faces}</span>
                 </button>
               </li>

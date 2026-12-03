@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useLoader, useThree, type ThreeEvent } from "@react-three/fiber";
 import { ContactShadows } from "@react-three/drei";
 import * as THREE from "three";
-import { CatalogueModelLoader } from "../lib/catalogueModel";
+import { CatalogueModelLoader, hasSourceMaterials, modelFormat } from "../lib/catalogueModel";
+import { detectModelParts, matchesPart, sourceFace, type PartIdentity } from "../lib/modelParts";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { EditorColour } from "../hooks/useEditorProduct";
 import { decoratedFaceRotation, withSmoothNormals } from "../lib/prepareModel";
@@ -11,7 +12,7 @@ import { applyBakedOcclusion, bakeOcclusion, occlusionKey, type BakeStats } from
 import { EMPTY_ZONES, useEditorStore } from "../store/useEditorStore";
 import { colourMaterial, finishMaterial, type FinishMaterialInput } from "../lib/finishMaterial";
 import type { Layer, Zone } from "../lib/recipe";
-import { decodeRuns, encodeRuns, facesForGroups, facesForPlane, resolveZones, totalFaces } from "../lib/zones";
+import { decodeRuns, encodeRuns, facesForPlane, resolveZones, totalFaces } from "../lib/zones";
 import type { ZoneStyle } from "../lib/shaderPatch";
 import type { LogoSource } from "../hooks/useLogoAssets";
 import { BrandingMeshes, type TextSceneReport } from "./branding/BrandingMeshes";
@@ -78,7 +79,7 @@ export function EditorModel(props: EditorModelProps) {
 
 /** What the Parts list and the strip read back (6b R1/R2/R7). */
 export interface PartsReport {
-  groups: { index: number; name: string; faces: number; visible: boolean }[];
+  groups: (PartIdentity & { name: string; faces: number; visible: boolean })[];
   /** The model's own extent, mm — the plane zone's slider range. */
   bounds: { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number };
   /** Faces each zone actually covers, in zone order, and the pairs that overlap. */
@@ -154,32 +155,34 @@ export function EditorModelScene({
 
   // Geometry prep is per loaded file: smooth normals where missing, then the
   // rotation that brings the decorated face to +Z.
-  const prepared = useMemo(() => {
+  const { prepared, parts } = useMemo(() => {
     const group = source.clone(true);
-    group.traverse((child) => {
-      const mesh = child as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const smoothed = withSmoothNormals(mesh.geometry);
+    const meshes = group.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
+    for (const mesh of meshes) {
+      const original = mesh.geometry;
+      const smoothed = withSmoothNormals(original);
       // Zones carry a slot per face (6b R2), which an indexed geometry cannot
       // hold: one shared vertex would have to be in two zones at once.
-      mesh.geometry = smoothed.getIndex() ? smoothed.toNonIndexed() : smoothed;
-    });
+      mesh.geometry = smoothed.getIndex() ? smoothed.toNonIndexed() : smoothed === original ? smoothed.clone() : smoothed;
+      if (smoothed !== original && smoothed !== mesh.geometry) smoothed.dispose();
+    }
     group.quaternion.copy(decoratedFaceRotation(group));
-    return group;
-  }, [source]);
+    const detection = modelFormat(url) === "stl" ? "stl" : hasSourceMaterials(url) ? "materials" : null;
+    const parts = detectModelParts(meshes, detection);
+    const retained = new Set(parts.map(({ mesh }) => mesh));
+    for (const mesh of meshes) {
+      if (!retained.has(mesh)) mesh.geometry.dispose();
+    }
+    group.remove(...meshes);
+    group.add(...parts.map(({ mesh }) => mesh));
+    return { prepared: group, parts };
+  }, [source, url]);
 
   useLayoutEffect(() => {
-    if (!isCalibration) return;
-    const originals = new Set<THREE.BufferGeometry>();
-    source.traverse((child) => {
-      if (child instanceof THREE.Mesh) originals.add(child.geometry);
+    return () => parts.forEach(({ mesh }) => {
+      mesh.geometry.dispose();
     });
-    return () => {
-      prepared.traverse((child) => {
-        if (child instanceof THREE.Mesh && !originals.has(child.geometry)) child.geometry.dispose();
-      });
-    };
-  }, [prepared, source, isCalibration]);
+  }, [parts]);
 
   const markedKey = [...markedGroupIndices].sort((a, b) => a - b).join(",");
   const partsKey = [...(hiddenGroups ?? [])].sort((a, b) => a - b).join(",");
@@ -187,8 +190,8 @@ export function EditorModelScene({
   const hiddenIndices = useMemo(() => {
     const hidden = new Set(partsKey ? partsKey.split(",").map(Number) : []);
     if (hideMarked && markedKey) for (const index of markedKey.split(",").map(Number)) hidden.add(index);
-    return [...hidden].sort((a, b) => a - b);
-  }, [hideMarked, markedKey, partsKey]);
+    return parts.flatMap((part, meshIndex) => matchesPart(part, hidden) ? [meshIndex] : []);
+  }, [hideMarked, markedKey, partsKey, parts]);
 
   // Material is assigned separately so changing the finish never rebuilds
   // the object — which would re-run framing and yank the camera.
@@ -282,8 +285,7 @@ export function EditorModelScene({
     const total = totalFaces(counts);
     const centroids = new Float32Array(total * 3);
     const v = new THREE.Vector3();
-    let face = 0;
-    for (const mesh of meshes) {
+    for (const [group, mesh] of meshes.entries()) {
       const position = mesh.geometry.getAttribute("position");
       if (!position) continue;
       for (let i = 0; i + 2 < position.count; i += 3) {
@@ -296,52 +298,61 @@ export function EditorModelScene({
           y += v.y;
           z += v.z;
         }
+        const face = sourceFace(parts[group], i / 3);
         centroids[face * 3] = x / 3;
         centroids[face * 3 + 1] = y / 3;
         centroids[face * 3 + 2] = z / 3;
-        face++;
       }
     }
     return { meshes, counts, centroids, total };
-  }, [model]);
+  }, [model, parts]);
 
   /** Each zone's faces, however it was defined (R2/R3). */
   const zoneRuns = useMemo(
     () =>
       (zones ?? EMPTY_ZONES).map((zone) => {
         if (zone.method === "plane" && zone.plane) return facesForPlane(faceData.centroids, zone.plane);
-        if (zone.method === "groups") return facesForGroups(faceData.counts, zone.groups ?? []);
+        if (zone.method === "groups") {
+          const selected = new Set(zone.groups ?? []);
+          const faces: number[] = [];
+          parts.forEach((part, group) => {
+            if (!matchesPart(part, selected)) return;
+            for (let face = 0; face < faceData.counts[group]; face++) faces.push(sourceFace(part, face));
+          });
+          return encodeRuns(faces);
+        }
         return encodeRuns(decodeRuns(zone.faces ?? []));
       }),
-    [zones, faceData],
+    [zones, faceData, parts],
   );
 
   // The slot each face renders in: a later zone wins where two overlap (R2).
   useLayoutEffect(() => {
     const { meshes, counts, total } = faceData;
     const { slots, overlaps } = resolveZones(total, zoneRuns);
-    let face = 0;
     meshes.forEach((mesh, group) => {
       const count = counts[group];
       const attribute = new Float32Array(count * 3);
       for (let i = 0; i < count; i++) {
-        const slot = slots[face + i];
+        const slot = slots[sourceFace(parts[group], i)];
         attribute[i * 3] = slot;
         attribute[i * 3 + 1] = slot;
         attribute[i * 3 + 2] = slot;
       }
-      face += count;
       mesh.geometry.setAttribute("zoneIndex", new THREE.BufferAttribute(attribute, 1));
     });
     const box = new THREE.Box3().setFromObject(model);
     onPartsReport?.({
       bounds: { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z },
-      groups: meshes.map((mesh, index) => ({ index, name: mesh.name || defaultPartName(index), faces: counts[index], visible: mesh.visible })),
+      groups: meshes.map((mesh, group) => {
+        const { index, sourceIndex, region } = parts[group];
+        return { index, sourceIndex, region, name: mesh.name || defaultPartName(index), faces: counts[group], visible: mesh.visible };
+      }),
       zoneFaces: zoneRuns.map((runs) => decodeRuns(runs).length),
       overlaps,
       totalFaces: total,
     });
-  }, [model, faceData, zoneRuns, hiddenIndices, onPartsReport]);
+  }, [model, faceData, parts, zoneRuns, hiddenIndices, onPartsReport]);
 
   /**
    * The occlusion bake, in its worker (6b R4): once per file, hidden set and
@@ -394,6 +405,8 @@ export function EditorModelScene({
   const brushRadiusMm = useEditorStore((s) => s.brushRadiusMm);
   const updateZone = useEditorStore((s) => s.updateZone);
   const commitZone = useEditorStore((s) => s.commit);
+  const select = useEditorStore((s) => s.select);
+  const partsByMesh = useMemo(() => new Map(faceData.meshes.map((mesh, index) => [mesh, parts[index]])), [faceData, parts]);
   const painting = useRef(false);
 
   const paintAt = useCallback(
@@ -402,10 +415,7 @@ export function EditorModelScene({
       const zone = (zones ?? EMPTY_ZONES).find((z) => z.id === paintZoneId);
       if (!zone) return;
       const faces = new Set(decodeRuns(zone.faces ?? []));
-      let offset = 0;
       faceData.meshes.forEach((mesh, group) => {
-        const start = offset;
-        offset += faceData.counts[group];
         if (!mesh.visible) return;
         const geometry = mesh.geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH };
         if (!geometry.boundsTree) geometry.boundsTree = new MeshBVH(geometry);
@@ -424,14 +434,14 @@ export function EditorModelScene({
             const closest = triangle.closestPointToPoint(sphere.center, new THREE.Vector3());
             if (closest.distanceTo(sphere.center) > radius) return false;
             const face = index ? Math.floor(index.getX(triangleIndex * 3) / 3) : triangleIndex;
-            faces.add(start + face);
+            faces.add(sourceFace(parts[group], face));
             return false;
           },
         });
       });
       updateZone(paintZoneId, { faces: encodeRuns(faces) });
     },
-    [paintZoneId, zones, faceData, brushRadiusMm, updateZone],
+    [paintZoneId, zones, faceData, parts, brushRadiusMm, updateZone],
   );
 
   // Where the model sits, for Add text's recovered defaults (4j, C8): the
@@ -440,14 +450,17 @@ export function EditorModelScene({
   useEffect(() => {
     model.updateWorldMatrix(true, true);
     const groups = model.children.filter((c) => (c as THREE.Mesh).isMesh);
+    const marked = new Map((markedKey ? markedKey.split(",").map(Number) : [])
+      .map((index) => [index, new THREE.Box3()]));
+    const box = new THREE.Box3();
+    groups.forEach((mesh, group) => {
+      marked.get(parts[group].sourceIndex)?.union(box.setFromObject(mesh));
+    });
     const centre = new THREE.Vector3();
-    const markedGlyphCentres = (markedKey ? markedKey.split(",").map(Number) : [])
-      .map((i) => groups[i])
-      .filter(Boolean)
-      .map((mesh) => {
-        new THREE.Box3().setFromObject(mesh).getCenter(centre);
-        return [centre.x, centre.y] as [number, number];
-      });
+    const markedGlyphCentres = [...marked.values()].filter((box) => !box.isEmpty()).map((box) => {
+      box.getCenter(centre);
+      return [centre.x, centre.y] as [number, number];
+    });
     const q = model.quaternion;
     setModelFrame({
       productKey: url,
@@ -455,7 +468,7 @@ export function EditorModelScene({
       markedGlyphCentres,
     });
     return () => setModelFrame(null);
-  }, [model, url, markedKey, setModelFrame]);
+  }, [model, url, markedKey, parts, setModelFrame]);
 
   // C4: local-model bounds only (never the world-space, camera-attached
   // scene) — `model` has its own calibrated scale/orientation baked in and
@@ -522,6 +535,13 @@ export function EditorModelScene({
     <>
       <primitive
         object={model}
+        onClick={(event: ThreeEvent<MouseEvent>) => {
+          if (isCalibration || paintZoneId || event.delta > 4 || !(event.object instanceof THREE.Mesh) || !event.object.visible) return;
+          const part = partsByMesh.get(event.object);
+          if (!part || markedGroupIndices.includes(part.sourceIndex)) return;
+          event.stopPropagation();
+          select({ kind: "part", id: String(part.index) });
+        }}
         onPointerDown={(event: ThreeEvent<PointerEvent>) => {
           if (!paintZoneId) return;
           event.stopPropagation();

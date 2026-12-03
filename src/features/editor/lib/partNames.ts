@@ -14,8 +14,9 @@ export function normalizePartNames(raw: unknown): PartNames {
   );
 }
 
-export function partDisplayName(index: number, sourceName: string, names: PartNames = {}): string {
-  return names[String(index)] ?? (sourceName || defaultPartName(index));
+export function partDisplayName(index: number, sourceName: string, names: PartNames = {}, split?: { sourceIndex: number; region?: string }): string {
+  const parent = split?.region ? names[String(split.sourceIndex)] : undefined;
+  return names[String(index)] ?? (parent && split?.region ? `${parent} · ${split.region}` : sourceName || defaultPartName(index));
 }
 
 /** Empty input restores the generated/source label instead of storing noise. */
