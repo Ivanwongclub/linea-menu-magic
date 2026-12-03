@@ -32,6 +32,7 @@ const loadDesignerStudio = () => import("./pages/DesignerStudio");
 const loadDesignerStudioTrimLibrary = () => import("./pages/DesignerStudioTrimLibrary");
 const loadDesignerStudioDesigns = () => import("./pages/DesignerStudioDesigns");
 const loadEditorRoute = () => import("./features/editor/EditorRoute");
+const LocalModelPreview = lazy(() => import("./features/editor/pages/LocalModelPreview"));
 const loadDesignerStudioWorkspace = () => import("./pages/DesignerStudioWorkspace");
 const loadComposerPage = () => import("./features/designer/pages/ComposerPage");
 const loadPresentationPage = () => import("./features/designer/pages/PresentationPage");
@@ -257,6 +258,7 @@ const App = () => (
                     <Route path="/designer-studio/designs" element={withRouteSuspense(<DesignerStudioDesigns />)} />
                     <Route path="/designer-studio/editor" element={<EditorBareRedirect />} />
                     <Route path="/designer-studio/editor/new" element={withRouteSuspense(<EditorRoute />)} />
+                    <Route path="/designer-studio/editor/preview" element={withRouteSuspense(<LocalModelPreview />)} />
                     <Route path="/designer-studio/editor/:designId" element={withRouteSuspense(<EditorRoute />)} />
                     <Route path="/designer-studio/products/:slug" element={withRouteSuspense(<ProductDetail />)} />
                     <Route
