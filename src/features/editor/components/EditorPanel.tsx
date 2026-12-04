@@ -128,6 +128,10 @@ export function EditorPanel({
         },
       ]
     : [];
+  const colourPalette = (
+    <ColourPalette colours={product.is_metal ? [] : colours} selectedId={selectedColour?.id ?? null}
+      custom={baseColour ?? (baseHex ? { hex: baseHex, pantone: null } : null)} onSelect={onSelectColour} onCustom={setBaseColour} inlineCustom />
+  );
 
   return (
     // No height of its own: the workspace's scroll container is the parent, and
@@ -178,10 +182,11 @@ export function EditorPanel({
             })}
           </div>
         )}
-        <PanelGroup group="colour" title={t("editor.panel.colour")}>
-          <ColourPalette colours={product.is_metal ? [] : colours} selectedId={selectedColour?.id ?? null}
-            custom={baseColour ?? (baseHex ? { hex: baseHex, pantone: null } : null)} onSelect={onSelectColour} onCustom={setBaseColour} inlineCustom />
-        </PanelGroup>
+        {(product.is_metal || appearanceMode === "source") && (
+          <PanelGroup group="colour" title={t("editor.panel.colour")}>
+            {colourPalette}
+          </PanelGroup>
+        )}
 
         <PanelGroup group={appearanceMode === "source" ? "source" : "finish"} title={t(appearanceMode === "source" ? "editor.panel.source" : "editor.panel.finish")}>
           {appearanceMode === "source" ? (
@@ -207,6 +212,7 @@ export function EditorPanel({
               )}
             </>
           )}
+          {!product.is_metal && appearanceMode !== "source" && colourPalette}
           <ModelColourControl global originalHex={originalColour} sourceAppearance={appearanceMode === "source"} />
         </PanelGroup>
         {sourceAvailable && materialNames && <p className="text-xs text-muted-foreground" role="status" data-testid="model-material-status">{t("editor.viewport.materialsLoaded", { names: materialNames })}</p>}
