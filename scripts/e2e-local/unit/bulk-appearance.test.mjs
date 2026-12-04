@@ -1,6 +1,6 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
+import { planLayerOpacityGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
 import { emptyRecipe, newZone, normalizeRecipe } from "../../../src/features/editor/lib/recipe.ts";
 import { MAX_ZONES } from "../../../src/features/editor/lib/shaderPatch.ts";
 import { useEditorStore } from "../../../src/features/editor/store/useEditorStore.ts";
@@ -36,25 +36,39 @@ test("bulk layer opacity previews compatible visible unlocked layers and applies
       { id: "text", kind: "text", visible: true, opacity: 1 },
       { id: "hidden", kind: "logo", visible: false, opacity: 1 },
       { id: "locked", kind: "text", visible: true, opacity: 1 },
+      { id: "middle", kind: "text", visible: true, opacity: 1 },
+      { id: "third", kind: "logo", visible: true, opacity: 1 },
     ],
   };
   state().initialize(recipe, "bulk-opacity-test");
-  const selection = [target("layer", "text"), target("layer", "hidden"), target("layer", "locked"), target("part", "1")];
+  const selection = [target("layer", "third"), target("layer", "text"), target("layer", "middle"), target("layer", "hidden"), target("layer", "locked"), target("part", "1")];
   const resolution = resolveBulkLayerOpacityTargets(selection, state().recipe);
-  assert.deepEqual(resolution.eligibleLayerIds, ["text"]);
+  assert.deepEqual(resolution.eligibleLayerIds, ["text", "middle", "third"]);
   assert.deepEqual(resolution.excluded.map(item => item.reason), ["hidden", "locked", "unsupported_target"]);
+  assert.deepEqual(planLayerOpacityGradient(resolution.eligibleLayerIds, 0.2, 0.8), [
+    { id: "text", opacity: 0.2 }, { id: "middle", opacity: 0.5 }, { id: "third", opacity: 0.8 },
+  ]);
+  assert.deepEqual(planLayerOpacityGradient(resolution.eligibleLayerIds, 0.2, 0.8, true), [
+    { id: "third", opacity: 0.2 }, { id: "middle", opacity: 0.5 }, { id: "text", opacity: 0.8 },
+  ]);
   state().select(target("layer", "text"));
   state().select(target("layer", "hidden"), true);
   state().select(target("layer", "locked"), true);
+  state().select(target("layer", "middle"), true);
+  state().select(target("layer", "third"), true);
   state().select(target("part", "1"), true);
-  state().applyLayerOpacityToSelection(0.42);
-  assert.equal(state().recipe.layers[0].opacity, 0.42);
+  state().applyLayerOpacityGradientToSelection(0.2, 0.8);
+  assert.equal(state().recipe.layers[0].opacity, 0.2);
   assert.equal(state().recipe.layers[1].opacity, 1);
   assert.equal(state().recipe.layers[2].opacity, 1);
+  assert.equal(state().recipe.layers[3].opacity, 0.5);
+  assert.equal(state().recipe.layers[4].opacity, 0.8);
+  const restored = normalizeRecipe(JSON.parse(JSON.stringify(state().recipe)));
+  assert.deepEqual(restored.layers.map(layer => layer.opacity ?? 1), [0.2, 1, 1, 0.5, 0.8]);
   state().undo();
   assert.equal(state().recipe.layers[0].opacity, 1);
   state().redo();
-  assert.equal(state().recipe.layers[0].opacity, 0.42);
+  assert.equal(state().recipe.layers[0].opacity, 0.2);
 });
 
 test("applying copied style to selected parts is one undoable recipe transaction", () => {

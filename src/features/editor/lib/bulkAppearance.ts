@@ -38,6 +38,8 @@ export interface BulkOpacityResolution {
   excluded: { target: BulkPartTarget; reason: "unsupported_target" | "target_unavailable" | "hidden" | "locked" }[];
 }
 
+export interface LayerOpacityAssignment { id: string; opacity: number }
+
 /** Opacity is a layer-only control; parts and zones are explicitly excluded. */
 export function resolveBulkLayerOpacityTargets(selection: readonly BulkPartTarget[], recipe: DraftRecipe): BulkOpacityResolution {
   const eligibleLayerIds: string[] = [];
@@ -54,17 +56,24 @@ export function resolveBulkLayerOpacityTargets(selection: readonly BulkPartTarge
     else if (isColourLocked(recipe, target)) excluded.push({ target, reason: "locked" });
     else eligibleLayerIds.push(layer.id);
   }
+  const order = new Map(recipe.layers.map((layer, index) => [layer.id, index]));
+  eligibleLayerIds.sort((a, b) => (order.get(a) ?? Number.MAX_SAFE_INTEGER) - (order.get(b) ?? Number.MAX_SAFE_INTEGER));
   return { eligibleLayerIds, excluded };
 }
 
-export function applyBulkLayerOpacity(recipe: DraftRecipe, layerIds: readonly string[], opacity: number): DraftRecipe {
-  if (!Number.isFinite(opacity)) return recipe;
-  const value = Math.max(0, Math.min(1, opacity));
-  const targets = new Set(layerIds);
+export function planLayerOpacityGradient(layerIds: readonly string[], from: number, to: number, reverse = false): LayerOpacityAssignment[] {
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return [];
+  const ordered = reverse ? [...layerIds].reverse() : [...layerIds];
+  return ordered.map((id, index) => ({ id, opacity: ordered.length < 2 ? Math.max(0, Math.min(1, from)) : Math.max(0, Math.min(1, from + (to - from) * index / (ordered.length - 1))) }));
+}
+
+export function applyBulkLayerOpacity(recipe: DraftRecipe, assignments: readonly LayerOpacityAssignment[]): DraftRecipe {
+  const targets = new Map(assignments.filter(item => Number.isFinite(item.opacity)).map(item => [item.id, Math.max(0, Math.min(1, item.opacity))]));
   if (!targets.size) return recipe;
   let changed = false;
   const layers = recipe.layers.map(layer => {
-    if (!targets.has(layer.id) || !layer.visible || isColourLocked(recipe, { kind: "layer", id: layer.id }) || (layer.opacity ?? 1) === value) return layer;
+    const value = targets.get(layer.id);
+    if (value === undefined || !layer.visible || isColourLocked(recipe, { kind: "layer", id: layer.id }) || (layer.opacity ?? 1) === value) return layer;
     changed = true;
     return { ...layer, opacity: value };
   });

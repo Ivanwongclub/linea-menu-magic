@@ -11,7 +11,7 @@ import type { ColourGradient } from "../lib/gradient.ts";
 import { putPaintGroup, removePaintGroup as deletePaintGroup, pruneGroupLayer, moveGroupMember, type PaintGroup, type PaintGroupMember } from "../lib/paintGroups.ts";
 import { normalizeHex } from "../lib/pantone.ts";
 import { randomUUID } from "../../../lib/uuid.ts";
-import { applyBulkCustomColour, applyBulkLayerOpacity, applyBulkOfficialFinish, resolveBulkFinishTargets, resolveBulkPartStyleTargets, type BulkFinish } from "../lib/bulkAppearance.ts";
+import { applyBulkCustomColour, applyBulkLayerOpacity, applyBulkOfficialFinish, planLayerOpacityGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets, type BulkFinish } from "../lib/bulkAppearance.ts";
 
 export type WireframeLineStyle = "solid" | "dashed" | "dotted";
 
@@ -240,6 +240,7 @@ interface EditorState {
   /** One undo step: apply a custom Pantone/HEX colour, removing official finish identity. */
   applyCustomColourToSelection: (custom: CustomColour, rasterLayerIds: string[]) => void;
   applyLayerOpacityToSelection: (opacity: number) => void;
+  applyLayerOpacityGradientToSelection: (from: number, to: number, reverse?: boolean) => void;
   /** Forget the copied look. Parts already pasted stay as they are. */
   clearCopiedPartStyle: () => void;
   /** View-only. Does not touch the recipe. */
@@ -592,9 +593,17 @@ export const useEditorStore = create<EditorState>((set) => ({
   }),
   applyLayerOpacityToSelection: opacity => set(s => {
     const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
-    const targets = selection.filter(item => item.kind === "layer").map(item => item.id);
+    const targets = resolveBulkLayerOpacityTargets(selection, s.recipe).eligibleLayerIds;
     if (!targets.length) return s;
-    return discrete(s, recipe => applyBulkLayerOpacity(recipe, targets, opacity));
+    const assignments = planLayerOpacityGradient(targets, opacity, opacity);
+    return discrete(s, recipe => applyBulkLayerOpacity(recipe, assignments));
+  }),
+  applyLayerOpacityGradientToSelection: (from, to, reverse = false) => set(s => {
+    const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
+    const targets = resolveBulkLayerOpacityTargets(selection, s.recipe).eligibleLayerIds;
+    if (targets.length < 2) return s;
+    const assignments = planLayerOpacityGradient(targets, from, to, reverse);
+    return discrete(s, recipe => applyBulkLayerOpacity(recipe, assignments));
   }),
   clearCopiedPartStyle: () => set({ copiedPartStyle: null, partStylePastedOn: null, partStylePastedCount: null }),
   setViewportBackgroundHex: (hex) => set((s) => {
