@@ -32,6 +32,7 @@ import { boundedZonePlane } from "../lib/zones";
 import { defaultPartName } from "../lib/partNames";
 import type { MaterialRecipe } from "../lib/materials/recipe";
 import type { MaterialSurface } from "../lib/materials/surfaceFrame";
+import { DESIGN_EXPORT_ROOT_NAME, EXPORT_EXCLUDE_USER_DATA_KEY } from "../lib/exportScene";
 
 interface EditorModelProps {
   url: string;
@@ -49,6 +50,8 @@ interface EditorModelProps {
   baseColourHex?: string;
   sourceMaterials: boolean;
   controlsRef: RefObject<OrbitControlsImpl>;
+  /** The explicit model-plus-artwork subtree used by local export adapters. */
+  exportContentRef?: RefObject<THREE.Group>;
   /** Reports the rendered primary dimension in mm, for the viewport's `data-model-size-mm`. */
   onModelSizeMm?: (mm: number) => void;
   /** Reports the model-local bounds (already × factor × variantScale, i.e. in mm) for the ruler (Phase 4e, C4). */
@@ -150,6 +153,7 @@ export function EditorModelScene({
   baseColourHex,
   sourceMaterials: explicitSource,
   controlsRef,
+  exportContentRef,
   onModelSizeMm,
   onRulerMeasurements,
   onFaceZ,
@@ -755,143 +759,147 @@ export function EditorModelScene({
 
   return (
     <>
-      <primitive
-        object={model}
-        onClick={(event: ThreeEvent<MouseEvent>) => {
-          if (!primaryParts || calibration || paintZoneId || event.delta > 4 || !(event.object instanceof THREE.Mesh) || !event.object.visible) return;
-          const part = partsByMesh.get(event.object);
-          if (!part || markedGroupIndices.includes(part.sourceIndex)) return;
-          event.stopPropagation();
-          select({ kind: "part", id: String(part.index) }, event.nativeEvent.metaKey || event.nativeEvent.ctrlKey);
-        }}
-        onPointerOver={(event: ThreeEvent<PointerEvent>) => {
-          if (!primaryParts || calibration) return;
-          if (editingZone || paintZoneId || event.buttons || event.pointerType === "touch") return;
-          event.stopPropagation();
-          setHoveredPart(hitPartIndex(event));
-        }}
-        onPointerOut={(event: ThreeEvent<PointerEvent>) => {
-          if (!primaryParts || calibration) return;
-          const index = faceData.meshes.indexOf(event.object as THREE.Mesh);
-          if (useEditorStore.getState().hoveredPartIndex === index) setHoveredPart(null);
-        }}
-        onPointerDown={(event: ThreeEvent<PointerEvent>) => {
-          if (!primaryParts || calibration) return;
-          setHoveredPart(null);
-          if (zonePicking) { event.stopPropagation(); return; }
-          if (!paintZoneId) return;
-          event.stopPropagation();
-          painting.current = true;
-          useEditorStore.getState().beginDrag();
-          paintAt(event.point);
-        }}
-        onPointerMove={(event: ThreeEvent<PointerEvent>) => {
-          if (!primaryParts || calibration) return;
-          if (paintZoneId) {
-            if (!painting.current) return;
+      <group ref={exportContentRef} name={DESIGN_EXPORT_ROOT_NAME} userData={{ wincycExportContent: true }}>
+        <primitive
+          object={model}
+          onClick={(event: ThreeEvent<MouseEvent>) => {
+            if (!primaryParts || calibration || paintZoneId || event.delta > 4 || !(event.object instanceof THREE.Mesh) || !event.object.visible) return;
+            const part = partsByMesh.get(event.object);
+            if (!part || markedGroupIndices.includes(part.sourceIndex)) return;
             event.stopPropagation();
-            paintAt(event.point);
-          } else if (!editingZone && !event.buttons && event.pointerType !== "touch") {
+            select({ kind: "part", id: String(part.index) }, event.nativeEvent.metaKey || event.nativeEvent.ctrlKey);
+          }}
+          onPointerOver={(event: ThreeEvent<PointerEvent>) => {
+            if (!primaryParts || calibration) return;
+            if (editingZone || paintZoneId || event.buttons || event.pointerType === "touch") return;
             event.stopPropagation();
             setHoveredPart(hitPartIndex(event));
-          }
-        }}
-        onPointerUp={(event: ThreeEvent<PointerEvent>) => {
-          if (!primaryParts || calibration) return;
-          if (zonePicking && editingZone && event.delta <= 4) {
+          }}
+          onPointerOut={(event: ThreeEvent<PointerEvent>) => {
+            if (!primaryParts || calibration) return;
+            const index = faceData.meshes.indexOf(event.object as THREE.Mesh);
+            if (useEditorStore.getState().hoveredPartIndex === index) setHoveredPart(null);
+          }}
+          onPointerDown={(event: ThreeEvent<PointerEvent>) => {
+            if (!primaryParts || calibration) return;
+            setHoveredPart(null);
+            if (zonePicking) { event.stopPropagation(); return; }
+            if (!paintZoneId) return;
             event.stopPropagation();
-            const index = hitPartIndex(event);
-            const hit = index == null ? null : event.intersections.find(hit => hit.object === faceData.meshes[index]);
-            if (!hit || index == null) return;
-            if (editingZone.method === "plane" && editingZone.plane) {
-              const frame = { minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z };
-              updateZone(editingZone.id, { plane: boundedZonePlane(editingZone.plane, frame, hit.point[editingZone.plane.axis]) });
-              useEditorStore.getState().setZonePicking(false);
-            } else if (editingZone.method === "groups") {
-              const groups = new Set(editingZone.groups ?? []);
-              if (groups.has(index)) groups.delete(index); else groups.add(index);
-              updateZone(editingZone.id, { groups: [...groups].sort((a, b) => a - b) });
+            painting.current = true;
+            useEditorStore.getState().beginDrag();
+            paintAt(event.point);
+          }}
+          onPointerMove={(event: ThreeEvent<PointerEvent>) => {
+            if (!primaryParts || calibration) return;
+            if (paintZoneId) {
+              if (!painting.current) return;
+              event.stopPropagation();
+              paintAt(event.point);
+            } else if (!editingZone && !event.buttons && event.pointerType !== "touch") {
+              event.stopPropagation();
+              setHoveredPart(hitPartIndex(event));
             }
-            commitZone();
-            return;
-          }
-          if (!painting.current) {
-            const tool = useEditorStore.getState();
-            if ((tool.eyedropperArmed || tool.paintBucketArmed || tool.eraserArmed || tool.sameColourArmed || tool.isolateToolArmed) && event.delta <= 4 && !paintZoneId) {
+          }}
+          onPointerUp={(event: ThreeEvent<PointerEvent>) => {
+            if (!primaryParts || calibration) return;
+            if (zonePicking && editingZone && event.delta <= 4) {
               event.stopPropagation();
               const index = hitPartIndex(event);
-              if (index != null) {
-                suppressSelect.current = true;
-                if (tool.eyedropperArmed) tool.sampleEyedropper(index);
-                else if (tool.paintBucketArmed) tool.paintPart(index);
-                else if (tool.eraserArmed) tool.erasePart(index);
-                else if (tool.sameColourArmed) tool.selectSameColour(index);
-                else tool.toggleIsolatePart(index);
+              const hit = index == null ? null : event.intersections.find(hit => hit.object === faceData.meshes[index]);
+              if (!hit || index == null) return;
+              if (editingZone.method === "plane" && editingZone.plane) {
+                const frame = { minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z };
+                updateZone(editingZone.id, { plane: boundedZonePlane(editingZone.plane, frame, hit.point[editingZone.plane.axis]) });
+                useEditorStore.getState().setZonePicking(false);
+              } else if (editingZone.method === "groups") {
+                const groups = new Set(editingZone.groups ?? []);
+                if (groups.has(index)) groups.delete(index); else groups.add(index);
+                updateZone(editingZone.id, { groups: [...groups].sort((a, b) => a - b) });
               }
+              commitZone();
               return;
             }
-            if (!editingZone && !paintZoneId && event.delta <= 4 && event.pointerType !== "touch") setHoveredPart(hitPartIndex(event));
-            return;
-          }
-          painting.current = false;
-          useEditorStore.getState().endDrag();
-        }}
-        onDoubleClick={(event: ThreeEvent<MouseEvent>) => {
-          if (!primaryParts || calibration) return;
-          if (suppressSelect.current) {
-            suppressSelect.current = false;
+            if (!painting.current) {
+              const tool = useEditorStore.getState();
+              if ((tool.eyedropperArmed || tool.paintBucketArmed || tool.eraserArmed || tool.sameColourArmed || tool.isolateToolArmed) && event.delta <= 4 && !paintZoneId) {
+                event.stopPropagation();
+                const index = hitPartIndex(event);
+                if (index != null) {
+                  suppressSelect.current = true;
+                  if (tool.eyedropperArmed) tool.sampleEyedropper(index);
+                  else if (tool.paintBucketArmed) tool.paintPart(index);
+                  else if (tool.eraserArmed) tool.erasePart(index);
+                  else if (tool.sameColourArmed) tool.selectSameColour(index);
+                  else tool.toggleIsolatePart(index);
+                }
+                return;
+              }
+              if (!editingZone && !paintZoneId && event.delta <= 4 && event.pointerType !== "touch") setHoveredPart(hitPartIndex(event));
+              return;
+            }
+            painting.current = false;
+            useEditorStore.getState().endDrag();
+          }}
+          onDoubleClick={(event: ThreeEvent<MouseEvent>) => {
+            if (!primaryParts || calibration) return;
+            if (suppressSelect.current) {
+              suppressSelect.current = false;
+              event.stopPropagation();
+              event.nativeEvent.stopPropagation();
+              return;
+            }
+            if (zoneDraft || zonePicking) { event.stopPropagation(); return; }
+            if (event.delta > 4) return;
+            const index = hitPartIndex(event);
+            // Hidden source meshes may still be raycast hits: treat those as empty canvas.
+            if (index == null) {
+              event.stopPropagation();
+              event.nativeEvent.stopPropagation();
+              select(null);
+              useEditorStore.getState().setPaintZone(null);
+              return;
+            }
+            if (paintZoneId) return;
             event.stopPropagation();
             event.nativeEvent.stopPropagation();
-            return;
-          }
-          if (zoneDraft || zonePicking) { event.stopPropagation(); return; }
-          if (event.delta > 4) return;
-          const index = hitPartIndex(event);
-          // Hidden source meshes may still be raycast hits: treat those as empty canvas.
-          if (index == null) {
-            event.stopPropagation();
-            event.nativeEvent.stopPropagation();
-            select(null);
-            useEditorStore.getState().setPaintZone(null);
-            return;
-          }
-          if (paintZoneId) return;
-          event.stopPropagation();
-          event.nativeEvent.stopPropagation();
-          event.nativeEvent.preventDefault();
-          const group = findMemberGroup(paintGroups, { kind: "part", id: String(index) });
-          select(group ? { kind: "group", id: group.id } : { kind: "part", id: String(index) });
-        }}
-      />
-      {showEditingGuides && outlineItems.length > 0 && <WireframeOverlay items={outlineItems} />}
-      {/* Each part owns its line buffers; switching to a smaller part must drop the old segments. */}
-      {showEditingGuides && !editingZone && highlightedMesh && <PartSelectionOutline key={highlightedMesh.uuid} mesh={highlightedMesh} />}
-      {showEditingGuides && !editingZone && selectedMeshes.map((mesh) => <PartSelectionOutline key={`selected-${mesh.uuid}`} mesh={mesh} />)}
-      {showEditingGuides && hoveredPartIndex == null && selection?.kind === "group" && paintGroups?.find(group => group.id === selection.id)?.members.filter(member => member.kind === "part" && !hiddenIndices.includes(Number(member.id))).map(member => {
-        const mesh = model.children.filter(child => (child as THREE.Mesh).isMesh)[Number(member.id)] as THREE.Mesh | undefined;
-        return mesh ? <PartSelectionOutline key={mesh.uuid} mesh={mesh} /> : null;
-      })}
-      {editingZone && ((showEditingGuides && showRegionTools) || zoneDraft) && <ZoneSelectionPreview zone={editingZone} meshes={faceData.meshes} counts={faceData.counts} centroids={faceData.centroids} bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
-      <BrandingMeshes
-        layers={layers}
-        logoSources={logoSources}
-        model={model}
-        faceZ={bounds.max.z}
-        material={brandingMaterial}
-        layerMaterials={renderedLayerMaterials}
-        baseColourHex={baseColourHex}
-        baseGradient={baseGradient}
-        gradientBounds={gradientBounds}
-        paintGroups={paintGroups}
-        groupPaints={groupPaints}
-        groupBounds={groupBounds}
-        partGradientBounds={partGradientBounds}
-        onGroupReady={(group, key) => {
-          reliefGroup.current = group;
-          setReliefKey(key);
-        }}
-        onReport={onTextReport}
-      />
+            event.nativeEvent.preventDefault();
+            const group = findMemberGroup(paintGroups, { kind: "part", id: String(index) });
+            select(group ? { kind: "group", id: group.id } : { kind: "part", id: String(index) });
+          }}
+        />
+        <group name="editor-only-guides" userData={{ [EXPORT_EXCLUDE_USER_DATA_KEY]: true }}>
+          {showEditingGuides && outlineItems.length > 0 && <WireframeOverlay items={outlineItems} />}
+          {/* Each part owns its line buffers; switching to a smaller part must drop the old segments. */}
+          {showEditingGuides && !editingZone && highlightedMesh && <PartSelectionOutline key={highlightedMesh.uuid} mesh={highlightedMesh} />}
+          {showEditingGuides && !editingZone && selectedMeshes.map((mesh) => <PartSelectionOutline key={`selected-${mesh.uuid}`} mesh={mesh} />)}
+          {showEditingGuides && hoveredPartIndex == null && selection?.kind === "group" && paintGroups?.find(group => group.id === selection.id)?.members.filter(member => member.kind === "part" && !hiddenIndices.includes(Number(member.id))).map(member => {
+            const mesh = model.children.filter(child => (child as THREE.Mesh).isMesh)[Number(member.id)] as THREE.Mesh | undefined;
+            return mesh ? <PartSelectionOutline key={mesh.uuid} mesh={mesh} /> : null;
+          })}
+          {editingZone && ((showEditingGuides && showRegionTools) || zoneDraft) && <ZoneSelectionPreview zone={editingZone} meshes={faceData.meshes} counts={faceData.counts} centroids={faceData.centroids} bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
+        </group>
+        <BrandingMeshes
+          layers={layers}
+          logoSources={logoSources}
+          model={model}
+          faceZ={bounds.max.z}
+          material={brandingMaterial}
+          layerMaterials={renderedLayerMaterials}
+          baseColourHex={baseColourHex}
+          baseGradient={baseGradient}
+          gradientBounds={gradientBounds}
+          paintGroups={paintGroups}
+          groupPaints={groupPaints}
+          groupBounds={groupBounds}
+          partGradientBounds={partGradientBounds}
+          onGroupReady={(group, key) => {
+            reliefGroup.current = group;
+            setReliefKey(key);
+          }}
+          onReport={onTextReport}
+        />
+      </group>
       {!fixture && <ContactShadows
         key={`${renderedSizeMm}-${url}`}
         position={[0, bounds.min.y - 0.01, 0]}

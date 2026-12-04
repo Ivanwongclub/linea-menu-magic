@@ -6,6 +6,7 @@ import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJExporter } from "three/addons/exporters/OBJExporter.js";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
+import { createGlbExportScene, EXPORT_EXCLUDE_USER_DATA_KEY, inspectExportContent } from "../../../src/features/editor/lib/exportScene.ts";
 
 function fixtureScene() {
   const scene = new THREE.Group();
@@ -123,10 +124,9 @@ test("GLB millimetre scene converts once to metres and reloads at the original p
     const content = new THREE.Group();
     content.name = "design-content";
     content.add(fixtureScene());
-    content.scale.setScalar(0.001);
-    content.updateMatrixWorld(true);
+    const exportScene = createGlbExportScene(content);
 
-    const bytes = await new GLTFExporter().parseAsync(content, { binary: true, onlyVisible: true });
+    const bytes = await new GLTFExporter().parseAsync(exportScene, { binary: true, onlyVisible: true });
     const reloaded = await new GLTFLoader().parseAsync(bytes, "");
     reloaded.scene.updateMatrixWorld(true);
     const reloadedBody = reloaded.scene.getObjectByName("button-body");
@@ -142,4 +142,42 @@ test("GLB millimetre scene converts once to metres and reloads at the original p
     if (originalProgressEvent === undefined) delete globalThis.ProgressEvent;
     else globalThis.ProgressEvent = originalProgressEvent;
   }
+});
+
+test("export content excludes editor guides and reports unsupported shader appearance", () => {
+  const content = new THREE.Group();
+  const bodyMaterial = new THREE.MeshPhysicalMaterial({ color: "#b87333" });
+  bodyMaterial.userData.shaderPatch = { brush: "radial", twoTone: true, zones: [{}], gradient: { colour: "#ffffff" } };
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 2), bodyMaterial);
+  body.name = "button-body";
+  content.add(body);
+
+  const customMaterial = new THREE.ShaderMaterial();
+  customMaterial.name = "stencil-cutout";
+  const cutout = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), customMaterial);
+  cutout.name = "engraved-layer-cutout";
+  content.add(cutout);
+
+  const guides = new THREE.Group();
+  guides.name = "editor-only-guides";
+  guides.userData[EXPORT_EXCLUDE_USER_DATA_KEY] = true;
+  guides.add(new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), new THREE.ShaderMaterial()));
+  content.add(guides);
+
+  const report = inspectExportContent(content);
+  const exportScene = createGlbExportScene(content);
+
+  assert.equal(report.meshCount, 2, "preflight does not count meshes inside excluded editor helpers");
+  assert.deepEqual(report.excludedObjects, ["editor-only-guides"]);
+  assert.deepEqual(report.unsupported.map(({ code }) => code), [
+    "procedural-brushing",
+    "procedural-oxidation",
+    "material-zones",
+    "shader-gradient",
+    "custom-material",
+  ]);
+  assert.equal(exportScene.getObjectByName("editor-only-guides"), undefined);
+  assert.ok(exportScene.getObjectByName("button-body"));
+  assert.equal(content.scale.x, 1, "preparing export does not mutate the live editor content");
+  assert.equal(exportScene.scale.x, 0.001);
 });

@@ -185,6 +185,7 @@ export function EditorViewport({
   const url = localModel?.url ?? catalogUrl;
   const [reportedUrl, setReportedUrl] = useState(url);
   const controlsRef = useRef<OrbitControlsImpl>(null);
+  const exportContentRef = useRef<Group>(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const [showEditingGuides, setShowEditingGuides] = useState(true);
   const [rulerMeasurements, setRulerMeasurements] = useState<RulerMeasurements | null>(null);
@@ -570,6 +571,7 @@ export function EditorViewport({
             baseColourHex={baseColourHex}
             sourceMaterials={sourceMaterials}
             controlsRef={controlsRef}
+            exportContentRef={exportContentRef}
             onModelSizeMm={setModelSizeMm}
             onRulerMeasurements={ruler ? setRulerMeasurements : undefined}
             onFaceZ={setFaceZ}
