@@ -1,6 +1,6 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
+import { resolveBulkFinishTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
 import { emptyRecipe, newZone } from "../../../src/features/editor/lib/recipe.ts";
 import { MAX_ZONES } from "../../../src/features/editor/lib/shaderPatch.ts";
 import { useEditorStore } from "../../../src/features/editor/store/useEditorStore.ts";
@@ -41,4 +41,70 @@ test("applying copied style to selected parts is one undoable recipe transaction
   assert.equal(state().recipe.part_colours, undefined);
   state().redo();
   assert.deepEqual(state().recipe.part_colours, { "1": "#FF0000" });
+});
+
+test("paint appearance preview accepts parts, printed text and zones but excludes raster ink and groups", () => {
+  const recipe = {
+    ...emptyRecipe(),
+    layers: [
+      { id: "text", kind: "text", relief: { type: "printed", depth_mm: 0, bevel_mm: 0 }, appearance: { mode: "part", finish_id: null, custom: null } },
+      { id: "raster", kind: "logo", relief: null, appearance: { mode: "part", finish_id: null, custom: null } },
+    ],
+    zones: [{ ...newZone("zone", "Zone", "groups"), groups: [2] }],
+  };
+  const resolution = resolveBulkFinishTargets(
+    [target("part", "1"), target("layer", "text"), target("layer", "raster"), target("zone", "zone"), target("group", "g")],
+    { id: "paint-finish", processCode: "PAINT" }, groups, [], recipe, new Set(["raster"]),
+  );
+  assert.deepEqual(resolution.eligible, [target("part", "1"), target("layer", "text"), target("zone", "zone")]);
+  assert.deepEqual(resolution.excluded.map(item => item.reason), ["raster_ink", "unsupported_target"]);
+});
+
+test("official finish assignment preserves catalogue identity and is one undoable mixed-target transaction", () => {
+  const recipe = {
+    ...emptyRecipe(),
+    layers: [{ id: "text", kind: "text", relief: { type: "emboss", depth_mm: 0.3, bevel_mm: 0.05 }, appearance: { mode: "paint", finish_id: null, custom: { hex: "#FF0000", pantone: null } } }],
+    zones: [{ ...newZone("existing", "Existing", "groups"), groups: [2], appearance: { mode: "paint", finish_id: null, custom: { hex: "#FF0000", pantone: null } } }],
+  };
+  state().initialize(recipe, "bulk-official-finish-test");
+  state().setPartsReport({ groups: groups.map(group => ({ ...group })), totalFaces: 40, hasSourceAppearance: false, bounds: { minX: 0, maxX: 1, minY: 0, maxY: 1, minZ: 0, maxZ: 1 }, zoneFaces: [], overlaps: [] });
+  state().select(target("layer", "text"));
+  state().select(target("zone", "existing"), true);
+  state().select(target("part", "1"), true);
+  state().applyOfficialFinishToSelection({ id: "official-gold-id", processCode: "HP" }, []);
+  const applied = state().recipe;
+  assert.equal(applied.layers[0].appearance.finish_id, "official-gold-id");
+  assert.equal(applied.layers[0].appearance.custom, null);
+  assert.equal(applied.layers[0].appearance.mode, "plated");
+  assert.equal(applied.zones.find(zone => zone.id === "existing").appearance.finish_id, "official-gold-id");
+  assert.equal(applied.zones.find(zone => zone.groups?.[0] === 1).appearance.finish_id, "official-gold-id");
+  state().undo();
+  assert.equal(state().recipe.layers[0].appearance.finish_id, null);
+  assert.equal(state().recipe.zones.some(zone => zone.groups?.[0] === 1), false);
+  state().redo();
+  assert.equal(state().recipe.layers[0].appearance.finish_id, "official-gold-id");
+});
+
+test("custom colour batch clears official finish identity and undoes as one mixed-target edit", () => {
+  const recipe = {
+    ...emptyRecipe(),
+    layers: [{ id: "text", kind: "text", relief: { type: "emboss", depth_mm: 0.3, bevel_mm: 0.05 }, appearance: { mode: "plated", finish_id: "official-id", custom: null } }],
+    zones: [{ ...newZone("zone", "Zone", "groups"), groups: [2], appearance: { mode: "plated", finish_id: "official-id", custom: null } }],
+  };
+  state().initialize(recipe, "bulk-custom-colour-test");
+  state().setPartsReport({ groups: groups.map(group => ({ ...group })), totalFaces: 40, hasSourceAppearance: false, bounds: { minX: 0, maxX: 1, minY: 0, maxY: 1, minZ: 0, maxZ: 1 }, zoneFaces: [], overlaps: [] });
+  state().select(target("layer", "text"));
+  state().select(target("zone", "zone"), true);
+  state().select(target("part", "1"), true);
+  state().applyCustomColourToSelection({ hex: "#CC2233", pantone: "185 C" }, []);
+  const applied = state().recipe;
+  assert.equal(applied.layers[0].appearance.finish_id, null);
+  assert.deepEqual(applied.layers[0].appearance.custom, { hex: "#CC2233", pantone: "185 C" });
+  assert.equal(applied.zones.find(zone => zone.id === "zone").appearance.finish_id, null);
+  assert.equal(applied.zones.find(zone => zone.groups?.[0] === 1).appearance.finish_id, null);
+  state().undo();
+  assert.equal(state().recipe.layers[0].appearance.finish_id, "official-id");
+  assert.equal(state().recipe.zones.some(zone => zone.groups?.[0] === 1), false);
+  state().redo();
+  assert.deepEqual(state().recipe.layers[0].appearance.custom, { hex: "#CC2233", pantone: "185 C" });
 });

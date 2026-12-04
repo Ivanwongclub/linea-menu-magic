@@ -1,6 +1,6 @@
 import { matchesPart, type PartIdentity } from "./modelParts.ts";
 import { isColourLocked, type PartStyleClip } from "./scopedColour.ts";
-import type { DraftRecipe } from "./recipe.ts";
+import { newZone, type AppearanceMode, type CustomColour, type DraftRecipe, type LayerAppearance } from "./recipe.ts";
 import { MAX_ZONES } from "./shaderPatch.ts";
 
 export interface BulkPartTarget {
@@ -16,6 +16,172 @@ export interface BulkPartExclusion {
 export interface BulkPartResolution {
   eligibleIndices: number[];
   excluded: BulkPartExclusion[];
+}
+
+export interface BulkFinish {
+  id: string;
+  processCode: string;
+}
+
+export interface BulkFinishExclusion {
+  target: BulkPartTarget;
+  reason: "unsupported_target" | "target_unavailable" | "hidden" | "locked" | "zone_capacity" | "raster_ink" | "unsupported_process";
+}
+
+export interface BulkFinishResolution {
+  eligible: BulkPartTarget[];
+  excluded: BulkFinishExclusion[];
+}
+
+function modeForFinish(processCode: string, target: BulkPartTarget, recipe: DraftRecipe): AppearanceMode | null {
+  if (["HP", "ROLL", "ECO"].includes(processCode)) return "plated";
+  if (processCode !== "PAINT") return null;
+  if (target.kind === "layer") {
+    const layer = recipe.layers.find(item => item.id === target.id);
+    return layer?.relief?.type === "printed" ? "printed" : "paint";
+  }
+  return "paint";
+}
+
+function exactPartZone(recipe: DraftRecipe, id: string) {
+  return [...(recipe.zones ?? [])].reverse().find(zone => zone.method === "groups" && zone.groups?.length === 1 && String(zone.groups[0]) === id);
+}
+
+/** Validate a public finish against every selected target before an atomic apply. */
+export function resolveBulkFinishTargets(
+  selection: readonly BulkPartTarget[],
+  finish: BulkFinish,
+  parts: readonly (PartIdentity & { name?: string })[],
+  hiddenIndices: readonly number[],
+  recipe: DraftRecipe,
+  rasterLayerIds: ReadonlySet<string> = new Set(),
+): BulkFinishResolution {
+  const eligible: BulkPartTarget[] = [];
+  const excluded: BulkFinishExclusion[] = [];
+  const hidden = new Set(hiddenIndices);
+  let zoneSlots = Math.max(0, MAX_ZONES - (recipe.zones?.length ?? 0));
+  const seen = new Set<string>();
+
+  for (const target of selection) {
+    const key = `${target.kind}:${target.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!modeForFinish(finish.processCode, target, recipe)) {
+      excluded.push({ target, reason: target.kind === "group" ? "unsupported_target" : "unsupported_process" });
+      continue;
+    }
+    if (isColourLocked(recipe, target)) {
+      excluded.push({ target, reason: "locked" });
+      continue;
+    }
+    if (target.kind === "part") {
+      const index = Number(target.id);
+      const part = parts.find(item => item.index === index);
+      if (!Number.isInteger(index) || !part) {
+        excluded.push({ target, reason: "target_unavailable" });
+      } else if (matchesPart(part, hidden)) {
+        excluded.push({ target, reason: "hidden" });
+      } else if (!exactPartZone(recipe, target.id) && zoneSlots <= 0) {
+        excluded.push({ target, reason: "zone_capacity" });
+      } else {
+        if (!exactPartZone(recipe, target.id)) zoneSlots -= 1;
+        eligible.push(target);
+      }
+      continue;
+    }
+    if (target.kind === "layer") {
+      if (!recipe.layers.some(layer => layer.id === target.id)) excluded.push({ target, reason: "target_unavailable" });
+      else if (finish.processCode === "PAINT" && rasterLayerIds.has(target.id)) excluded.push({ target, reason: "raster_ink" });
+      else eligible.push(target);
+      continue;
+    }
+    if (target.kind === "zone") {
+      if ((recipe.zones ?? []).some(zone => zone.id === target.id)) eligible.push(target);
+      else excluded.push({ target, reason: "target_unavailable" });
+      continue;
+    }
+    excluded.push({ target, reason: "unsupported_target" });
+  }
+
+  return { eligible, excluded };
+}
+
+function withOfficialFinish(appearance: LayerAppearance, finish: BulkFinish, mode: AppearanceMode): LayerAppearance {
+  return { ...appearance, mode, finish_id: finish.id, custom: null };
+}
+
+/** Applies one official finish to validated targets in one immutable recipe update. */
+export function applyBulkOfficialFinish(
+  recipe: DraftRecipe,
+  finish: BulkFinish,
+  targets: readonly BulkPartTarget[],
+  createId: () => string,
+): DraftRecipe {
+  let zones = [...(recipe.zones ?? [])];
+  let layers = recipe.layers;
+  for (const target of targets) {
+    const mode = modeForFinish(finish.processCode, target, recipe);
+    if (!mode) continue;
+    if (target.kind === "layer") {
+      layers = layers.map(layer => layer.id === target.id
+        ? { ...layer, appearance: withOfficialFinish(layer.appearance ?? { mode: "part", finish_id: null, custom: null }, finish, mode) }
+        : layer);
+    } else if (target.kind === "zone") {
+      zones = zones.map(zone => zone.id === target.id
+        ? { ...zone, appearance: withOfficialFinish(zone.appearance, finish, mode) }
+        : zone);
+    } else if (target.kind === "part") {
+      const index = Number(target.id);
+      const existing = exactPartZone({ ...recipe, zones }, target.id);
+      if (existing) {
+        zones = zones.map(zone => zone.id === existing.id
+          ? { ...zone, appearance: withOfficialFinish(zone.appearance, finish, mode) }
+          : zone);
+      } else if (zones.length < MAX_ZONES) {
+        const part = newZone(createId(), `Part ${index}`, "groups");
+        zones.push({ ...part, groups: [index], appearance: withOfficialFinish(part.appearance, finish, mode) });
+      }
+    }
+  }
+  return layers === recipe.layers && zones === recipe.zones ? recipe : { ...recipe, layers, zones };
+}
+
+/** A custom colour replaces an official finish identity on every applied target. */
+export function applyBulkCustomColour(
+  recipe: DraftRecipe,
+  custom: CustomColour,
+  targets: readonly BulkPartTarget[],
+  createId: () => string,
+): DraftRecipe {
+  let zones = [...(recipe.zones ?? [])];
+  let layers = recipe.layers;
+  for (const target of targets) {
+    const mode = modeForFinish("PAINT", target, recipe);
+    if (!mode) continue;
+    const assignment = (appearance: LayerAppearance): LayerAppearance => ({
+      ...appearance,
+      mode,
+      finish_id: null,
+      custom: { ...custom },
+    });
+    if (target.kind === "layer") {
+      layers = layers.map(layer => layer.id === target.id
+        ? { ...layer, appearance: assignment(layer.appearance ?? { mode: "part", finish_id: null, custom: null }) }
+        : layer);
+    } else if (target.kind === "zone") {
+      zones = zones.map(zone => zone.id === target.id ? { ...zone, appearance: assignment(zone.appearance) } : zone);
+    } else if (target.kind === "part") {
+      const index = Number(target.id);
+      const existing = exactPartZone({ ...recipe, zones }, target.id);
+      if (existing) {
+        zones = zones.map(zone => zone.id === existing.id ? { ...zone, appearance: assignment(zone.appearance) } : zone);
+      } else if (zones.length < MAX_ZONES) {
+        const part = newZone(createId(), `Part ${index}`, "groups");
+        zones.push({ ...part, groups: [index], appearance: assignment(part.appearance) });
+      }
+    }
+  }
+  return layers === recipe.layers && zones === recipe.zones ? recipe : { ...recipe, layers, zones };
 }
 
 /** Resolve a copied part style against the visible, unlocked selected targets. */

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { applyLayerPatch, applyLayerStyle, copyLayerStyle, emptyRecipe, mirroredLayer, scaleLayers, type DraftRecipe, type Layer, type LayerPatch, type Zone } from "../lib/recipe.ts";
+import { applyLayerPatch, applyLayerStyle, copyLayerStyle, emptyRecipe, mirroredLayer, scaleLayers, type CustomColour, type DraftRecipe, type Layer, type LayerPatch, type Zone } from "../lib/recipe.ts";
 import { renamePartName } from "../lib/partNames.ts";
 import { expandPartIndices, matchesPart } from "../lib/modelParts.ts";
 import type { FaceTransform } from "../lib/recoveredPlacement";
@@ -11,7 +11,7 @@ import type { ColourGradient } from "../lib/gradient.ts";
 import { putPaintGroup, removePaintGroup as deletePaintGroup, pruneGroupLayer, moveGroupMember, type PaintGroup, type PaintGroupMember } from "../lib/paintGroups.ts";
 import { normalizeHex } from "../lib/pantone.ts";
 import { randomUUID } from "../../../lib/uuid.ts";
-import { resolveBulkPartStyleTargets } from "../lib/bulkAppearance.ts";
+import { applyBulkCustomColour, applyBulkOfficialFinish, resolveBulkFinishTargets, resolveBulkPartStyleTargets, type BulkFinish } from "../lib/bulkAppearance.ts";
 
 export type WireframeLineStyle = "solid" | "dashed" | "dotted";
 
@@ -235,6 +235,10 @@ interface EditorState {
   pastePartStyle: (index: number) => void;
   /** One undo step: apply the copied look to selected eligible parts. */
   applyCopiedPartStyleToSelection: () => void;
+  /** One undo step: apply an official public finish to the selected compatible parts, layers and zones. */
+  applyOfficialFinishToSelection: (finish: BulkFinish, rasterLayerIds: string[]) => void;
+  /** One undo step: apply a custom Pantone/HEX colour, removing official finish identity. */
+  applyCustomColourToSelection: (custom: CustomColour, rasterLayerIds: string[]) => void;
   /** Forget the copied look. Parts already pasted stay as they are. */
   clearCopiedPartStyle: () => void;
   /** View-only. Does not touch the recipe. */
@@ -570,6 +574,18 @@ export const useEditorStore = create<EditorState>((set) => ({
     const resolution = resolveBulkPartStyleTargets(selection, clip, s.partsReport?.groups ?? [], s.recipe.hidden_groups ?? [], s.recipe);
     if (!resolution.eligibleIndices.length) return s;
     return { ...discrete(s, recipe => applyPartStyleClip(recipe, clip, resolution.eligibleIndices)), partStylePastedOn: null, partStylePastedCount: resolution.eligibleIndices.length };
+  }),
+  applyOfficialFinishToSelection: (finish, rasterLayerIds) => set(s => {
+    const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
+    const resolution = resolveBulkFinishTargets(selection, finish, s.partsReport?.groups ?? [], s.recipe.hidden_groups ?? [], s.recipe, new Set(rasterLayerIds));
+    if (!resolution.eligible.length) return s;
+    return discrete(s, recipe => applyBulkOfficialFinish(recipe, finish, resolution.eligible, randomUUID));
+  }),
+  applyCustomColourToSelection: (custom, rasterLayerIds) => set(s => {
+    const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
+    const resolution = resolveBulkFinishTargets(selection, { id: "", processCode: "PAINT" }, s.partsReport?.groups ?? [], s.recipe.hidden_groups ?? [], s.recipe, new Set(rasterLayerIds));
+    if (!resolution.eligible.length) return s;
+    return discrete(s, recipe => applyBulkCustomColour(recipe, custom, resolution.eligible, randomUUID));
   }),
   clearCopiedPartStyle: () => set({ copiedPartStyle: null, partStylePastedOn: null, partStylePastedCount: null }),
   setViewportBackgroundHex: (hex) => set((s) => {

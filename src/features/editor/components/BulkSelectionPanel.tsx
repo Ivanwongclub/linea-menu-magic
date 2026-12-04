@@ -1,16 +1,31 @@
 import { useEffect, useState } from "react";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { FinishSelectionPicker } from "@/features/finishes/FinishSelectionPicker";
+import { finishMarketingName } from "@/features/finishes/finishAxisLine";
 import { useI18n } from "@/features/i18n/I18nProvider";
-import { resolveBulkPartStyleTargets } from "../lib/bulkAppearance";
+import { usePublicFinishes, finishesForGroup } from "../hooks/usePublicFinishes";
+import { useLogoSources } from "../hooks/useLogoAssets";
+import type { PickerFinish } from "../hooks/useFinishOptions";
+import { resolveBulkFinishTargets, resolveBulkPartStyleTargets } from "../lib/bulkAppearance";
+import { CustomColourPanel } from "./branding/CustomColourPanel";
 import { partDisplayName } from "../lib/partNames";
 import { colourOverride, gradientOverride } from "../lib/scopedColour";
-import { isLogoLayer } from "../lib/recipe";
+import { isLogoLayer, type CustomColour } from "../lib/recipe";
 import { useEditorStore } from "../store/useEditorStore";
 
 const EMPTY_PARTS: never[] = [];
 
 export function BulkSelectionPanel() {
-  const { t } = useI18n();
-  const [reviewing, setReviewing] = useState(false);
+  const { t, language } = useI18n();
+  const [reviewingCopy, setReviewingCopy] = useState(false);
+  const [reviewingFinish, setReviewingFinish] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [bulkFinish, setBulkFinish] = useState<PickerFinish | null>(null);
+  const [customColour, setCustomColour] = useState<CustomColour | null>(null);
+  const [customColourOpen, setCustomColourOpen] = useState(false);
+  const [reviewingCustom, setReviewingCustom] = useState(false);
+  const [appliedCount, setAppliedCount] = useState<number | null>(null);
+  const [appliedType, setAppliedType] = useState<"custom" | "official">("official");
   const selection = useEditorStore(s => s.selection);
   const multiSelection = useEditorStore(s => s.multiSelection);
   const recipe = useEditorStore(s => s.recipe);
@@ -18,15 +33,37 @@ export function BulkSelectionPanel() {
   const clip = useEditorStore(s => s.copiedPartStyle);
   const copy = useEditorStore(s => s.copyPartStyle);
   const apply = useEditorStore(s => s.applyCopiedPartStyleToSelection);
+  const applyFinish = useEditorStore(s => s.applyOfficialFinishToSelection);
+  const applyCustom = useEditorStore(s => s.applyCustomColourToSelection);
   const clear = useEditorStore(s => s.clearSelection);
   const layers = recipe.layers;
   const zones = recipe.zones ?? [];
   const groups = recipe.paint_groups ?? [];
+  const { data: catalogueFinishes = [] } = usePublicFinishes();
+  const logoSources = useLogoSources(recipe.layers);
+  const rasterLayerIds = Object.entries(logoSources).filter(([, source]) => source.kind === "raster").map(([id]) => id);
+  const publicFinishOptions = [...finishesForGroup(catalogueFinishes, "plated"), ...finishesForGroup(catalogueFinishes, "paint")];
   const selected = multiSelection.length ? multiSelection : selection ? [selection] : [];
   const selectionKey = selected.map(item => `${item.kind}:${item.id}`).join("|");
   const resolution = clip
     ? resolveBulkPartStyleTargets(selected, clip, parts, recipe.hidden_groups ?? [], recipe)
     : { eligibleIndices: [], excluded: [] };
+  const finishResolution = bulkFinish ? resolveBulkFinishTargets(
+    selected,
+    { id: bulkFinish.id, processCode: bulkFinish.process?.code ?? "" },
+    parts,
+    recipe.hidden_groups ?? [],
+    recipe,
+    new Set(rasterLayerIds),
+  ) : { eligible: [], excluded: [] };
+  const customResolution = customColour ? resolveBulkFinishTargets(
+    selected,
+    { id: "", processCode: "PAINT" },
+    parts,
+    recipe.hidden_groups ?? [],
+    recipe,
+    new Set(rasterLayerIds),
+  ) : { eligible: [], excluded: [] };
   const names = new Map<string, string>();
   const appearances = new Map<string, string>();
   for (const item of selected) {
@@ -52,7 +89,8 @@ export function BulkSelectionPanel() {
   const primaryPartIndex = selection?.kind === "part" ? Number(selection.id) : null;
   const primaryPart = primaryPartIndex == null ? undefined : parts.find(part => part.index === primaryPartIndex);
 
-  useEffect(() => setReviewing(false), [selectionKey, clip?.sourceIndex, recipe.hidden_groups, recipe.colour_locks, parts]);
+  useEffect(() => { setReviewingCopy(false); setReviewingFinish(false); setReviewingCustom(false); }, [selectionKey, clip?.sourceIndex, bulkFinish?.id, recipe.hidden_groups, recipe.colour_locks, recipe.zones, recipe.layers, parts]);
+  useEffect(() => setAppliedCount(null), [selectionKey, clip?.sourceIndex, bulkFinish?.id, customColour]);
 
   return (
     <section className="space-y-3" data-testid="bulk-selection-panel" data-count={selected.length}>
@@ -70,8 +108,71 @@ export function BulkSelectionPanel() {
         <p className="text-xs text-muted-foreground">{t("editor.bulk.copyHint")}</p>
       </div>}
 
+      <div className="space-y-2 border-t border-border pt-3" data-testid="bulk-custom-colour">
+        <p className="text-xs font-medium">{t("editor.bulk.customColourTitle")}</p>
+        {!customColourOpen && <button type="button" data-testid="bulk-custom-colour-open" onClick={() => setCustomColourOpen(true)} className="w-full border border-border px-3 py-2 text-left text-xs">
+          {customColour ? `${customColour.pantone ? `${customColour.pantone} · ` : ""}${customColour.hex}` : t("editor.bulk.chooseCustomColour")}
+        </button>}
+        {customColourOpen && <CustomColourPanel
+          ownerId="bulk-selection"
+          appearance={{ mode: "paint", finish_id: null, custom: customColour }}
+          onChange={patch => { if (patch.custom) { setCustomColour(patch.custom); setReviewingCustom(false); } }}
+          onDone={() => setCustomColourOpen(false)}
+        />}
+        {customColour && <>
+          {!reviewingCustom ? <button type="button" data-testid="bulk-preview-custom-colour" disabled={!customResolution.eligible.length} onClick={() => setReviewingCustom(true)} className="w-full border border-border px-3 py-2 text-xs disabled:opacity-50">{t("editor.bulk.previewCustomColour")}</button> : <div className="space-y-2" data-testid="bulk-custom-colour-review" data-eligible={customResolution.eligible.length} data-excluded={customResolution.excluded.length}>
+            <div className="max-h-40 space-y-1 overflow-auto border border-border p-2 text-xs">
+              <p className="font-medium">{t("editor.bulk.eligible")}: {customResolution.eligible.length}</p>
+              {customResolution.eligible.map(item => <p key={`${item.kind}:${item.id}`}>{names.get(`${item.kind}:${item.id}`) ?? item.id}</p>)}
+              {customResolution.excluded.length > 0 && <>
+                <p className="border-t border-border pt-2 font-medium">{t("editor.bulk.excluded")}: {customResolution.excluded.length}</p>
+                {customResolution.excluded.map((item, index) => <p key={`${item.target.kind}:${item.target.id}:${index}`}>{names.get(`${item.target.kind}:${item.target.id}`) ?? item.target.id} — {t(`editor.bulk.finishReason.${item.reason}`)}</p>)}
+              </>}
+            </div>
+            <div className="flex gap-2">
+              <button type="button" data-testid="bulk-cancel-custom-colour" onClick={() => setReviewingCustom(false)} className="flex-1 border border-border px-2 py-2 text-xs">{t("editor.bulk.cancel")}</button>
+              <button type="button" data-testid="bulk-apply-custom-colour" onClick={() => { applyCustom(customColour, rasterLayerIds); setAppliedType("custom"); setAppliedCount(customResolution.eligible.length); setReviewingCustom(false); }} className="flex-1 border border-foreground bg-foreground px-2 py-2 text-xs text-background">{t("editor.bulk.applyCustomColour", { count: customResolution.eligible.length })}</button>
+            </div>
+          </div>}
+        </>}
+      </div>
+
+      {appliedCount !== null && <p role="status" data-testid="bulk-appearance-applied" className="text-xs text-muted-foreground">{t(appliedType === "custom" ? "editor.bulk.customColourApplied" : "editor.bulk.finishApplied", { count: appliedCount })}</p>}
+
+      <div className="space-y-2 border-t border-border pt-3" data-testid="bulk-official-finish">
+        <p className="text-xs font-medium">{t("editor.bulk.finishTitle")}</p>
+        <button type="button" data-testid="bulk-pick-finish" onClick={() => setPickerOpen(true)} className="w-full border border-foreground px-3 py-2 text-sm">
+          {bulkFinish ? finishMarketingName(bulkFinish, language) : t("editor.bulk.chooseFinish")}
+        </button>
+        {bulkFinish && <>
+          {!reviewingFinish ? <button type="button" data-testid="bulk-preview-finish" disabled={!finishResolution.eligible.length} onClick={() => setReviewingFinish(true)} className="w-full border border-border px-3 py-2 text-xs disabled:opacity-50">{t("editor.bulk.previewFinish")}</button> : <div className="space-y-2" data-testid="bulk-finish-review" data-eligible={finishResolution.eligible.length} data-excluded={finishResolution.excluded.length}>
+            <div className="max-h-40 space-y-1 overflow-auto border border-border p-2 text-xs">
+              <p className="font-medium">{t("editor.bulk.eligible")}: {finishResolution.eligible.length}</p>
+              {finishResolution.eligible.map(item => <p key={`${item.kind}:${item.id}`} data-testid="bulk-finish-eligible">{names.get(`${item.kind}:${item.id}`) ?? item.id}</p>)}
+              {finishResolution.excluded.length > 0 && <>
+                <p className="border-t border-border pt-2 font-medium">{t("editor.bulk.excluded")}: {finishResolution.excluded.length}</p>
+                {finishResolution.excluded.map((item, index) => <p key={`${item.target.kind}:${item.target.id}:${index}`} data-testid="bulk-finish-excluded">{names.get(`${item.target.kind}:${item.target.id}`) ?? item.target.id} — {t(`editor.bulk.finishReason.${item.reason}`)}</p>)}
+              </>}
+            </div>
+            <div className="flex gap-2">
+              <button type="button" data-testid="bulk-cancel-finish" onClick={() => setReviewingFinish(false)} className="flex-1 border border-border px-2 py-2 text-xs">{t("editor.bulk.cancel")}</button>
+              <button type="button" data-testid="bulk-apply-finish" onClick={() => { applyFinish({ id: bulkFinish.id, processCode: bulkFinish.process?.code ?? "" }, rasterLayerIds); setAppliedType("official"); setAppliedCount(finishResolution.eligible.length); setReviewingFinish(false); }} className="flex-1 border border-foreground bg-foreground px-2 py-2 text-xs text-background">{t("editor.bulk.applyFinish", { count: finishResolution.eligible.length })}</button>
+            </div>
+          </div>}
+        </>}
+      </div>
+
+      <Sheet open={pickerOpen} onOpenChange={setPickerOpen}>
+        <SheetContent side="right" className="flex w-full flex-col sm:max-w-xl">
+          <SheetHeader><SheetTitle>{t("editor.bulk.finishTitle")}</SheetTitle></SheetHeader>
+          <div className="mt-4 min-h-0 flex-1" data-testid="bulk-finish-picker">
+            <FinishSelectionPicker finishes={publicFinishOptions} selectedId={bulkFinish?.id ?? null} onSelect={finish => { setBulkFinish(finish); setPickerOpen(false); }} />
+          </div>
+        </SheetContent>
+      </Sheet>
+
       {clip && <div className="space-y-2" data-testid="bulk-style-review" data-eligible={resolution.eligibleIndices.length} data-excluded={resolution.excluded.length}>
-        {!reviewing ? <button type="button" data-testid="bulk-preview-style" disabled={!resolution.eligibleIndices.length} onClick={() => setReviewing(true)} className="w-full border border-foreground px-3 py-2 text-sm disabled:opacity-50">{t("editor.bulk.preview")}</button> : <>
+        {!reviewingCopy ? <button type="button" data-testid="bulk-preview-style" disabled={!resolution.eligibleIndices.length} onClick={() => setReviewingCopy(true)} className="w-full border border-foreground px-3 py-2 text-sm disabled:opacity-50">{t("editor.bulk.preview")}</button> : <>
           <div className="space-y-2 border border-border p-2 text-xs">
             <p className="font-medium">{t("editor.bulk.eligible")}: {resolution.eligibleIndices.length}</p>
             {resolution.eligibleIndices.map(index => {
@@ -84,8 +185,8 @@ export function BulkSelectionPanel() {
             </>}
           </div>
           <div className="flex gap-2">
-            <button type="button" data-testid="bulk-cancel-review" onClick={() => setReviewing(false)} className="flex-1 border border-border px-2 py-2 text-xs">{t("editor.bulk.cancel")}</button>
-            <button type="button" data-testid="bulk-apply-style" onClick={() => { apply(); setReviewing(false); }} className="flex-1 border border-foreground bg-foreground px-2 py-2 text-xs text-background">{t("editor.bulk.apply", { count: resolution.eligibleIndices.length })}</button>
+            <button type="button" data-testid="bulk-cancel-review" onClick={() => setReviewingCopy(false)} className="flex-1 border border-border px-2 py-2 text-xs">{t("editor.bulk.cancel")}</button>
+            <button type="button" data-testid="bulk-apply-style" onClick={() => { apply(); setReviewingCopy(false); }} className="flex-1 border border-foreground bg-foreground px-2 py-2 text-xs text-background">{t("editor.bulk.apply", { count: resolution.eligibleIndices.length })}</button>
           </div>
         </>}
       </div>}
