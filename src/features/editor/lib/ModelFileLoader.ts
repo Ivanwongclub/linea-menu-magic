@@ -1,4 +1,5 @@
-import { FileLoader, Group, Loader, Mesh, MeshPhongMaterial, type LoadingManager } from "three";
+import { FileLoader, Group, Loader, Mesh, MeshPhongMaterial, SkinnedMesh, type LoadingManager } from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { modelFormatFromName, type ModelFormat } from "./modelFormat.ts";
@@ -7,7 +8,7 @@ import { materialLibraries, rewriteMaterialTextures } from "./modelMaterials.ts"
 import { localProductModelRequestUrl } from "../../../lib/productModelEndpoint.ts";
 
 /** STL is one mesh with no `o`/`g` groups — the Parts list will show a single row. */
-export function groupFromModelData(data: string | ArrayBuffer, format: ModelFormat, materialText = ""): Group {
+export function groupFromModelData(data: string | ArrayBuffer, format: Exclude<ModelFormat, "glb">, materialText = ""): Group {
   if (format === "stl") {
     const geometry = new STLLoader().parse(data as ArrayBuffer);
     const alpha = (geometry as typeof geometry & { alpha?: number }).alpha ?? 1;
@@ -24,8 +25,31 @@ export function groupFromModelData(data: string | ArrayBuffer, format: ModelForm
   return group;
 }
 
+/** GLB positions stay in glTF metres; EditorModel applies its local 1000 mm/unit scale. */
+export async function groupFromGlbData(data: ArrayBuffer): Promise<Group> {
+  const gltf = await new GLTFLoader().parseAsync(data, "");
+  const source = gltf.scene;
+  source.updateWorldMatrix(true, true);
+  const group = new Group();
+  group.name = "GLB";
+  group.userData.hasSourceMaterials = true;
+  source.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    if (object instanceof SkinnedMesh || object.morphTargetInfluences?.length) {
+      throw new Error("Animated GLB geometry is not supported in the static Editor preview.");
+    }
+    const mesh = new Mesh(object.geometry, object.material);
+    mesh.name = object.name || "GLB mesh";
+    mesh.matrix.copy(object.matrixWorld);
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+  });
+  validateModelSurfaces(group);
+  return group;
+}
+
 /**
- * `useLoader` entry for catalogue OBJ and client STL. `formatHint` is required
+ * `useLoader` entry for catalogue OBJ and client GLB/STL. `formatHint` is required
  * for blob: URLs, which have no extension.
  */
 export class ModelFileLoader extends Loader<Group> {
@@ -47,7 +71,7 @@ export class ModelFileLoader extends Loader<Group> {
       void import("./catalogueModel").then(({ loadCatalogueModel }) => loadCatalogueModel(url)).then(onLoad, onError);
       return;
     }
-    if (/\.(?:glb|obj\.zip)(?:$|[?#])/i.test(url)) {
+    if (/\.(?:glb|obj\.zip)(?:$|[?#])/i.test(url) && !url.startsWith("blob:")) {
       void import("./catalogueModel").then(({ loadCatalogueModel }) => loadCatalogueModel(url)).then(onLoad, onError);
       return;
     }
@@ -57,7 +81,7 @@ export class ModelFileLoader extends Loader<Group> {
     fileLoader.setPath(this.path);
     fileLoader.setRequestHeader(this.requestHeader);
     fileLoader.setWithCredentials(this.withCredentials);
-    fileLoader.setResponseType(format === "stl" ? "arraybuffer" : "text");
+    fileLoader.setResponseType(format === "obj" ? "text" : "arraybuffer");
     fileLoader.load(
       url,
       async (data) => {
@@ -78,7 +102,9 @@ export class ModelFileLoader extends Loader<Group> {
             }));
             materialText = texts.join("\n");
           }
-          const group = groupFromModelData(data as string | ArrayBuffer, format, materialText);
+          const group = format === "glb"
+            ? await groupFromGlbData(data as ArrayBuffer)
+            : groupFromModelData(data as string | ArrayBuffer, format, materialText);
           group.userData.materialWarnings = warnings;
           onLoad(group);
         } catch (err) {

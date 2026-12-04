@@ -226,6 +226,7 @@ export function EditorNewPage({ productSlug }: { productSlug: string | null }) {
           finish={selectedFinish}
           colour={selectedColour}
           productId={product.id}
+          exportName={product.item_code}
           isCatalogueEditor={isCatalogueEditor}
           ruler={ruler}
           onRulerToggle={() => setRuler(!ruler)}

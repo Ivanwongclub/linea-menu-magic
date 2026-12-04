@@ -6,7 +6,9 @@ import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJExporter } from "three/addons/exporters/OBJExporter.js";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
-import { createGlbExportScene, EXPORT_EXCLUDE_USER_DATA_KEY, inspectExportContent } from "../../../src/features/editor/lib/exportScene.ts";
+import { unzipSync } from "fflate";
+import { groupFromGlbData } from "../../../src/features/editor/lib/ModelFileLoader.ts";
+import { createGlbExportScene, exportDesign, EXPORT_EXCLUDE_USER_DATA_KEY, inspectExportContent } from "../../../src/features/editor/lib/exportScene.ts";
 
 function fixtureScene() {
   const scene = new THREE.Group();
@@ -158,6 +160,10 @@ test("export content excludes editor guides and reports unsupported shader appea
   cutout.name = "engraved-layer-cutout";
   content.add(cutout);
 
+  const stencilHelper = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ colorWrite: false }));
+  stencilHelper.name = "stencil-writing-helper";
+  content.add(stencilHelper);
+
   const guides = new THREE.Group();
   guides.name = "editor-only-guides";
   guides.userData[EXPORT_EXCLUDE_USER_DATA_KEY] = true;
@@ -168,7 +174,7 @@ test("export content excludes editor guides and reports unsupported shader appea
   const exportScene = createGlbExportScene(content);
 
   assert.equal(report.meshCount, 2, "preflight does not count meshes inside excluded editor helpers");
-  assert.deepEqual(report.excludedObjects, ["editor-only-guides"]);
+  assert.deepEqual(report.excludedObjects, ["stencil-writing-helper", "editor-only-guides"]);
   assert.deepEqual(report.unsupported.map(({ code }) => code), [
     "procedural-brushing",
     "procedural-oxidation",
@@ -177,7 +183,98 @@ test("export content excludes editor guides and reports unsupported shader appea
     "custom-material",
   ]);
   assert.equal(exportScene.getObjectByName("editor-only-guides"), undefined);
+  assert.equal(exportScene.getObjectByName("stencil-writing-helper"), undefined);
   assert.ok(exportScene.getObjectByName("button-body"));
   assert.equal(content.scale.x, 1, "preparing export does not mutate the live editor content");
   assert.equal(exportScene.scale.x, 0.001);
+});
+
+test("Editor OBJ export downloads an OBJ+MTL package with named material assignments", async () => {
+  const scene = fixtureScene();
+  const result = await exportDesign(scene, "obj", "Shank Button.obj");
+  const entries = unzipSync(new Uint8Array(await result.blob.arrayBuffer()));
+  const obj = new TextDecoder().decode(entries["design.obj"]);
+  const mtl = new TextDecoder().decode(entries["design.mtl"]);
+
+  assert.equal(result.filename, "Shank_Button.obj.zip");
+  assert.match(obj, /^mtllib design\.mtl$/m);
+  assert.match(obj, /^o button-body$/m);
+  assert.match(obj, /^usemtl button-body_.*$/m);
+  assert.match(obj, /^o logo-layer$/m);
+  assert.match(mtl, /^newmtl button-body_.*$/m);
+  assert.match(mtl, /^Kd /m);
+  assert.match(mtl, /^d 0\.7$/m);
+  assert.ok(result.warnings.some((warning) => warning.includes("metalness, roughness")));
+});
+
+test("OBJ export preserves outward face winding for mirrored meshes", async () => {
+  const scene = new THREE.Group();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: "#ffffff" }));
+  mesh.name = "mirrored";
+  mesh.scale.x = -1;
+  scene.add(mesh);
+  scene.updateMatrixWorld(true);
+  const result = await exportDesign(scene, "obj", "mirror");
+  const entries = unzipSync(new Uint8Array(await result.blob.arrayBuffer()));
+  const obj = new TextDecoder().decode(entries["design.obj"]);
+  const vertices = [...obj.matchAll(/^v ([^\n]+)$/gm)].map((match) => match[1].split(" ").map(Number));
+  const normal = obj.match(/^vn ([^\n]+)$/m)[1].split(" ").map(Number);
+  const face = obj.match(/^f (\d+)\/\d+\/\d+ (\d+)\/\d+\/\d+ (\d+)\/\d+\/\d+$/m);
+  const indices = face.slice(1).map((n) => Number(n) - 1);
+  const [a,b,c]=indices.map((index)=>vertices[index]);
+  const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], ac=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
+  const faceNormal=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]];
+  assert.ok(face && faceNormal.reduce((sum,value,index)=>sum+value*normal[index],0)>0);
+});
+
+test("Editor STL export is binary geometry-only and keeps millimetre coordinates", async () => {
+  const scene = fixtureScene();
+  const result = await exportDesign(scene, "stl", "button");
+  const bytes = new Uint8Array(await result.blob.arrayBuffer());
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const facets = view.getUint32(80, true);
+  const xs = [];
+  for (let facet = 0; facet < facets; facet++) {
+    const base = 84 + facet * 50 + 12;
+    for (let vertex = 0; vertex < 3; vertex++) xs.push(view.getFloat32(base + vertex * 12, true));
+  }
+
+  assert.equal(result.filename, "button.stl");
+  assert.equal(bytes.byteLength, 84 + facets * 50);
+  assert.ok(facets > 0);
+  assert.ok(Math.abs(Math.max(...xs) - Math.min(...xs) - 20) < 1e-5, "STL coordinates remain in millimetres");
+  assert.ok(result.warnings.some((warning) => warning.includes("geometry only")));
+  assert.deepEqual(scene.getObjectByName("button-body").scale.toArray(), [1, 1, 1], "export does not mutate source meshes");
+});
+
+test("Editor GLB export applies metre conversion and excludes hidden editor helpers", async () => {
+  const restoreFileReader = installFileReader();
+  try {
+    const scene = fixtureScene();
+    const hidden = new THREE.Mesh(new THREE.BoxGeometry(100, 100, 100), new THREE.MeshStandardMaterial());
+    hidden.name = "hidden-part";
+    hidden.visible = false;
+    scene.add(hidden);
+    const result = await exportDesign(scene, "glb", "button.glb");
+    const bytes = await result.blob.arrayBuffer();
+    const json = glbJson(bytes);
+    const names = json.nodes.map((node) => node.name);
+    const loaded = await new GLTFLoader().parseAsync(bytes, "");
+    loaded.scene.updateMatrixWorld(true);
+    const size = new THREE.Box3().setFromObject(loaded.scene.getObjectByName("button-body")).getSize(new THREE.Vector3());
+
+    assert.equal(result.filename, "button.glb");
+    assert.ok(Math.abs(size.x - 0.02) < 1e-6, "20 mm design geometry reloads as 0.02 m");
+    assert.ok(!names.includes("hidden-part"));
+    const editorModel = await groupFromGlbData(bytes);
+    editorModel.scale.setScalar(1000); // EditorModel's local GLB scale factor.
+    const editorSize = new THREE.Box3().setFromObject(editorModel).getSize(new THREE.Vector3());
+    assert.ok(Math.abs(editorSize.x - 20) < 1e-4, "the Editor import converts GLB metres back to millimetres");
+  } finally {
+    restoreFileReader();
+  }
 });

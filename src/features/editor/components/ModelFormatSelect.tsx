@@ -2,16 +2,18 @@ import { useId } from "react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { formatLabel, type ModelFormat } from "../lib/catalogueModel";
 
-export function ModelFormatSelect({ formats, active, onChange }: {
+export function ModelFormatSelect({ formats, active, onChange, unavailable = false }: {
   formats: { format: ModelFormat; path: string }[];
   active?: ModelFormat;
   onChange: (format: ModelFormat) => void;
+  unavailable?: boolean;
 }) {
   const id = useId();
   const { t } = useI18n();
   if (!active) return null;
   return (
     <div className="flex items-center justify-between gap-3">
+      {unavailable && <span role="status" className="max-w-48 text-[11px] leading-tight text-muted-foreground">{t("editor.format.unavailable")}</span>}
       <label htmlFor={id} className="text-xs text-muted-foreground">{t("editor.format.label")}</label>
       <select id={id} data-testid="model-format-select" value={active}
         aria-disabled={formats.length === 1} disabled={formats.length === 1}

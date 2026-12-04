@@ -142,6 +142,7 @@ export function EditorDesignPage({ designId }: { designId: string }) {
           finish={selectedFinish}
           colour={selectedColour}
           productId={product.id}
+          exportName={product.item_code}
           isCatalogueEditor={isCatalogueEditor}
           ruler={ruler}
           onRulerToggle={() => setRuler(!ruler)}

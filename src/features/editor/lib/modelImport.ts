@@ -67,10 +67,11 @@ export async function prepareModelImport(files: File[]): Promise<ModelImport> {
   if (files.length > 100) throw new Error("A model may include at most 100 files.");
   const file = models[0];
   const format = modelFormatFromName(file.name)!;
-  const contentType = format === "stl" ? "model/stl" : "model/obj";
+  const contentType = format === "stl" ? "model/stl" : format === "glb" ? "model/gltf-binary" : "model/obj";
   const result: ModelImport = { file, model: file, materialText: "", resourceUrls: [], uploads: [], warnings: [] };
-  if (format === "stl") {
-    result.uploads.push({ name: "model.stl", body: file, contentType });
+  if (format === "stl" || format === "glb") {
+    if (format === "glb" && files.length !== 1) throw new Error("A GLB file is self-contained; select only the GLB.");
+    result.uploads.push({ name: `model.${format}`, body: file, contentType });
     return result;
   }
   const text = await file.text();

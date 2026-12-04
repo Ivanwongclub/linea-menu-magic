@@ -3,7 +3,7 @@ import { Canvas, useLoader } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { toast } from "sonner";
-import { Box } from "lucide-react";
+import { Box, Download } from "lucide-react";
 import { EditorToolbox } from "./EditorToolbox";
 import { ViewportBackground } from "./ViewportBackground";
 
@@ -28,7 +28,7 @@ import { CameraReport } from "./CameraReport";
 import { HandleProjector, HandlesOverlay, newHandleBridge, newHandleElements } from "./branding/Handles";
 import { EMPTY_ZONES, hiddenGroupsForView, selectHiddenGroups, selectSelectedLayerId, selectSelectedPartIndex, selectZones, useEditorStore } from "../store/useEditorStore";
 import { modelFormatFromName } from "../lib/modelFormat";
-import { groupFromModelData, ModelFileLoader, validateModelSurfaces } from "../lib/ModelFileLoader";
+import { groupFromGlbData, groupFromModelData, ModelFileLoader, validateModelSurfaces } from "../lib/ModelFileLoader";
 import { prepareModelImport, prepareMaterialImport, MaterialImportError, modelFilesFromDrop, type ModelImport, type MaterialImport } from "../lib/modelImport";
 import { hasSourceAppearance } from "../lib/modelMaterials";
 import { gradientCss } from "../lib/gradient";
@@ -41,9 +41,10 @@ import { zonesSentence } from "../lib/zones";
 import { finishMarketingName } from "@/features/finishes/finishAxisLine";
 import { SelectionAppearancePanel } from "./workspace/SelectionAppearancePanel";
 import { ZoneCreationPanel } from "./workspace/ZoneCreationPanel";
-import { hasSourceMaterials } from "../lib/catalogueModel";
+import { hasSourceMaterials, modelFormat as formatFromPath, type ModelFormat } from "../lib/catalogueModel";
 import { ModelFormatSelect } from "./ModelFormatSelect";
 import type { useModelChoice } from "../hooks/useProductModelFormats";
+import { exportDesign, inspectExportContent, type DesignExportResult } from "../lib/exportScene";
 
 
 interface EditorViewportProps {
@@ -58,6 +59,7 @@ interface EditorViewportProps {
   finish: PickerFinish | null;
   colour: EditorColour | null;
   productId: string;
+  exportName?: string;
   isCatalogueEditor: boolean;
   ruler: boolean;
   onRulerToggle: () => void;
@@ -167,6 +169,7 @@ export function EditorViewport({
   finish,
   colour,
   productId,
+  exportName,
   isCatalogueEditor,
   ruler,
   onRulerToggle,
@@ -263,6 +266,39 @@ export function EditorViewport({
   const setPartsReport = useEditorStore((s) => s.setPartsReport);
   const [occlusionState, setOcclusionState] = useState<"idle" | "pending" | "ready">("idle");
   const [bakeStats, setBakeStats] = useState<{ mainThreadMs: number; totalMs: number } | null>(null);
+  const [exportPanelOpen, setExportPanelOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportResult, setExportResult] = useState<Pick<DesignExportResult, "filename"> | null>(null);
+  const exportFormat: ModelFormat | null = localModel
+    ? (localModel.name.toLowerCase().endsWith(".glb") ? "glb" : modelFormatFromName(localModel.name))
+    : modelChoice.active ?? (modelStoragePath ? formatFromPath(modelStoragePath) : null);
+  const exportPreflight = exportContentRef.current ? inspectExportContent(exportContentRef.current) : null;
+  const formatWarnings = exportFormat === "stl"
+    ? [t("editor.export.stlWarning")]
+    : exportFormat === "obj"
+      ? [t("editor.export.objWarning")]
+      : [t("editor.export.glbWarning")];
+
+  const downloadDesign = useCallback(async () => {
+    const root = exportContentRef.current;
+    if (!root || !exportFormat) return;
+    setExporting(true);
+    try {
+      const basename = localModel?.name ?? exportName ?? modelStoragePath?.split("/").pop() ?? "wincyc-design";
+      const result = await exportDesign(root, exportFormat, basename);
+      setExportResult({ filename: result.filename });
+      const href = URL.createObjectURL(result.blob);
+      const anchor = document.createElement("a");
+      anchor.href = href;
+      anchor.download = result.filename;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("editor.export.failed"));
+    } finally {
+      setExporting(false);
+    }
+  }, [exportFormat, exportName, localModel?.name, modelStoragePath, t]);
   const zoneStyles = useMemo(() => {
     const byId = new Map((publicFinishes ?? []).map((f) => [f.id, f]));
     return zones.map((zone) => ({ ...(zoneStyleFor(zone.appearance, byId, baseColourHex, baseGradient) ?? { colorHex: "#FFFFFF", metalness: 0, roughness: 1, preserveMaterial: true, preserveColour: true }), ...(zone.method === "plane" && zone.plane ? { plane: zone.plane } : {}) }));
@@ -369,11 +405,12 @@ export function EditorViewport({
         const modelBundle = await prepareModelImport(files);
         bundle = modelBundle;
         const file = modelBundle.model;
-        const data = format === "stl" ? await file.arrayBuffer() : await file.text();
+        const data = format === "obj" ? await file.text() : await file.arrayBuffer();
         if (!isCurrent()) return;
-        parsed = groupFromModelData(data, format, bundle.materialText);
+        parsed = format === "glb" ? await groupFromGlbData(data as ArrayBuffer) : groupFromModelData(data, format, bundle.materialText);
         validateModelSurfaces(parsed);
         if (!isCurrent()) return;
+        setExportResult(null);
         setLocalModel({ url: URL.createObjectURL(file), name: file.name, materialText: bundle.materialText, resourceUrls: bundle.resourceUrls, hasSourceAppearance: hasSourceAppearance(parsed), warnings: bundle.warnings, companionFiles: files.filter((entry) => !modelFormatFromName(entry.name)) });
         adopted = true;
         if (bundle.warnings.length) toast.warning(bundle.warnings.join(" · "));
@@ -462,7 +499,7 @@ export function EditorViewport({
     return <EmptyModelState />;
   }
   const sourceName = localModel?.name ?? path;
-  const drawnScaleFactor = localModel ? 1 : (alternate?.scale_factor ?? scaleFactor ?? 1);
+  const drawnScaleFactor = localModel ? (localModel.name.toLowerCase().endsWith(".glb") ? 1000 : 1) : (alternate?.scale_factor ?? scaleFactor ?? 1);
   const canShowSourceMaterials = !!path && !localModel && hasSourceMaterials(path) && zones.length === 0;
   const sourceMaterials = canShowSourceMaterials && modelAppearanceMode === "source";
 
@@ -674,17 +711,40 @@ export function EditorViewport({
           {t("editor.viewport.sourceMaterials")}
         </button>
       )}
-      {!calibration && !localModel && (
-        <div className="absolute right-3 top-3 z-10 border border-border bg-background/95 p-2">
-          <ModelFormatSelect formats={modelChoice.formats} active={modelChoice.active} onChange={(format) => {
-            const store = useEditorStore.getState();
-            store.cancelZoneDraft();
-            store.setEditorTool("select");
-            store.setHoveredPart(null);
-            store.clearGeometrySelections();
-            store.resetPreviewParts();
-            modelChoice.select(format);
-          }} />
+      {!calibration && (exportFormat || (!localModel && modelChoice.formats.length > 0)) && (
+        <div className="absolute right-3 top-3 z-10 flex flex-col items-end gap-2">
+          <div className="flex items-center gap-2 border border-border bg-background/95 p-2">
+            {!localModel && <ModelFormatSelect formats={modelChoice.formats} active={modelChoice.active} unavailable={modelChoice.formatsUnavailable} onChange={(format) => {
+              const store = useEditorStore.getState();
+              store.cancelZoneDraft();
+              store.setEditorTool("select");
+              store.setHoveredPart(null);
+              store.clearGeometrySelections();
+              store.resetPreviewParts();
+              modelChoice.select(format);
+              setExportResult(null);
+            }} />}
+            {exportFormat && <button type="button" data-testid="design-export-open" aria-expanded={exportPanelOpen}
+              className="inline-flex items-center gap-1.5 border border-border bg-background px-2 py-1.5 text-xs text-foreground hover:border-foreground"
+              onClick={() => setExportPanelOpen((open) => !open)}>
+              <Download className="h-3.5 w-3.5" />{t("editor.export.button", { format: exportFormat.toUpperCase() })}
+            </button>}
+          </div>
+          {exportPanelOpen && exportFormat && <section className="w-72 max-w-[calc(100vw-1.5rem)] border border-border bg-background p-3 text-left shadow-lg" data-testid="design-export-panel">
+            <h3 className="text-sm font-medium text-foreground">{t("editor.export.title", { format: exportFormat.toUpperCase() })}</h3>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t(`editor.export.${exportFormat}Units`)}</p>
+            <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-foreground">
+              {formatWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+              {exportFormat !== "stl" && exportPreflight?.unsupported.map((item) => <li key={`${item.code}:${item.objectName ?? ""}:${item.materialName ?? ""}`}>{item.message}</li>)}
+            </ul>
+            {exportResult && <p className="mt-2 text-xs text-muted-foreground" role="status">{t("editor.export.ready", { name: exportResult.filename })}</p>}
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" className="px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground" onClick={() => setExportPanelOpen(false)}>{t("editor.export.cancel")}</button>
+              <button type="button" data-testid="design-export-download" disabled={exporting || !exportContentRef.current}
+                className="border border-foreground bg-foreground px-2.5 py-1.5 text-xs text-background disabled:opacity-50"
+                onClick={() => void downloadDesign()}>{exporting ? t("editor.export.working") : t("editor.export.download")}</button>
+            </div>
+          </section>}
         </div>
       )}
       </div>

@@ -29,7 +29,8 @@ export function useProductModelFormats(productId?: string | null) {
 }
 
 export function useModelChoice(productId: string | undefined, primaryPath: string | null | undefined, confirmed: boolean) {
-  const { data } = useProductModelFormats(confirmed && primaryPath ? productId : undefined);
+  const formatsQuery = useProductModelFormats(confirmed && primaryPath ? productId : undefined);
+  const { data } = formatsQuery;
   const [selection, setSelection] = useState<{ productId?: string; format: ModelFormat }>();
   const primary = primaryPath ? modelFormat(primaryPath) : undefined;
   const alternates = confirmed && primaryPath
@@ -44,6 +45,7 @@ export function useModelChoice(productId: string | undefined, primaryPath: strin
     formats,
     active: alternate ? modelFormat(alternate.storage_path) : primary,
     alternate,
+    formatsUnavailable: formatsQuery.isError,
     select: (format: ModelFormat) => {
       setSelection({ productId, format });
       if (productId) {

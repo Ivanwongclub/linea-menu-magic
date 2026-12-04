@@ -1,6 +1,6 @@
-export type ModelFormat = "obj" | "stl";
+export type ModelFormat = "obj" | "stl" | "glb";
 
-const NAME_RE = /\.(obj|stl)(?:$|[?#])/i;
+const NAME_RE = /\.(obj|stl|glb)(?:$|[?#])/i;
 
 /** Filename, storage path, or URL — blob URLs need the original name passed separately. */
 export function modelFormatFromName(name: string | null | undefined): ModelFormat | null {

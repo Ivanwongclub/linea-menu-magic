@@ -101,7 +101,7 @@ export function ViewportTools({
         <input
           ref={fileRef}
           type="file"
-          accept=".obj,.stl,.mtl,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+          accept=".glb,.obj,.stl,.mtl,.png,.jpg,.jpeg,.webp,.gif,.bmp"
           multiple
           className="hidden"
           data-testid="view-open-model-input"
