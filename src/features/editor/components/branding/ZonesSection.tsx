@@ -1,5 +1,5 @@
 import { randomUUID } from "@/lib/uuid";
-import type { PointerEvent } from "react";
+import { useRef, type PointerEvent } from "react";
 import { Layers2, X } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
@@ -42,19 +42,21 @@ export function AddZoneButton({ defaultPlaneMm }: { defaultPlaneMm: number }) {
 export function ZoneList() {
   const { t } = useI18n();
   const zones = useEditorStore(selectZones);
+  const rangeAnchor = useRef<string | null>(null);
+  const selectRange = useEditorStore(s => s.selectRange);
   // Since E2 U5 this is a section of the dock with a count of its own, so an
   // empty one says what it is empty of rather than leaving a blank box.
   if (zones.length === 0) return <p className="text-xs text-muted-foreground">{t("editor.zones.empty")}</p>;
   return (
     <ul className="space-y-1.5" data-testid="zones">
       {zones.map((zone) => (
-        <ZoneRow key={zone.id} zone={zone} />
+        <ZoneRow key={zone.id} zone={zone} zones={zones} rangeAnchor={rangeAnchor} selectRange={selectRange} />
       ))}
     </ul>
   );
 }
 
-function ZoneRow({ zone }: { zone: Zone }) {
+function ZoneRow({ zone, zones, rangeAnchor, selectRange }: { zone: Zone; zones: Zone[]; rangeAnchor: { current: string | null }; selectRange: (range: {kind: "zone"; id: string}[]) => void }) {
   const { t } = useI18n();
   const updateZone = useEditorStore((s) => s.updateZone);
   const removeZone = useEditorStore((s) => s.removeZone);
@@ -62,7 +64,18 @@ function ZoneRow({ zone }: { zone: Zone }) {
   const select = useEditorStore((s) => s.select);
   const multiSelection = useEditorStore(s => s.multiSelection);
   const selected = multiSelection.some(item => item.kind === "zone" && item.id === zone.id);
-  const selectZone = (event: PointerEvent<HTMLLIElement>) => select({ kind: "zone", id: zone.id }, event.metaKey || event.ctrlKey);
+  const selectZone = (event: PointerEvent<HTMLLIElement>) => {
+    if (event.shiftKey) {
+      const anchor = rangeAnchor.current ?? (useEditorStore.getState().selection?.kind === "zone" ? useEditorStore.getState().selection.id : zone.id);
+      const from = zones.findIndex(item => item.id === anchor);
+      const to = zones.findIndex(item => item.id === zone.id);
+      if (from >= 0 && to >= 0) selectRange(zones.slice(Math.min(from, to), Math.max(from, to) + 1).map(item => ({ kind: "zone" as const, id: item.id })));
+      else select({ kind: "zone", id: zone.id }, true);
+    } else {
+      rangeAnchor.current = zone.id;
+      select({ kind: "zone", id: zone.id }, event.metaKey || event.ctrlKey);
+    }
+  };
 
   return (
     // Touching the row is selecting it (E2 U1): one selection, so this clears

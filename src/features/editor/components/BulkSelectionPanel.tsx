@@ -6,7 +6,7 @@ import { useI18n } from "@/features/i18n/I18nProvider";
 import { usePublicFinishes, finishesForGroup } from "../hooks/usePublicFinishes";
 import { useLogoSources } from "../hooks/useLogoAssets";
 import type { PickerFinish } from "../hooks/useFinishOptions";
-import { resolveBulkFinishTargets, resolveBulkPartStyleTargets } from "../lib/bulkAppearance";
+import { resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../lib/bulkAppearance";
 import { CustomColourPanel } from "./branding/CustomColourPanel";
 import { partDisplayName } from "../lib/partNames";
 import { colourOverride, gradientOverride } from "../lib/scopedColour";
@@ -25,7 +25,9 @@ export function BulkSelectionPanel() {
   const [customColourOpen, setCustomColourOpen] = useState(false);
   const [reviewingCustom, setReviewingCustom] = useState(false);
   const [appliedCount, setAppliedCount] = useState<number | null>(null);
-  const [appliedType, setAppliedType] = useState<"custom" | "official">("official");
+  const [appliedType, setAppliedType] = useState<"custom" | "official" | "opacity">("official");
+  const [opacity, setOpacity] = useState(100);
+  const [reviewingOpacity, setReviewingOpacity] = useState(false);
   const selection = useEditorStore(s => s.selection);
   const multiSelection = useEditorStore(s => s.multiSelection);
   const recipe = useEditorStore(s => s.recipe);
@@ -35,7 +37,9 @@ export function BulkSelectionPanel() {
   const apply = useEditorStore(s => s.applyCopiedPartStyleToSelection);
   const applyFinish = useEditorStore(s => s.applyOfficialFinishToSelection);
   const applyCustom = useEditorStore(s => s.applyCustomColourToSelection);
+  const applyOpacity = useEditorStore(s => s.applyLayerOpacityToSelection);
   const clear = useEditorStore(s => s.clearSelection);
+  const select = useEditorStore(s => s.select);
   const layers = recipe.layers;
   const zones = recipe.zones ?? [];
   const groups = recipe.paint_groups ?? [];
@@ -64,6 +68,7 @@ export function BulkSelectionPanel() {
     recipe,
     new Set(rasterLayerIds),
   ) : { eligible: [], excluded: [] };
+  const opacityResolution = resolveBulkLayerOpacityTargets(selected, recipe);
   const names = new Map<string, string>();
   const appearances = new Map<string, string>();
   for (const item of selected) {
@@ -89,7 +94,7 @@ export function BulkSelectionPanel() {
   const primaryPartIndex = selection?.kind === "part" ? Number(selection.id) : null;
   const primaryPart = primaryPartIndex == null ? undefined : parts.find(part => part.index === primaryPartIndex);
 
-  useEffect(() => { setReviewingCopy(false); setReviewingFinish(false); setReviewingCustom(false); }, [selectionKey, clip?.sourceIndex, bulkFinish?.id, recipe.hidden_groups, recipe.colour_locks, recipe.zones, recipe.layers, parts]);
+  useEffect(() => { setReviewingCopy(false); setReviewingFinish(false); setReviewingCustom(false); setReviewingOpacity(false); }, [selectionKey, clip?.sourceIndex, bulkFinish?.id, recipe.hidden_groups, recipe.colour_locks, recipe.zones, recipe.layers, parts]);
   useEffect(() => setAppliedCount(null), [selectionKey, clip?.sourceIndex, bulkFinish?.id, customColour]);
 
   return (
@@ -98,8 +103,11 @@ export function BulkSelectionPanel() {
         <h4 className="text-sm font-medium">{t("editor.bulk.selectionCount", { count: selected.length })}</h4>
         <button type="button" data-testid="clear-multi-selection" onClick={clear} className="text-xs underline underline-offset-2">{t("editor.bulk.clear")}</button>
       </header>
-      <ul className="max-h-32 space-y-1 overflow-auto border border-border p-2 text-xs" data-testid="bulk-selected-items">
-        {selected.map(item => <li key={`${item.kind}:${item.id}`} className="truncate">{names.get(`${item.kind}:${item.id}`)} <span className="text-muted-foreground">· {t(`editor.bulk.kind.${item.kind}`)} · {appearances.get(`${item.kind}:${item.id}`)}</span></li>)}
+      <ul className="max-h-40 space-y-1 overflow-auto border border-border p-2 text-xs" data-testid="bulk-selected-items">
+        {selected.map(item => <li key={`${item.kind}:${item.id}`} className="flex items-center gap-2" data-testid="bulk-selected-item">
+          <span className="min-w-0 flex-1 truncate">{names.get(`${item.kind}:${item.id}`)} <span className="text-muted-foreground">· {t(`editor.bulk.kind.${item.kind}`)} · {appearances.get(`${item.kind}:${item.id}`)}</span></span>
+          <button type="button" data-testid="bulk-remove-selected-item" aria-label={t("editor.bulk.removeItem", { name: names.get(`${item.kind}:${item.id}`) ?? item.id })} onClick={() => select(item, true)} className="shrink-0 px-1 text-muted-foreground hover:text-foreground">×</button>
+        </li>)}
       </ul>
       {new Set(appearances.values()).size > 1 && <p className="text-xs text-muted-foreground" data-testid="bulk-mixed-values">{t("editor.bulk.mixedValues")}</p>}
 
@@ -137,7 +145,26 @@ export function BulkSelectionPanel() {
         </>}
       </div>
 
-      {appliedCount !== null && <p role="status" data-testid="bulk-appearance-applied" className="text-xs text-muted-foreground">{t(appliedType === "custom" ? "editor.bulk.customColourApplied" : "editor.bulk.finishApplied", { count: appliedCount })}</p>}
+      {appliedCount !== null && <p role="status" data-testid="bulk-appearance-applied" className="text-xs text-muted-foreground">{t(appliedType === "custom" ? "editor.bulk.customColourApplied" : appliedType === "opacity" ? "editor.bulk.opacityApplied" : "editor.bulk.finishApplied", { count: appliedCount })}</p>}
+
+      <div className="space-y-2 border-t border-border pt-3" data-testid="bulk-opacity">
+        <p className="text-xs font-medium">{t("editor.bulk.opacityTitle")}</p>
+        <div className="flex items-center gap-2">
+          <input data-testid="bulk-opacity-slider" aria-label={t("editor.bulk.opacityTitle")} type="range" min="0" max="100" step="1" value={opacity} onChange={event => { setOpacity(Number(event.currentTarget.value)); setReviewingOpacity(false); }} className="min-w-0 flex-1 accent-foreground" />
+          <label className="flex items-center gap-1 text-xs"><input data-testid="bulk-opacity-value" type="number" min="0" max="100" step="1" value={opacity} onChange={event => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) { setOpacity(Math.max(0, Math.min(100, value))); setReviewingOpacity(false); } }} className="w-14 border border-border bg-background px-1 py-1 text-right" />%</label>
+        </div>
+        {!reviewingOpacity ? <button type="button" data-testid="bulk-preview-opacity" onClick={() => setReviewingOpacity(true)} className="w-full border border-border px-3 py-2 text-xs">{t("editor.bulk.previewOpacity")}</button> : <div className="space-y-2" data-testid="bulk-opacity-review" data-eligible={opacityResolution.eligibleLayerIds.length} data-excluded={opacityResolution.excluded.length}>
+          <div className="max-h-36 space-y-1 overflow-auto border border-border p-2 text-xs">
+            <p className="font-medium">{t("editor.bulk.eligible")}: {opacityResolution.eligibleLayerIds.length}</p>
+            {opacityResolution.eligibleLayerIds.map(id => <p key={id}>{names.get(`layer:${id}`) ?? id}</p>)}
+            {opacityResolution.excluded.length > 0 && <><p className="border-t border-border pt-2 font-medium">{t("editor.bulk.excluded")}: {opacityResolution.excluded.length}</p>{opacityResolution.excluded.map((item, index) => <p key={`${item.target.kind}:${item.target.id}:${index}`}>{names.get(`${item.target.kind}:${item.target.id}`) ?? item.target.id} — {t(`editor.bulk.opacityReason.${item.reason}`)}</p>)}</>}
+          </div>
+          <div className="flex gap-2">
+            <button type="button" data-testid="bulk-cancel-opacity" onClick={() => setReviewingOpacity(false)} className="flex-1 border border-border px-2 py-2 text-xs">{t("editor.bulk.cancel")}</button>
+            <button type="button" data-testid="bulk-apply-opacity" disabled={!opacityResolution.eligibleLayerIds.length} onClick={() => { applyOpacity(opacity / 100); setAppliedType("opacity"); setAppliedCount(opacityResolution.eligibleLayerIds.length); setReviewingOpacity(false); }} className="flex-1 border border-foreground bg-foreground px-2 py-2 text-xs text-background disabled:opacity-40">{t("editor.bulk.applyOpacity", { count: opacityResolution.eligibleLayerIds.length })}</button>
+          </div>
+        </div>}
+      </div>
 
       <div className="space-y-2 border-t border-border pt-3" data-testid="bulk-official-finish">
         <p className="text-xs font-medium">{t("editor.bulk.finishTitle")}</p>

@@ -1,7 +1,7 @@
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Grid2X2, GripVertical, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState, type MutableRefObject } from "react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { useEditorStore } from "../../store/useEditorStore";
@@ -18,6 +18,8 @@ import { LayerTextInput } from "./LayerTextInput";
 export function LayerList({ layers, logoSources }: { layers: Layer[]; logoSources: Record<string, LogoSource> }) {
   const { t } = useI18n();
   const multiSelection = useEditorStore(s => s.multiSelection);
+  const selectRange = useEditorStore(s => s.selectRange);
+  const rangeAnchor = useRef<string | null>(null);
 
   if (layers.length === 0) return <p className="text-xs text-muted-foreground">{t("editor.branding.empty")}</p>;
 
@@ -25,14 +27,14 @@ export function LayerList({ layers, logoSources }: { layers: Layer[]; logoSource
       <SortableContext items={layers.map((l) => `layer:${l.id}`)} strategy={verticalListSortingStrategy}>
         <ul className="space-y-1.5" aria-label={t("editor.branding.layers")} data-testid="text-layers">
           {layers.map((layer) => (
-            <LayerRow key={layer.id} layer={layer} selected={multiSelection.some(item => item.kind === "layer" && item.id === layer.id)} logoSource={logoSources[layer.id]} />
+            <LayerRow key={layer.id} layer={layer} layers={layers} selected={multiSelection.some(item => item.kind === "layer" && item.id === layer.id)} logoSource={logoSources[layer.id]} rangeAnchor={rangeAnchor} selectRange={selectRange} />
           ))}
         </ul>
       </SortableContext>
   );
 }
 
-function LayerRow({ layer, selected, logoSource }: { layer: Layer; selected: boolean; logoSource?: LogoSource }) {
+function LayerRow({ layer, layers, selected, logoSource, rangeAnchor, selectRange }: { layer: Layer; layers: Layer[]; selected: boolean; logoSource?: LogoSource; rangeAnchor: MutableRefObject<string | null>; selectRange: (range: {kind: "layer"; id: string}[]) => void }) {
   const { t } = useI18n();
   const select = useEditorStore((s) => s.select);
   const removeLayer = useEditorStore((s) => s.removeLayer);
@@ -90,8 +92,17 @@ function LayerRow({ layer, selected, logoSource }: { layer: Layer; selected: boo
               title={t("editor.bulk.multiSelectHint")}
               onClick={(event) => {
                 const additive = event.metaKey || event.ctrlKey;
-                select({ kind: "layer", id: layer.id }, additive);
-                if (!additive && !isLogoLayer(layer)) setEditing(true);
+                if (event.shiftKey) {
+                  const anchor = rangeAnchor.current ?? (useEditorStore.getState().selection?.kind === "layer" ? useEditorStore.getState().selection!.id : layer.id);
+                  const from = layers.findIndex(item => item.id === anchor);
+                  const to = layers.findIndex(item => item.id === layer.id);
+                  if (from >= 0 && to >= 0) selectRange(layers.slice(Math.min(from, to), Math.max(from, to) + 1).map(item => ({ kind: "layer" as const, id: item.id })));
+                  else select({ kind: "layer", id: layer.id }, true);
+                } else {
+                  rangeAnchor.current = layer.id;
+                  select({ kind: "layer", id: layer.id }, additive);
+                  if (!additive && !isLogoLayer(layer)) setEditing(true);
+                }
               }}
               className="block w-full min-w-0 py-2 pr-2 text-left"
             >

@@ -101,6 +101,19 @@ test("modifier selection toggles arbitrary targets while normal selection return
   assert.equal(state().selection, null);
 });
 
+test("range selection adds a contiguous same-kind range without duplicating mixed selections", () => {
+  state().select(target("layer", "a"));
+  state().selectRange([target("layer", "b"), target("layer", "c")]);
+  assert.deepEqual(state().multiSelection, [target("layer", "a"), target("layer", "b"), target("layer", "c")]);
+  assert.deepEqual(state().selection, target("layer", "c"));
+  state().selectRange([target("zone", "zone")]);
+  assert.deepEqual(state().multiSelection, [target("layer", "a"), target("layer", "b"), target("layer", "c"), target("zone", "zone")]);
+  assert.deepEqual(state().selection, target("zone", "zone"));
+  const before = state().multiSelection;
+  state().selectRange([target("part", "0"), target("layer", "b")]);
+  assert.deepEqual(state().multiSelection, before);
+});
+
 test("removing one selected recipe object leaves the other selection active", () => {
   state().select(target("layer", "a"));
   state().select(target("zone", "zone"), true);

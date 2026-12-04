@@ -11,7 +11,7 @@ import type { ColourGradient } from "../lib/gradient.ts";
 import { putPaintGroup, removePaintGroup as deletePaintGroup, pruneGroupLayer, moveGroupMember, type PaintGroup, type PaintGroupMember } from "../lib/paintGroups.ts";
 import { normalizeHex } from "../lib/pantone.ts";
 import { randomUUID } from "../../../lib/uuid.ts";
-import { applyBulkCustomColour, applyBulkOfficialFinish, resolveBulkFinishTargets, resolveBulkPartStyleTargets, type BulkFinish } from "../lib/bulkAppearance.ts";
+import { applyBulkCustomColour, applyBulkLayerOpacity, applyBulkOfficialFinish, resolveBulkFinishTargets, resolveBulkPartStyleTargets, type BulkFinish } from "../lib/bulkAppearance.ts";
 
 export type WireframeLineStyle = "solid" | "dashed" | "dotted";
 
@@ -239,6 +239,7 @@ interface EditorState {
   applyOfficialFinishToSelection: (finish: BulkFinish, rasterLayerIds: string[]) => void;
   /** One undo step: apply a custom Pantone/HEX colour, removing official finish identity. */
   applyCustomColourToSelection: (custom: CustomColour, rasterLayerIds: string[]) => void;
+  applyLayerOpacityToSelection: (opacity: number) => void;
   /** Forget the copied look. Parts already pasted stay as they are. */
   clearCopiedPartStyle: () => void;
   /** View-only. Does not touch the recipe. */
@@ -264,6 +265,8 @@ interface EditorState {
   /** Selects a layer, a zone or a part — or nothing. */
   /** A modifier click toggles an item in the current selection. */
   select: (selection: Selection | null, additive?: boolean) => void;
+  /** Add a contiguous same-kind range while keeping the current mixed selection. */
+  selectRange: (range: Selection[]) => void;
   clearSelection: () => void;
   setHoveredPart: (index: number | null) => void;
   commit: () => void;
@@ -587,6 +590,12 @@ export const useEditorStore = create<EditorState>((set) => ({
     if (!resolution.eligible.length) return s;
     return discrete(s, recipe => applyBulkCustomColour(recipe, custom, resolution.eligible, randomUUID));
   }),
+  applyLayerOpacityToSelection: opacity => set(s => {
+    const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
+    const targets = selection.filter(item => item.kind === "layer").map(item => item.id);
+    if (!targets.length) return s;
+    return discrete(s, recipe => applyBulkLayerOpacity(recipe, targets, opacity));
+  }),
   clearCopiedPartStyle: () => set({ copiedPartStyle: null, partStylePastedOn: null, partStylePastedCount: null }),
   setViewportBackgroundHex: (hex) => set((s) => {
     const colour = normalizeHex(hex);
@@ -692,6 +701,15 @@ export const useEditorStore = create<EditorState>((set) => ({
     const multiSelection = alreadySelected ? existing.filter(item => key(item) !== key(selection)) : [...existing, selection];
     const active = alreadySelected ? multiSelection.at(-1) ?? null : selection;
     return { selection: active, multiSelection, matchedPartIndices: [], hoveredPartIndex: null, zoneDraft: null, zonePicking: false, zonePreviewVisible: true, paintZoneId: active?.kind === "zone" && active.id === s.paintZoneId ? s.paintZoneId : null, eyedropperNeedSelection: false };
+  }),
+  selectRange: range => set(s => {
+    if (!range.length || range.some(item => item.kind !== range[0].kind)) return s;
+    const current = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
+    const key = (item: Selection) => `${item.kind}:${item.id}`;
+    const merged = [...current];
+    for (const item of range) if (!merged.some(existing => key(existing) === key(item))) merged.push(item);
+    const active = range[range.length - 1];
+    return { selection: active, multiSelection: merged, matchedPartIndices: [], hoveredPartIndex: null, zoneDraft: null, zonePicking: false, zonePreviewVisible: true, paintZoneId: active.kind === "zone" && active.id === s.paintZoneId ? s.paintZoneId : null };
   }),
   clearSelection: () => set({ selection: null, multiSelection: [], matchedPartIndices: [], hoveredPartIndex: null }),
   setHoveredPart: (index) => set((s) => s.hoveredPartIndex === index ? s : { hoveredPartIndex: index }),

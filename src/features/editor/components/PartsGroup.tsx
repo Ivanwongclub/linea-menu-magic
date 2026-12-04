@@ -48,6 +48,7 @@ export function PartsGroup({
   const partNames = useEditorStore((s) => s.recipe.part_names);
   const setOriginalLettering = useEditorStore((s) => s.setOriginalLettering);
   const select = useEditorStore((s) => s.select);
+  const selectRange = useEditorStore(s => s.selectRange);
   const multiSelection = useEditorStore((s) => s.multiSelection);
   const matchedParts = useEditorStore((s) => s.matchedPartIndices);
   const hoveredPart = useEditorStore((s) => s.hoveredPartIndex);
@@ -65,6 +66,7 @@ export function PartsGroup({
   const hiddenCount = groups.filter((group) => matchesPart(group, hiddenSet)).length + (originalLettering ? 0 : marked.size > 0 ? 1 : 0);
 
   const list = useRef<HTMLUListElement>(null);
+  const rangeAnchor = useRef<number | null>(null);
   const [window_, setWindow] = useState<RowWindow>(() => rowWindow(0, 0, 0));
 
   // The list's place in the dock's scroll box, remeasured as it moves. Read
@@ -151,8 +153,15 @@ export function PartsGroup({
               const target = { kind: "part" as const, id: String(group.index) };
               const additive = event.metaKey || event.ctrlKey;
               const toolActive = tool.eyedropperArmed || tool.paintBucketArmed || tool.eraserArmed || tool.sameColourArmed || tool.isolateToolArmed;
-              if (additive || toolActive) select(target, additive);
-              else if (tool.multiSelection.length > 1 || tool.selection?.kind !== "part" || tool.selection.id !== target.id) select(target);
+              if (event.shiftKey && !toolActive) {
+                const selectedAnchor = tool.selection?.kind === "part" ? Number(tool.selection.id) : null;
+                const anchor = rangeAnchor.current ?? selectedAnchor ?? group.index;
+                const from = groups.findIndex(item => item.index === anchor);
+                const to = groups.findIndex(item => item.index === group.index);
+                if (from >= 0 && to >= 0) selectRange(groups.slice(Math.min(from, to), Math.max(from, to) + 1).map(item => ({ kind: "part" as const, id: String(item.index) })));
+                else select(target, true);
+              } else if (additive || toolActive) { rangeAnchor.current = group.index; select(target, additive); }
+              else if (tool.multiSelection.length > 1 || tool.selection?.kind !== "part" || tool.selection.id !== target.id) { rangeAnchor.current = group.index; select(target); }
               else select(null);
             }}
             onDoubleSelect={() => select({ kind: "part", id: String(group.index) })}

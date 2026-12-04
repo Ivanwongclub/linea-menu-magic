@@ -1,6 +1,6 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveBulkFinishTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
+import { resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
 import { emptyRecipe, newZone, normalizeRecipe } from "../../../src/features/editor/lib/recipe.ts";
 import { MAX_ZONES } from "../../../src/features/editor/lib/shaderPatch.ts";
 import { useEditorStore } from "../../../src/features/editor/store/useEditorStore.ts";
@@ -26,6 +26,35 @@ test("material-bearing part styles are excluded when a new zone would exceed ren
   const result = resolveBulkPartStyleTargets([target("part", "1")], materialClip, groups, [], fullRecipe);
   assert.deepEqual(result.eligibleIndices, []);
   assert.deepEqual(result.excluded.map(item => item.reason), ["zone_capacity"]);
+});
+
+test("bulk layer opacity previews compatible visible unlocked layers and applies as one undoable edit", () => {
+  const recipe = {
+    ...state().recipe,
+    colour_locks: ["layer:locked"],
+    layers: [
+      { id: "text", kind: "text", visible: true, opacity: 1 },
+      { id: "hidden", kind: "logo", visible: false, opacity: 1 },
+      { id: "locked", kind: "text", visible: true, opacity: 1 },
+    ],
+  };
+  state().initialize(recipe, "bulk-opacity-test");
+  const selection = [target("layer", "text"), target("layer", "hidden"), target("layer", "locked"), target("part", "1")];
+  const resolution = resolveBulkLayerOpacityTargets(selection, state().recipe);
+  assert.deepEqual(resolution.eligibleLayerIds, ["text"]);
+  assert.deepEqual(resolution.excluded.map(item => item.reason), ["hidden", "locked", "unsupported_target"]);
+  state().select(target("layer", "text"));
+  state().select(target("layer", "hidden"), true);
+  state().select(target("layer", "locked"), true);
+  state().select(target("part", "1"), true);
+  state().applyLayerOpacityToSelection(0.42);
+  assert.equal(state().recipe.layers[0].opacity, 0.42);
+  assert.equal(state().recipe.layers[1].opacity, 1);
+  assert.equal(state().recipe.layers[2].opacity, 1);
+  state().undo();
+  assert.equal(state().recipe.layers[0].opacity, 1);
+  state().redo();
+  assert.equal(state().recipe.layers[0].opacity, 0.42);
 });
 
 test("applying copied style to selected parts is one undoable recipe transaction", () => {

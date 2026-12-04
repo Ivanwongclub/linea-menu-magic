@@ -33,6 +33,44 @@ export interface BulkFinishResolution {
   excluded: BulkFinishExclusion[];
 }
 
+export interface BulkOpacityResolution {
+  eligibleLayerIds: string[];
+  excluded: { target: BulkPartTarget; reason: "unsupported_target" | "target_unavailable" | "hidden" | "locked" }[];
+}
+
+/** Opacity is a layer-only control; parts and zones are explicitly excluded. */
+export function resolveBulkLayerOpacityTargets(selection: readonly BulkPartTarget[], recipe: DraftRecipe): BulkOpacityResolution {
+  const eligibleLayerIds: string[] = [];
+  const excluded: BulkOpacityResolution["excluded"] = [];
+  const seen = new Set<string>();
+  for (const target of selection) {
+    const key = `${target.kind}:${target.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (target.kind !== "layer") { excluded.push({ target, reason: "unsupported_target" }); continue; }
+    const layer = recipe.layers.find(item => item.id === target.id);
+    if (!layer) excluded.push({ target, reason: "target_unavailable" });
+    else if (!layer.visible) excluded.push({ target, reason: "hidden" });
+    else if (isColourLocked(recipe, target)) excluded.push({ target, reason: "locked" });
+    else eligibleLayerIds.push(layer.id);
+  }
+  return { eligibleLayerIds, excluded };
+}
+
+export function applyBulkLayerOpacity(recipe: DraftRecipe, layerIds: readonly string[], opacity: number): DraftRecipe {
+  if (!Number.isFinite(opacity)) return recipe;
+  const value = Math.max(0, Math.min(1, opacity));
+  const targets = new Set(layerIds);
+  if (!targets.size) return recipe;
+  let changed = false;
+  const layers = recipe.layers.map(layer => {
+    if (!targets.has(layer.id) || !layer.visible || isColourLocked(recipe, { kind: "layer", id: layer.id }) || (layer.opacity ?? 1) === value) return layer;
+    changed = true;
+    return { ...layer, opacity: value };
+  });
+  return changed ? { ...recipe, layers } : recipe;
+}
+
 function modeForFinish(processCode: string, target: BulkPartTarget, recipe: DraftRecipe): AppearanceMode | null {
   if (["HP", "ROLL", "ECO"].includes(processCode)) return "plated";
   if (processCode !== "PAINT") return null;
