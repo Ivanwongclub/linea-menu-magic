@@ -92,6 +92,7 @@ export default async function ({ page, base, admin, editor, h }) {
 
   const metalModelPath = `models/${metalProduct.id}/e2e-finish-picker.obj`;
   const colourModelPath = `models/${colourProduct.id}/e2e-finish-picker.obj`;
+  const metalItemCode = metalProduct.item_code ?? `E2E-${metalProduct.id.slice(0, 8)}`;
 
   const cleanup = async () => {
     await admin.from("designs").delete().eq("product_id", metalProduct.id).eq("owner_id", editor.userId);
@@ -140,6 +141,7 @@ export default async function ({ page, base, admin, editor, h }) {
 
     /* ---- metal product: FINISH group, attached-only picker, ruler toggle, view tools ---- */
     await page.goto(`${base}/designer-studio/editor/new?product=${metalProduct.slug}`, { waitUntil: "networkidle" });
+    await h.dismissCookies();
     await page.getByTestId("editor-viewport").locator("canvas").first().waitFor({ timeout: 20000 });
     const panel = page.getByTestId("editor-panel");
     await panel.waitFor({ timeout: 10000 });
@@ -159,6 +161,12 @@ export default async function ({ page, base, admin, editor, h }) {
     assert.equal(await toolbar.getByTestId("viewport-brush").count(), 0, "and the brush only joins while a paint zone is armed");
 
     await page.getByTestId("change-finish").click();
+    const pickerDialog = page.getByRole("dialog");
+    await pickerDialog.waitFor({ timeout: 10000 });
+    assert.notEqual(await pickerDialog.getAttribute("aria-modal"), "true", "finish selection does not make the editor modal");
+    assert.equal(await page.locator("[data-radix-dialog-overlay]").count(), 0, "finish selection does not dim or blur the editor with an overlay");
+    const viewportBox = await page.getByTestId("editor-viewport").boundingBox();
+    assert.ok(viewportBox?.width > 0 && viewportBox?.height > 0, "the live 3D viewport remains present while selecting a finish");
     const grid = page.locator('[data-testid="finish-swatch"]');
     await grid.first().waitFor({ timeout: 10000 });
     const shownCodes = await grid.evaluateAll((els) => els.map((el) => el.getAttribute("data-code")));
@@ -171,6 +179,7 @@ export default async function ({ page, base, admin, editor, h }) {
 
     /* ---- non-metal product: the same material frame carries free colour editing ---- */
     await page.goto(`${base}/designer-studio/editor/new?product=${colourProduct.slug}`, { waitUntil: "networkidle" });
+    await h.dismissCookies();
     await page.getByTestId("editor-viewport").locator("canvas").first().waitFor({ timeout: 20000 });
     const colourPanel = page.getByTestId("editor-panel");
     assert.equal(await colourPanel.locator('[data-testid="panel-group"][data-group="colour"]').count(), 0, "no separate colour panel");
@@ -198,10 +207,30 @@ export default async function ({ page, base, admin, editor, h }) {
     if (designError) throw new Error(designError.message);
     assert.equal(design.draft_recipe?.finish_id, attachedB.id, "draft_recipe.finish_id matches the finish that was clicked");
 
+    // The editor's Saved Designs section must use the same RLS-filtered query,
+    // search by product identity, and open a selected design in a new tab.
+    await page.getByTestId("output-toggle").click();
+    const savedDesigns = page.getByTestId("saved-designs-section");
+    await savedDesigns.waitFor({ timeout: 10000 });
+    const search = page.getByTestId("saved-designs-search");
+    await search.fill(metalItemCode);
+    const savedRow = page.locator(`[data-testid="saved-design-row"][data-design-id="${designId}"]`);
+    await savedRow.waitFor({ timeout: 10000 });
+    assert.equal(await page.getByTestId("saved-design-row").count(), 1, "search narrows the library to the matching visible design");
+    const originalEditorUrl = page.url();
+    const popupPromise = page.context().waitForEvent("page");
+    await savedRow.getByTestId("saved-design-open").click();
+    const reopened = await popupPromise;
+    await reopened.waitForURL(new RegExp(`/designer-studio/editor/${designId}$`), { timeout: 20000 });
+    await reopened.getByTestId("editor-viewport").locator("canvas").first().waitFor({ timeout: 20000 });
+    assert.equal(page.url(), originalEditorUrl, "opening a saved design leaves the current editor tab in place");
+    await reopened.close();
+
     return {
       metal: { attachedShown: shownCodes.length },
       colour: "Free colour control inside the material frame",
       autosave: { designId, finishId: design.draft_recipe?.finish_id },
+      savedDesigns: { searchedBy: metalItemCode, openedInNewTab: true },
     };
   } finally {
     await cleanup();
