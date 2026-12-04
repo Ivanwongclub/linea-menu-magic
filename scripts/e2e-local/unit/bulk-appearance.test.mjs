@@ -1,6 +1,6 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { planLayerColourGradient, planLayerOpacityGradient, planLayerToneSaturationGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
+import { applyBulkLayerOpacity, planLayerColourGradient, planLayerOpacityGradient, planLayerToneSaturationGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
 import { emptyRecipe, newZone, normalizeRecipe } from "../../../src/features/editor/lib/recipe.ts";
 import { MAX_ZONES } from "../../../src/features/editor/lib/shaderPatch.ts";
 import { useEditorStore } from "../../../src/features/editor/store/useEditorStore.ts";
@@ -71,6 +71,26 @@ test("bulk layer opacity previews compatible visible unlocked layers and applies
   assert.equal(state().recipe.layers[0].opacity, 1);
   state().redo();
   assert.equal(state().recipe.layers[0].opacity, 0.2);
+});
+
+test("bulk opacity review excludes unavailable selected layers and ignores stale assignments", () => {
+  const recipe = {
+    ...emptyRecipe(),
+    layers: [{ id: "live", kind: "text", visible: true, opacity: 1 }],
+  };
+  const selection = [target("layer", "removed"), target("layer", "live"), target("layer", "removed")];
+  const resolution = resolveBulkLayerOpacityTargets(selection, recipe);
+
+  assert.deepEqual(resolution.eligibleLayerIds, ["live"]);
+  assert.deepEqual(resolution.excluded, [{ target: target("layer", "removed"), reason: "target_unavailable" }]);
+
+  // A layer may disappear after a review is built. Applying its stale assignment
+  // must not create it or affect any other layer.
+  const applied = applyBulkLayerOpacity(recipe, [
+    { id: "removed", opacity: 0.25 },
+    { id: "live", opacity: 0.75 },
+  ]);
+  assert.deepEqual(applied.layers.map(layer => [layer.id, layer.opacity]), [["live", 0.75]]);
 });
 
 test("bulk discrete colour gradient uses OKLab, persists per-layer tints, and preserves finish materials", () => {
