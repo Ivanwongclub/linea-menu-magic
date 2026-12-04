@@ -140,8 +140,8 @@ export function AppearanceControl({
         <CustomColourPanel ownerId={ownerId} appearance={appearance} onChange={onChange} onDone={() => setCustomOpen(false)} />
       )}
 
-      <Sheet open={pickerOpen} onOpenChange={setPickerOpen}>
-        <SheetContent side="right" className="flex w-full flex-col sm:max-w-xl">
+      <Sheet open={pickerOpen} onOpenChange={setPickerOpen} modal={false}>
+        <SheetContent side="bottom" overlay={false} className="flex h-[58dvh] max-h-[58dvh] w-full flex-col overflow-y-auto md:inset-y-0 md:bottom-auto md:left-auto md:right-0 md:h-full md:max-h-full md:max-w-xl md:border-l md:border-t-0">
           <SheetHeader>
             <SheetTitle>{t(group === "paint" ? "editor.appearance.paintPickerTitle" : "editor.appearance.platedPickerTitle")}</SheetTitle>
           </SheetHeader>

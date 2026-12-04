@@ -284,8 +284,8 @@ export function BulkSelectionPanel() {
         </>}
       </div>
 
-      <Sheet open={pickerOpen} onOpenChange={setPickerOpen}>
-        <SheetContent side="right" className="flex w-full flex-col sm:max-w-xl">
+      <Sheet open={pickerOpen} onOpenChange={setPickerOpen} modal={false}>
+        <SheetContent side="bottom" overlay={false} className="flex h-[58dvh] max-h-[58dvh] w-full flex-col overflow-y-auto md:inset-y-0 md:bottom-auto md:left-auto md:right-0 md:h-full md:max-h-full md:max-w-xl md:border-l md:border-t-0">
           <SheetHeader><SheetTitle>{t("editor.bulk.finishTitle")}</SheetTitle></SheetHeader>
           <div className="mt-4 min-h-0 flex-1" data-testid="bulk-finish-picker">
             <FinishSelectionPicker finishes={publicFinishOptions} selectedId={bulkFinish?.id ?? null} onSelect={finish => { setBulkFinish(finish); setPickerOpen(false); }} />

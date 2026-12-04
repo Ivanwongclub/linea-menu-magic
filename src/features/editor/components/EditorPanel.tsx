@@ -174,7 +174,7 @@ export function EditorPanel({
         )}
         <PanelGroup group="colour" title={t("editor.panel.colour")}>
           <ColourPalette colours={product.is_metal ? [] : colours} selectedId={selectedColour?.id ?? null}
-            custom={baseColour ?? (baseHex ? { hex: baseHex, pantone: null } : null)} onSelect={onSelectColour} onCustom={setBaseColour} />
+            custom={baseColour ?? (baseHex ? { hex: baseHex, pantone: null } : null)} onSelect={onSelectColour} onCustom={setBaseColour} inlineCustom />
         </PanelGroup>
 
         <PanelGroup group={appearanceMode === "source" ? "source" : "finish"} title={t(appearanceMode === "source" ? "editor.panel.source" : "editor.panel.finish")}>
@@ -241,8 +241,8 @@ export function EditorPanel({
         )}
       </div>
 
-      <Sheet open={pickerOpen} onOpenChange={setPickerOpen}>
-        <SheetContent side="right" className="w-full sm:max-w-xl flex flex-col">
+      <Sheet open={pickerOpen} onOpenChange={setPickerOpen} modal={false}>
+        <SheetContent side="bottom" overlay={false} className="flex h-[58dvh] max-h-[58dvh] w-full flex-col overflow-y-auto md:inset-y-0 md:bottom-auto md:left-auto md:right-0 md:h-full md:max-h-full md:max-w-xl md:border-l md:border-t-0">
           <SheetHeader>
             <SheetTitle>{t("editor.finish.pickerTitle")}</SheetTitle>
           </SheetHeader>
