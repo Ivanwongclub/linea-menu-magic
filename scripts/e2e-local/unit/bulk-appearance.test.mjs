@@ -1,9 +1,10 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { planLayerOpacityGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
+import { planLayerColourGradient, planLayerOpacityGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
 import { emptyRecipe, newZone, normalizeRecipe } from "../../../src/features/editor/lib/recipe.ts";
 import { MAX_ZONES } from "../../../src/features/editor/lib/shaderPatch.ts";
 import { useEditorStore } from "../../../src/features/editor/store/useEditorStore.ts";
+import { interpolateColour } from "../../../src/features/editor/lib/materials/colour.ts";
 
 const target = (kind, id) => ({ kind, id });
 const state = () => useEditorStore.getState();
@@ -69,6 +70,81 @@ test("bulk layer opacity previews compatible visible unlocked layers and applies
   assert.equal(state().recipe.layers[0].opacity, 1);
   state().redo();
   assert.equal(state().recipe.layers[0].opacity, 0.2);
+});
+
+test("bulk discrete colour gradient uses OKLab, persists per-layer tints, and preserves finish materials", () => {
+  const recipe = {
+    ...emptyRecipe(),
+    colour_locks: ["layer:locked"],
+    layers: [
+      { id: "text", kind: "text", visible: true, opacity: 1, appearance: { mode: "plated", finish_id: "official-finish", custom: null, gradient: { from: "#FFFFFF", to: "#000000", angle: 0, midpoint: 0.5 } } },
+      { id: "hidden", kind: "logo", visible: false, opacity: 1 },
+      { id: "locked", kind: "text", visible: true, opacity: 1 },
+      { id: "middle", kind: "text", visible: true, opacity: 1 },
+      { id: "third", kind: "logo", visible: true, opacity: 1 },
+    ],
+  };
+  state().initialize(recipe, "bulk-colour-gradient-test");
+  state().select(target("layer", "third"));
+  state().select(target("layer", "text"), true);
+  state().select(target("layer", "middle"), true);
+  state().select(target("layer", "hidden"), true);
+  state().select(target("layer", "locked"), true);
+  const ordered = resolveBulkLayerOpacityTargets(state().multiSelection, state().recipe).eligibleLayerIds;
+  const assignments = planLayerColourGradient(ordered, "#ff0000", "#0000ff");
+  assert.deepEqual(ordered, ["text", "middle", "third"]);
+  assert.equal(assignments[0].hex, "#FF0000");
+  assert.equal(assignments[2].hex, "#0000FF");
+  assert.equal(assignments[1].hex, interpolateColour("#FF0000", "#0000FF", 0.5).toUpperCase());
+  assert.deepEqual(planLayerColourGradient(ordered, "#ff0000", "#0000ff", true).map(item => item.id), ["third", "middle", "text"]);
+  state().applyLayerColourGradientToSelection("#FF0000", "#0000FF");
+  const valuesById = Object.fromEntries(state().recipe.layers.map(layer => [layer.id, layer.appearance?.colour_hex]));
+  assert.equal(valuesById.text, "#FF0000");
+  assert.equal(valuesById.middle, assignments[1].hex);
+  assert.equal(valuesById.third, "#0000FF");
+  assert.equal(valuesById.hidden, undefined);
+  assert.equal(valuesById.locked, undefined);
+  const textLayer = state().recipe.layers.find(layer => layer.id === "text");
+  assert.equal(textLayer.appearance.mode, "plated");
+  assert.equal(textLayer.appearance.finish_id, "official-finish");
+  assert.equal(textLayer.appearance.gradient, undefined);
+  state().moveLayer(0, 2);
+  assert.equal(state().recipe.layers.find(layer => layer.id === "text").appearance.colour_hex, "#FF0000");
+  const restored = normalizeRecipe(JSON.parse(JSON.stringify(state().recipe)));
+  assert.equal(restored.layers.find(layer => layer.id === "text").appearance.colour_hex, "#FF0000");
+  state().undo();
+  assert.equal(state().recipe.layers.find(layer => layer.id === "text").appearance.colour_hex, "#FF0000");
+  state().undo();
+  assert.equal(state().recipe.layers.find(layer => layer.id === "text").appearance.gradient.from, "#FFFFFF");
+  state().redo();
+  assert.equal(state().recipe.layers.find(layer => layer.id === "text").appearance.colour_hex, "#FF0000");
+});
+
+test("combined cross-layer colour and opacity gradients apply and undo as one transaction", () => {
+  const recipe = {
+    ...emptyRecipe(),
+    layers: ["first", "middle", "last"].map((id, index) => ({
+      id, kind: "text", visible: true, opacity: 1,
+      appearance: { mode: "plated", finish_id: `finish-${index}`, custom: null },
+    })),
+  };
+  state().initialize(recipe, "bulk-combined-gradient-test");
+  for (const id of ["first", "middle", "last"]) state().select(target("layer", id), true);
+
+  state().applyLayerAppearanceGradientToSelection("#FF0000", "#0000FF", false, 0.2, 0.8, false);
+  const applied = state().recipe.layers;
+  assert.deepEqual(applied.map(layer => layer.appearance.colour_hex), [
+    "#FF0000", interpolateColour("#FF0000", "#0000FF", 0.5).toUpperCase(), "#0000FF",
+  ]);
+  assert.deepEqual(applied.map(layer => layer.opacity), [0.2, 0.5, 0.8]);
+  assert.deepEqual(applied.map(layer => layer.appearance.finish_id), ["finish-0", "finish-1", "finish-2"]);
+
+  state().undo();
+  assert.deepEqual(state().recipe.layers.map(layer => layer.opacity), [1, 1, 1]);
+  assert.deepEqual(state().recipe.layers.map(layer => layer.appearance.colour_hex), [undefined, undefined, undefined]);
+  state().redo();
+  assert.deepEqual(state().recipe.layers.map(layer => layer.opacity), [0.2, 0.5, 0.8]);
+  assert.deepEqual(state().recipe.layers.map(layer => layer.appearance.colour_hex), applied.map(layer => layer.appearance.colour_hex));
 });
 
 test("applying copied style to selected parts is one undoable recipe transaction", () => {

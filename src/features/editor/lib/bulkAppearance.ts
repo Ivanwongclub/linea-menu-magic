@@ -2,6 +2,8 @@ import { matchesPart, type PartIdentity } from "./modelParts.ts";
 import { isColourLocked, type PartStyleClip } from "./scopedColour.ts";
 import { newZone, type AppearanceMode, type CustomColour, type DraftRecipe, type LayerAppearance } from "./recipe.ts";
 import { MAX_ZONES } from "./shaderPatch.ts";
+import { memberGradientColourAt, type ColourGradient } from "./gradient.ts";
+import { normalizeHex } from "./pantone.ts";
 
 export interface BulkPartTarget {
   kind: string;
@@ -39,6 +41,7 @@ export interface BulkOpacityResolution {
 }
 
 export interface LayerOpacityAssignment { id: string; opacity: number }
+export interface LayerColourAssignment { id: string; hex: string }
 
 /** Opacity is a layer-only control; parts and zones are explicitly excluded. */
 export function resolveBulkLayerOpacityTargets(selection: readonly BulkPartTarget[], recipe: DraftRecipe): BulkOpacityResolution {
@@ -67,6 +70,14 @@ export function planLayerOpacityGradient(layerIds: readonly string[], from: numb
   return ordered.map((id, index) => ({ id, opacity: ordered.length < 2 ? Math.max(0, Math.min(1, from)) : Math.max(0, Math.min(1, from + (to - from) * index / (ordered.length - 1))) }));
 }
 
+export function planLayerColourGradient(layerIds: readonly string[], from: string, to: string, reverse = false): LayerColourAssignment[] {
+  const start = normalizeHex(from), end = normalizeHex(to);
+  if (!start || !end) return [];
+  const gradient: ColourGradient = { from: start, to: end, angle: 0, midpoint: 0.5 };
+  const ordered = reverse ? [...layerIds].reverse() : [...layerIds];
+  return ordered.map((id, index) => ({ id, hex: memberGradientColourAt(gradient, ordered.length < 2 ? 0 : index / (ordered.length - 1)) }));
+}
+
 export function applyBulkLayerOpacity(recipe: DraftRecipe, assignments: readonly LayerOpacityAssignment[]): DraftRecipe {
   const targets = new Map(assignments.filter(item => Number.isFinite(item.opacity)).map(item => [item.id, Math.max(0, Math.min(1, item.opacity))]));
   if (!targets.size) return recipe;
@@ -78,6 +89,29 @@ export function applyBulkLayerOpacity(recipe: DraftRecipe, assignments: readonly
     return { ...layer, opacity: value };
   });
   return changed ? { ...recipe, layers } : recipe;
+}
+
+/** Write exact discrete tint values while leaving each layer's material intact. */
+export function applyBulkLayerColours(recipe: DraftRecipe, assignments: readonly LayerColourAssignment[]): DraftRecipe {
+  const targets = new Map(assignments.flatMap(item => {
+    const hex = normalizeHex(item.hex);
+    return hex ? [[item.id, hex] as const] : [];
+  }));
+  if (!targets.size) return recipe;
+  let changed = false;
+  const layers = recipe.layers.map(layer => {
+    const hex = targets.get(layer.id);
+    if (!hex || !layer.visible || isColourLocked(recipe, { kind: "layer", id: layer.id }) || layer.appearance?.colour_hex === hex && !layer.appearance?.gradient) return layer;
+    const appearance: LayerAppearance = { mode: "part", finish_id: null, custom: null, ...layer.appearance, colour_hex: hex };
+    delete appearance.gradient;
+    changed = true;
+    return { ...layer, appearance };
+  });
+  return changed ? { ...recipe, layers } : recipe;
+}
+
+export function applyBulkLayerAppearanceGradient(recipe: DraftRecipe, colours: readonly LayerColourAssignment[], opacities: readonly LayerOpacityAssignment[] = []): DraftRecipe {
+  return applyBulkLayerOpacity(applyBulkLayerColours(recipe, colours), opacities);
 }
 
 function modeForFinish(processCode: string, target: BulkPartTarget, recipe: DraftRecipe): AppearanceMode | null {
