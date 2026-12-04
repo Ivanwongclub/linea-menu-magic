@@ -1,11 +1,25 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  authorizeCatalogueEditor,
+  isEligibleImageTarget,
+  parseImageGenerationRequest,
+} from "../_shared/catalogueAuthorization.ts";
+import { decodeGeneratedImageDataUrl } from "../_shared/generatedImage.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
+}
 
 const CATEGORY_EXTRAS: Record<string, string> = {
   "Buttons": "Scatter 5–6 shank buttons at varied angles. Show ornate engraved crest faces on most, flip 1–2 to reveal the shank loop underneath. Mix of sizes if possible.",
@@ -52,45 +66,61 @@ serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+  if (req.method !== "POST") {
+    return jsonResponse({ success: false, error: "Method not allowed" }, 405);
+  }
 
   try {
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl || !supabaseAnonKey || !supabaseServiceKey) {
+      return jsonResponse({ success: false, error: "Image generation is not configured" }, 503);
+    }
+
+    const authorization = await authorizeCatalogueEditor(
+      req.headers.get("Authorization"),
+      (jwt) => createClient(supabaseUrl, supabaseAnonKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: { headers: { Authorization: `Bearer ${jwt}` } },
+      }),
+    );
+    if (!authorization.ok) {
+      const error = authorization.reason === "unauthenticated"
+        ? "Authentication required"
+        : authorization.reason === "forbidden"
+        ? "Catalogue editor access required"
+        : "Authorization could not be verified";
+      return jsonResponse({ success: false, error }, authorization.status);
+    }
+
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) {
-      throw new Error("LOVABLE_API_KEY is not configured");
+      return jsonResponse({ success: false, error: "Image generation is not configured" }, 503);
     }
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    let productId: string | undefined;
-    let batchSize = 10;
-    let offset = 0;
+    let requestBody: unknown;
     try {
-      const body = await req.json();
-      productId = body?.productId;
-      if (body?.batchSize) batchSize = Math.min(Number(body.batchSize), 20);
-      if (body?.offset) offset = Number(body.offset);
+      requestBody = await req.json();
     } catch {
-      // No body = process all
+      return jsonResponse({ success: false, error: "A JSON request body is required" }, 400);
     }
-
-    // Count total remaining first (for non-single-product requests)
-    let totalRemaining = 0;
-    if (!productId) {
-      const { count } = await supabase
-        .from("products")
-        .select("id", { count: "exact", head: true })
-        .is("thumbnail_url", null);
-      totalRemaining = count ?? 0;
+    const parsedRequest = parseImageGenerationRequest(requestBody);
+    if (!parsedRequest.ok) {
+      return jsonResponse({ success: false, error: parsedRequest.error }, 400);
     }
+    const { productId, batchSize } = parsedRequest.value;
 
-    // Fetch products that need images
+    // Generate only for active, public, unassigned products because the
+    // product-assets bucket serves public URLs. Never overwrite existing art.
     let query = supabase
       .from("products")
       .select(`
         id, name, name_en, item_code, slug,
-        thumbnail_url,
+        thumbnail_url, status, is_public, brand_id,
+        product_images(id),
         product_category_map(
           is_primary,
           product_categories(name)
@@ -100,19 +130,20 @@ serve(async (req) => {
         )
       `);
 
-    if (productId) {
-      query = query.eq("id", productId);
-    } else {
-      query = query.is("thumbnail_url", null).range(offset, offset + batchSize - 1);
-    }
+    query = query
+      .eq("status", "active")
+      .eq("is_public", true)
+      .is("brand_id", null)
+      .is("thumbnail_url", null);
+    if (productId) query = query.eq("id", productId);
 
-    const { data: products, error: fetchError } = await query;
+    const { data: candidates, error: fetchError } = await query;
     if (fetchError) throw new Error(`Fetch error: ${fetchError.message}`);
+    const withoutImages = (candidates ?? []).filter(isEligibleImageTarget);
+    const totalRemaining = withoutImages.length;
+    const products = productId ? withoutImages.slice(0, 1) : withoutImages.slice(0, batchSize);
     if (!products || products.length === 0) {
-      return new Response(
-        JSON.stringify({ success: true, processed: 0, failed: 0, remaining: 0, results: [], message: "No products need images" }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
+      return jsonResponse({ success: true, processed: 0, failed: 0, remaining: 0, results: [], message: "No products need images" });
     }
 
     const results: Array<{ productId: string; productName: string; url?: string; thumbUrl?: string; status: string; error?: string }> = [];
@@ -171,23 +202,12 @@ serve(async (req) => {
         const aiData = await aiResponse.json();
         const imageDataUrl =
           aiData.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-
-        if (!imageDataUrl) {
-          throw new Error("No image returned from AI");
-        }
-
-        // Convert base64 data URL to Uint8Array
-        const base64 = imageDataUrl.split(",")[1];
-        const binaryString = atob(base64);
-        const bytes = new Uint8Array(binaryString.length);
-        for (let i = 0; i < binaryString.length; i++) {
-          bytes[i] = binaryString.charCodeAt(i);
-        }
-
-        const contentType = "image/jpeg";
+        const generatedImage = decodeGeneratedImageDataUrl(imageDataUrl);
+        if (!generatedImage.ok) throw new Error(generatedImage.error);
+        const { bytes, contentType, extension } = generatedImage.value;
 
         // Upload primary image
-        const primaryPath = `images/${pid}/ai-primary.jpg`;
+        const primaryPath = `images/${pid}/ai-primary.${extension}`;
         const { error: uploadError } = await supabase.storage
           .from("product-assets")
           .upload(primaryPath, bytes, {
@@ -201,14 +221,17 @@ serve(async (req) => {
         }
 
         // Upload same image as thumb
-        const thumbPath = `images/${pid}/ai-thumb.jpg`;
-        await supabase.storage
+        const thumbPath = `images/${pid}/ai-thumb.${extension}`;
+        const { error: thumbUploadError } = await supabase.storage
           .from("product-assets")
           .upload(thumbPath, bytes, {
             contentType,
             cacheControl: "31536000",
             upsert: true,
           });
+        if (thumbUploadError) {
+          throw new Error(`Thumbnail upload error: ${thumbUploadError.message}`);
+        }
 
         // Get public URLs
         const { data: primaryUrlData } = supabase.storage
@@ -221,23 +244,21 @@ serve(async (req) => {
           .getPublicUrl(thumbPath);
         const thumbUrl = thumbUrlData.publicUrl;
 
-        // Update thumbnail_url on product
-        await supabase
-          .from("products")
-          .update({ thumbnail_url: thumbUrl })
-          .eq("id", pid);
-
-        // Insert/update product_images
+        // Add the display image before pointing the catalogue thumbnail at it.
         const { error: imgError } = await supabase.from("product_images").insert({
           product_id: pid,
           url: primaryUrl,
           sort_order: 0,
           is_primary: true,
-          alt_text: `${productName} — product image`,
+          alt_text: `AI-generated illustrative image of ${productName}`,
         });
-        if (imgError && !imgError.message.includes("duplicate")) {
-          console.warn(`product_images insert warning for ${pid}:`, imgError.message);
-        }
+        if (imgError) throw new Error(`Product image record error: ${imgError.message}`);
+
+        const { error: productUpdateError } = await supabase
+          .from("products")
+          .update({ thumbnail_url: thumbUrl })
+          .eq("id", pid);
+        if (productUpdateError) throw new Error(`Product thumbnail update error: ${productUpdateError.message}`);
 
         results.push({ productId: pid, productName, url: primaryUrl, thumbUrl, status: "success" });
         processed++;

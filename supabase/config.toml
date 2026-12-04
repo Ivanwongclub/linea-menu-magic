@@ -1,7 +1,7 @@
 project_id = "otkuqwpsgxzlaxbclbfi"
 
 [functions.generate-product-images]
-verify_jwt = false
+verify_jwt = true
 
 [functions.bootstrap-demo-user]
 verify_jwt = false

@@ -73,7 +73,8 @@ export default function ProductCatalogTab({ onOpenEditor }: ProductCatalogTabPro
         ),
         product_tag_map(
           product_tags(id, name, slug, color)
-        )
+        ),
+        product_images(id, url, sort_order, alt_text, is_primary)
       `)
       .order("sort_order", { ascending: false });
 
@@ -110,6 +111,8 @@ export default function ProductCatalogTab({ onOpenEditor }: ProductCatalogTabPro
               color: (t!.color as "black" | "gray" | "white") ?? "black",
             }));
 
+          const images = (row.product_images as Record<string, unknown>[]) ?? [];
+
           return {
             id: row.id as string,
             item_code: (row.item_code as string) ?? "",
@@ -118,6 +121,7 @@ export default function ProductCatalogTab({ onOpenEditor }: ProductCatalogTabPro
             slug: row.slug as string,
             status: row.status as Product["status"],
             is_public: row.is_public as boolean,
+            brand_id: row.brand_id as string | null,
             is_customizable: row.is_customizable as boolean,
             thumbnail_url: row.thumbnail_url as string | undefined,
             model_url: row.model_url as string | undefined,
@@ -127,6 +131,13 @@ export default function ProductCatalogTab({ onOpenEditor }: ProductCatalogTabPro
             categories,
             primary_category: primaryCategory,
             tags,
+            images: images.map((image) => ({
+              id: image.id as string,
+              url: image.url as string,
+              sort_order: image.sort_order as number,
+              alt_text: image.alt_text as string | undefined,
+              is_primary: image.is_primary as boolean,
+            })),
           } as Product;
         })
       );
@@ -295,7 +306,9 @@ export default function ProductCatalogTab({ onOpenEditor }: ProductCatalogTabPro
         )}
 
         <GenerateAIImagesButton
-          productCount={allProducts.filter((p) => !p.thumbnail_url).length}
+          productCount={allProducts.filter((p) =>
+            p.status === "active" && p.is_public && !p.brand_id && !p.thumbnail_url && !p.images?.length
+          ).length}
           onComplete={fetchAll}
         />
 
@@ -470,13 +483,19 @@ function GenerateAIImagesButton({
 
     try {
       while (hasMore) {
+        const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError || !session?.access_token) {
+          throw new Error("Sign in again before generating catalogue images.");
+        }
+
         const res = await fetch(
           `${ENV.SUPABASE_URL}/functions/v1/generate-product-images`,
           {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              Authorization: `Bearer ${ENV.SUPABASE_KEY}`,
+              apikey: ENV.SUPABASE_KEY,
+              Authorization: `Bearer ${session.access_token}`,
             },
             body: JSON.stringify({ batchSize: 10 }),
           },
@@ -489,7 +508,9 @@ function GenerateAIImagesButton({
         totalFailed += data.failed || 0;
         setProgress({ done: totalProcessed, total: productCount });
 
-        hasMore = (data.remaining ?? 0) > 0;
+        // Stop after the first failed batch so a persistent bad product cannot
+        // cause an endless loop. A later explicit retry will pick up unfilled rows.
+        hasMore = (data.remaining ?? 0) > 0 && (data.failed ?? 0) === 0;
       }
 
       toast.success(
