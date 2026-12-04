@@ -228,16 +228,17 @@ test("paint appearance preview accepts parts, printed text and zones but exclude
     ...emptyRecipe(),
     layers: [
       { id: "text", kind: "text", relief: { type: "printed", depth_mm: 0, bevel_mm: 0 }, appearance: { mode: "part", finish_id: null, custom: null } },
+      { id: "hidden-text", kind: "text", visible: false, appearance: { mode: "part", finish_id: null, custom: null } },
       { id: "raster", kind: "logo", relief: null, appearance: { mode: "part", finish_id: null, custom: null } },
     ],
     zones: [{ ...newZone("zone", "Zone", "groups"), groups: [2] }],
   };
   const resolution = resolveBulkFinishTargets(
-    [target("part", "1"), target("layer", "text"), target("layer", "raster"), target("zone", "zone"), target("group", "g")],
+    [target("part", "1"), target("layer", "text"), target("layer", "hidden-text"), target("layer", "raster"), target("zone", "zone"), target("group", "g")],
     { id: "paint-finish", processCode: "PAINT" }, groups, [], recipe, new Set(["raster"]),
   );
   assert.deepEqual(resolution.eligible, [target("part", "1"), target("layer", "text"), target("zone", "zone")]);
-  assert.deepEqual(resolution.excluded.map(item => item.reason), ["raster_ink", "unsupported_target"]);
+  assert.deepEqual(resolution.excluded.map(item => item.reason), ["hidden", "raster_ink", "unsupported_target"]);
 });
 
 test("official finish assignment preserves catalogue identity and is one undoable mixed-target transaction", () => {

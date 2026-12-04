@@ -207,7 +207,9 @@ export function resolveBulkFinishTargets(
       continue;
     }
     if (target.kind === "layer") {
-      if (!recipe.layers.some(layer => layer.id === target.id)) excluded.push({ target, reason: "target_unavailable" });
+      const layer = recipe.layers.find(item => item.id === target.id);
+      if (!layer) excluded.push({ target, reason: "target_unavailable" });
+      else if (layer.visible === false) excluded.push({ target, reason: "hidden" });
       else if (finish.processCode === "PAINT" && rasterLayerIds.has(target.id)) excluded.push({ target, reason: "raster_ink" });
       else eligible.push(target);
       continue;
