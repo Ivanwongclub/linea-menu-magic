@@ -100,6 +100,10 @@ serve(async (req) => {
     }
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
+    // Internal Docker hostnames must never be saved as browser-facing URLs.
+    const publicStorage = createClient(Deno.env.get("SUPABASE_PUBLIC_URL") || supabaseUrl,
+      Deno.env.get("SUPABASE_ANON_KEY") || supabaseServiceKey,
+      { auth: { persistSession: false, autoRefreshToken: false } });
 
     let requestBody: unknown;
     try {
@@ -234,12 +238,12 @@ serve(async (req) => {
         }
 
         // Get public URLs
-        const { data: primaryUrlData } = supabase.storage
+        const { data: primaryUrlData } = publicStorage.storage
           .from("product-assets")
           .getPublicUrl(primaryPath);
         const primaryUrl = primaryUrlData.publicUrl;
 
-        const { data: thumbUrlData } = supabase.storage
+        const { data: thumbUrlData } = publicStorage.storage
           .from("product-assets")
           .getPublicUrl(thumbPath);
         const thumbUrl = thumbUrlData.publicUrl;

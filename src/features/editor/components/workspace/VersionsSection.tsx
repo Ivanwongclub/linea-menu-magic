@@ -51,7 +51,7 @@ export function VersionsSection({ designId, product, finish, sizeVariant, colour
       const row = await saveVersion.mutateAsync({
         label,
         recipe,
-        snapshot: buildSnapshot({ product, finish, sizeVariant, colour, baseColour: recipe.base_colour, savedAt: new Date().toISOString() }),
+        snapshot: buildSnapshot({ product, finish, sizeVariant, colour, baseColour: recipe.base_colour, baseColourHex: recipe.base_colour_hex, partColours: recipe.part_colours, baseGradient: recipe.base_gradient, partGradients: recipe.part_gradients, paintGroups: recipe.paint_groups, savedAt: new Date().toISOString() }),
       });
       setLabel("");
       setLoadedId(row.id);
@@ -61,13 +61,21 @@ export function VersionsSection({ designId, product, finish, sizeVariant, colour
   };
 
   const onReload = async (version: DesignVersionRow) => {
+    const { hydratedFor, localModel } = useEditorStore.getState();
+    const localModelUrl = localModel?.url;
+    const isCurrentContext = () => {
+      const current = useEditorStore.getState();
+      return current.hydratedFor === hydratedFor && current.localModel?.url === localModelUrl;
+    };
     setError(null);
     setReloadingId(version.id);
     try {
-      loadRecipe(await fetchVersionRecipe(version.id));
+      const versionRecipe = await fetchVersionRecipe(version.id);
+      if (!isCurrentContext()) return;
+      loadRecipe(versionRecipe);
       setLoadedId(version.id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (isCurrentContext()) setError(e instanceof Error ? e.message : String(e));
     } finally {
       setReloadingId(null);
     }

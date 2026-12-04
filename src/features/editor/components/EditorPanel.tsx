@@ -1,3 +1,4 @@
+import { useEditorStore } from "../store/useEditorStore";
 import { useState, type ReactNode } from "react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
@@ -7,7 +8,6 @@ import { useI18n } from "@/features/i18n/I18nProvider";
 import { FinishSwatch } from "@/features/finishes/FinishSwatch";
 import { FinishSelectionPicker } from "@/features/finishes/FinishSelectionPicker";
 import { finishAxisLine, finishMarketingName } from "@/features/finishes/finishAxisLine";
-import { useEditorStore } from "../store/useEditorStore";
 import { tradeLigne } from "../lib/ligne";
 import { processThresholds } from "../lib/manufacturing";
 import { LayersDock } from "./workspace/LayersDock";
@@ -18,6 +18,8 @@ import { OutputDock, type OutputSection } from "./workspace/OutputDock";
 import { VersionsSection } from "./workspace/VersionsSection";
 import type { PickerFinish } from "../hooks/useFinishOptions";
 import type { EditorColour, EditorProduct, EditorSizeVariant } from "../hooks/useEditorProduct";
+import { ModelColourControl } from "./ModelColourControl";
+import { OutlineModule } from "./OutlineModule";
 import { ColourPalette } from "./ColourPalette";
 
 interface EditorPanelProps {
@@ -27,9 +29,12 @@ interface EditorPanelProps {
   finishOptions: PickerFinish[];
   selectedFinish: PickerFinish | null;
   onSelectFinish: (finish: PickerFinish) => void;
-  colours: EditorColour[];
   selectedColour: EditorColour | null;
+  colours: EditorColour[];
   onSelectColour: (colour: EditorColour) => void;
+  localModelName?: string;
+  appearanceMode?: "source" | "finish" | "colour";
+  onAppearanceModeChange?: (mode: "source" | "finish" | "colour") => void;
   /** Phase 7: the design versions belong to. Null on the anonymous `/new` path, which has nothing to version yet. */
   designId?: string | null;
   alternateModel?: boolean;
@@ -65,28 +70,42 @@ export function EditorPanel({
   finishOptions,
   selectedFinish,
   onSelectFinish,
-  colours,
   selectedColour,
+  colours,
   onSelectColour,
+  localModelName,
+  appearanceMode,
+  onAppearanceModeChange,
   designId = null,
   alternateModel = false,
 }: EditorPanelProps) {
   const { t, language } = useI18n();
+  const modelSizeMm = useEditorStore((s) => s.modelSizeMm);
   const [pickerOpen, setPickerOpen] = useState(false);
   // E2 U11: on a phone this column is a sheet with three segments, so each
   // part of it renders only when its segment is showing. On a desk `showsTab`
   // is true for all three and the panel is the column it has always been.
   const workspace = useWorkspace();
   const layers = useEditorStore((s) => s.recipe.layers);
-  const baseColour = useEditorStore((s) => s.recipe.base_colour ?? null);
+  const baseColour = useEditorStore(s => s.recipe.base_colour);
+  const baseHex = useEditorStore(s => s.recipe.base_colour_hex);
   const setBaseColour = useEditorStore((s) => s.setBaseColour);
   const selectedVariant = product.size_variants.find((v) => v.id === sizeVariantId) ?? null;
-  const faceDiameterMm = selectedVariant?.size_primary_mm ?? product.size_variants[0]?.size_primary_mm ?? 10;
+  const local = !!localModelName;
+  const isMetal = appearanceMode ? appearanceMode === "finish" : product.is_metal;
+  const sourceAvailable = useEditorStore((s) => !!s.partsReport?.hasSourceAppearance);
+  const sourceColour = useEditorStore((s) => s.partsReport?.groups[0]?.materials?.[0]?.colour);
+  const materialMode = local || product.is_metal ? "finish" : "colour";
+  const originalColour = appearanceMode === "source" ? sourceColour : isMetal ? selectedFinish?.base_color_hex ?? selectedFinish?.hex_approx : selectedColour?.hex;
+  const materialWarnings = useEditorStore((s) => s.partsReport?.materialWarnings);
+  const materialFiles = useEditorStore((s) => s.modelMaterialOverride?.files ?? s.localModel?.companionFiles);
+  const materialNames = materialFiles?.filter((file) => /\.mtl$/i.test(file.name)).map((file) => file.name).join(", ");
+  const faceDiameterMm = local ? modelSizeMm ?? 10 : selectedVariant?.size_primary_mm ?? product.size_variants[0]?.size_primary_mm ?? 10;
 
   // E2 U8 / standing ruling 1: the dock renders only what it has, and since
   // U7 that is versions alone — the save state is the document bar's. An
   // anonymous design has nothing to version, so no dock is drawn.
-  const outputSections: OutputSection[] = designId
+  const outputSections: OutputSection[] = designId && !local
     ? [
         {
           id: "versions",
@@ -113,10 +132,14 @@ export function EditorPanel({
           <>
         <PanelGroup group="product" title={t("editor.panel.product")}>
           <div className="space-y-0.5">
-            <p className="text-sm font-medium text-foreground">{product.name}</p>
-            <p className="text-xs text-muted-foreground font-mono">{product.item_code}</p>
+            <p className="text-sm font-medium text-foreground" data-testid="active-model-name">{localModelName ?? product.name}</p>
+            {local ? (
+              <p className="text-xs text-muted-foreground">{t("editor.viewport.localModelUnits")}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground font-mono">{product.item_code}</p>
+            )}
           </div>
-          {product.size_variants.length > 0 && (
+          {!local && product.size_variants.length > 0 && (
             <RadioGroup value={sizeVariantId ?? undefined} onValueChange={onSizeVariantChange} className="space-y-2 pt-1">
               {product.size_variants.map((v) => (
                 <div key={v.id} className="flex items-center gap-2" data-testid="size-variant" data-variant-id={v.id}>
@@ -130,42 +153,74 @@ export function EditorPanel({
           )}
         </PanelGroup>
 
-        {product.is_metal ? (
-          <PanelGroup group="finish" title={t("editor.panel.finish")}>
-            {selectedFinish ? (
-              <div className="flex gap-3">
-                <FinishSwatch finish={selectedFinish} className="w-14 h-14 shrink-0 border border-border" />
-                <div className="space-y-0.5 min-w-0">
-                  <p className="text-sm text-foreground truncate">{finishMarketingName(selectedFinish, language)}</p>
-                  <p className="text-xs text-muted-foreground">{finishAxisLine(selectedFinish, language)}</p>
-                </div>
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">{t("editor.finish.noneAvailable")}</p>
-            )}
-            <p className="text-xs text-muted-foreground">{t("editor.finish.swatchDisclaimer")}</p>
-            {finishOptions.length > 0 && (
-              <Button data-testid="change-finish" variant="outline" size="sm" className="rounded-none text-xs tracking-[0.05em]" onClick={() => setPickerOpen(true)}>
-                {t("editor.finish.changeFinish")}
-              </Button>
-            )}
-          </PanelGroup>
-        ) : null}
+        {sourceAvailable && (
+          <div className="flex border border-border" role="group" aria-label={t("editor.appearance.label")} data-testid="local-model-appearance">
+            {(["source", materialMode] as const).map((mode) => {
+              const active = mode === "source" ? appearanceMode === "source" : appearanceMode !== "source";
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  data-testid={mode === "source" ? "local-model-source" : "local-model-finish"}
+                  aria-pressed={active}
+                  onClick={() => onAppearanceModeChange?.(mode)}
+                  className={`flex-1 px-3 py-2 text-xs ${active ? "bg-foreground text-background" : "text-foreground hover:bg-secondary"}`}
+                >
+                  {t(mode === "source" ? "editor.panel.source" : "editor.panel.finish")}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <PanelGroup group="colour" title={t("editor.panel.colour")}>
           <ColourPalette colours={product.is_metal ? [] : colours} selectedId={selectedColour?.id ?? null}
-            custom={baseColour} onSelect={onSelectColour} onCustom={setBaseColour} />
+            custom={baseColour ?? (baseHex ? { hex: baseHex, pantone: null } : null)} onSelect={onSelectColour} onCustom={setBaseColour} />
+        </PanelGroup>
+
+        <PanelGroup group={appearanceMode === "source" ? "source" : "finish"} title={t(appearanceMode === "source" ? "editor.panel.source" : "editor.panel.finish")}>
+          {appearanceMode === "source" ? (
+            <p className="text-xs text-muted-foreground">{t("editor.panel.sourceHint")}</p>
+          ) : (
+            <>
+              {selectedFinish ? (
+                <div className="flex gap-3">
+                  <FinishSwatch finish={selectedFinish} className="w-14 h-14 shrink-0 border border-border" />
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-sm text-foreground truncate">{finishMarketingName(selectedFinish, language)}</p>
+                    <p className="text-xs text-muted-foreground">{finishAxisLine(selectedFinish, language)}</p>
+                  </div>
+                </div>
+              ) : isMetal ? (
+                <p className="text-xs text-muted-foreground">{t("editor.finish.noneAvailable")}</p>
+              ) : null}
+              {isMetal && <p className="text-xs text-muted-foreground">{t("editor.finish.swatchDisclaimer")}</p>}
+              {finishOptions.length > 0 && (
+                <Button data-testid="change-finish" variant="outline" size="sm" className="rounded-none text-xs tracking-[0.05em]" onClick={() => setPickerOpen(true)}>
+                  {t("editor.finish.changeFinish")}
+                </Button>
+              )}
+            </>
+          )}
+          <ModelColourControl global originalHex={originalColour} sourceAppearance={appearanceMode === "source"} />
+        </PanelGroup>
+        {sourceAvailable && materialNames && <p className="text-xs text-muted-foreground" role="status" data-testid="model-material-status">{t("editor.viewport.materialsLoaded", { names: materialNames })}</p>}
+        {!!materialWarnings?.length && <p className="text-xs text-amber-700" data-testid="model-material-warnings">{materialWarnings.join(" · ")}</p>}
+
+        {/* Outline is edge chrome, not fill: keep it out of finish/colour. */}
+        <PanelGroup group="outline" title={t("editor.outline.title")}>
+          <OutlineModule />
         </PanelGroup>
 
         {/* E2 U5: what is on the part — branding, zones and the model's own
             parts (6b R1) — in one dock with a height of its own, so what
             follows it is not what follows a 33-row list. */}
         <LayersDock
-          reference={alternateModel ? null : product.model_branding_reference}
-          alternateModel={alternateModel}
-          scaleFactor={product.model_scale_factor}
+          reference={local || alternateModel ? null : product.model_branding_reference}
+          scaleFactor={local ? 1 : product.model_scale_factor}
+          alternateModel={alternateModel && !local}
           process={processThresholds(selectedFinish?.process, language)}
           faceDiameterMm={faceDiameterMm}
-          markedGroupIndices={product.model_branding_group_indices ?? []}
+          markedGroupIndices={local || alternateModel ? [] : product.model_branding_group_indices ?? []}
         />
 
         {/* E2 U8: the socket, with Phase 7's versions in it. */}

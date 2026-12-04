@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Check, Eye, EyeOff, Focus, Pencil, X } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
-import { cn } from "@/lib/utils";
 import { selectHiddenGroups, selectSelectedPartIndex, useEditorStore } from "../store/useEditorStore";
-import { DOCK_ROW_PX, VIRTUALISE_ABOVE, rowWindow, type RowWindow } from "../lib/rowWindow";
+import { VIRTUALISE_ABOVE, rowWindow, type RowWindow } from "../lib/rowWindow";
 import { DockSection } from "./workspace/DockSection";
+import { PartRow } from "./PartRow";
 import { partDisplayName } from "../lib/partNames";
 import { matchesPart } from "../lib/modelParts";
 
@@ -43,18 +42,27 @@ export function PartsGroup({
   const hidden = useEditorStore(preview ? (s) => s.previewHiddenParts : selectHiddenGroups);
   const originalLettering = useEditorStore((s) => s.recipe.view.original_lettering === true);
   const toggleHiddenGroup = useEditorStore((s) => s.toggleHiddenGroup);
-  const isolatePart = useEditorStore((s) => s.isolatePart);
+  const isolatePart = useEditorStore(s => s.toggleIsolatePart);
+  const isolatedPart = useEditorStore(s => s.isolatedPartIndex);
   const renamePart = useEditorStore((s) => s.renamePart);
   const partNames = useEditorStore((s) => s.recipe.part_names);
   const setOriginalLettering = useEditorStore((s) => s.setOriginalLettering);
   const select = useEditorStore((s) => s.select);
   const selectedPart = useEditorStore(selectSelectedPartIndex);
+  const matchedParts = useEditorStore((s) => s.matchedPartIndices);
+  const hoveredPart = useEditorStore((s) => s.hoveredPartIndex);
+  const setHoveredPart = useEditorStore((s) => s.setHoveredPart);
+  useEffect(() => {
+    if (!open) setHoveredPart(null);
+    return () => setHoveredPart(null);
+  }, [open, setHoveredPart]);
 
+  const paintGroups = useEditorStore(s => s.recipe.paint_groups);
+  const grouped = new Set((paintGroups ?? []).flatMap(group => group.members.filter(member => member.kind === "part").map(member => Number(member.id))));
   const marked = new Set(markedGroupIndices);
-  const groups = (report?.groups ?? []).filter((group) => !marked.has(group.sourceIndex));
+  const groups = (report?.groups ?? []).filter((group) => !marked.has(group.sourceIndex) && !grouped.has(group.index));
   const hiddenSet = new Set(hidden);
   const hiddenCount = groups.filter((group) => matchesPart(group, hiddenSet)).length + (originalLettering ? 0 : marked.size > 0 ? 1 : 0);
-  const enabledParts = (report?.groups ?? []).filter((part) => !matchesPart(part, hiddenSet));
 
   const list = useRef<HTMLUListElement>(null);
   const [window_, setWindow] = useState<RowWindow>(() => rowWindow(0, 0, 0));
@@ -91,7 +99,7 @@ export function PartsGroup({
     <DockSection
       testId="parts-group"
       toggleTestId="parts-toggle"
-      title={t("editor.parts.title")}
+      title={t(grouped.size ? "editor.groups.ungroupedParts" : "editor.parts.title")}
       count={groups.length + (markedGroupIndices.length > 0 ? 1 : 0)}
       open={open}
       onToggle={onToggle}
@@ -129,136 +137,29 @@ export function PartsGroup({
             key={group.index}
             testId="part-row"
             index={group.index}
-            name={partDisplayName(group.index, group.name, preview ? undefined : partNames, group)}
+            name={partDisplayName(group.index, group.name, partNames)}
             detail={t("editor.parts.faceCount", { count: group.faces })}
             visible={!matchesPart(group, hiddenSet)}
-            selected={selectedPart === group.index}
-            onSelect={() => select({ kind: "part", id: String(group.index) })}
+            selected={selectedPart === group.index || matchedParts.includes(group.index)}
+            hovered={hoveredPart === group.index}
+            onHover={() => setHoveredPart(!matchesPart(group, hiddenSet) ? group.index : null)}
+            onHoverEnd={() => {
+              if (useEditorStore.getState().hoveredPartIndex === group.index) setHoveredPart(null);
+            }}
+            onSelect={() => {
+              const tool = useEditorStore.getState();
+              select(tool.eyedropperArmed || tool.paintBucketArmed || tool.eraserArmed || tool.sameColourArmed || tool.isolateToolArmed || selectedPart !== group.index ? { kind: "part", id: String(group.index) } : null);
+            }}
+            onDoubleSelect={() => select({ kind: "part", id: String(group.index) })}
             onToggle={() => toggleHiddenGroup(group.index, preview)}
-            isolated={enabledParts.length === 1 && enabledParts[0].index === group.index && (report?.groups.length ?? 0) > 1}
-            onIsolate={() => isolatePart(group.index, preview)}
+            isolated={isolatedPart === group.index}
+            onIsolate={() => preview ? useEditorStore.getState().isolatePart(group.index, true) : isolatePart(group.index)}
             onRename={preview ? undefined : (name) => renamePart(group.index, name)}
           />
         ))}
         {window_.padBottomPx > 0 && <li aria-hidden="true" style={{ height: window_.padBottomPx }} />}
-        {groups.length === 0 && markedGroupIndices.length === 0 && <li className="py-1 text-xs text-muted-foreground">{t("editor.parts.empty")}</li>}
+        {groups.length === 0 && markedGroupIndices.length === 0 && <li className="py-1 text-xs text-muted-foreground">{t(grouped.size ? "editor.groups.allPartsGrouped" : "editor.parts.empty")}</li>}
       </ul>
     </DockSection>
-  );
-}
-
-function PartRow({
-  testId,
-  index,
-  name,
-  detail,
-  visible,
-  selected,
-  onSelect,
-  onToggle,
-  onRename,
-  isolated = false,
-  onIsolate,
-}: {
-  testId: string;
-  index?: number;
-  name: string;
-  detail: string;
-  visible: boolean;
-  selected?: boolean;
-  /** The lettering row is the recipe's, not one of the model's parts: it has nothing to select. */
-  onSelect?: () => void;
-  onToggle: () => void;
-  onRename?: (name: string) => void;
-  isolated?: boolean;
-  onIsolate?: () => void;
-}) {
-  const { t } = useI18n();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(name);
-
-  useEffect(() => {
-    if (!editing) setDraft(name);
-  }, [editing, name]);
-
-  const beginRename = () => {
-    setDraft(name);
-    setEditing(true);
-  };
-  const saveRename = () => {
-    onRename?.(draft);
-    setEditing(false);
-  };
-  return (
-    // A fixed height, because past 50 rows a row's place in the list is
-    // arithmetic (`lib/rowWindow`), not something the browser lays out.
-    <li
-      style={{ height: DOCK_ROW_PX }}
-      className={cn(
-        "flex items-center gap-2 border-b border-l-2 border-border px-2",
-        selected ? "border-l-foreground bg-secondary" : "border-l-transparent",
-      )}
-      data-testid={testId}
-      data-index={index}
-      data-visible={visible}
-      data-selected={selected}
-    >
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        {onSelect ? (
-          editing ? (
-            <input
-              autoFocus
-              value={draft}
-              data-testid="part-name-input"
-              aria-label={t("editor.parts.renameInput", { name })}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") saveRename();
-                if (event.key === "Escape") setEditing(false);
-              }}
-              className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none"
-            />
-          ) : (
-            <button type="button" data-testid="part-select" aria-pressed={selected} onClick={onSelect} className="min-w-0 flex-1 truncate text-left text-xs text-foreground">
-              {name}
-            </button>
-          )
-        ) : (
-          <span className="min-w-0 flex-1 truncate text-xs text-foreground">{name}</span>
-        )}
-        <span className="shrink-0 text-[10px] text-muted-foreground">{detail}</span>
-        {onRename && (
-          editing ? (
-            <>
-              <button type="button" data-testid="part-rename-save" aria-label={t("editor.parts.saveName")} onClick={saveRename} className="shrink-0 text-muted-foreground hover:text-foreground">
-                <Check className="h-3.5 w-3.5" strokeWidth={1.5} />
-              </button>
-              <button type="button" data-testid="part-rename-cancel" aria-label={t("editor.parts.cancelRename")} onClick={() => setEditing(false)} className="shrink-0 text-muted-foreground hover:text-foreground">
-                <X className="h-3.5 w-3.5" strokeWidth={1.5} />
-              </button>
-            </>
-          ) : (
-            <button type="button" data-testid="part-rename" aria-label={t("editor.parts.rename", { name })} onClick={beginRename} className="shrink-0 text-muted-foreground hover:text-foreground">
-              <Pencil className="h-3.5 w-3.5" strokeWidth={1.5} />
-            </button>
-          )
-        )}
-        {onIsolate && (
-          <button type="button" data-testid="part-isolate" aria-pressed={isolated} aria-label={t(isolated ? "editor.parts.restoreAll" : "editor.parts.isolate", { name })} onClick={onIsolate} className={cn("shrink-0 text-muted-foreground hover:text-foreground", isolated && "text-foreground")}>
-            <Focus className="h-3.5 w-3.5" strokeWidth={1.5} />
-          </button>
-        )}
-      </div>
-      <button
-        type="button"
-        data-testid="part-visibility"
-        aria-pressed={visible}
-        aria-label={t(visible ? "editor.parts.hide" : "editor.parts.show", { name })}
-        onClick={onToggle}
-        className="shrink-0 text-muted-foreground hover:text-foreground"
-      >
-        {visible ? <Eye className="h-3.5 w-3.5" strokeWidth={1.5} /> : <EyeOff className="h-3.5 w-3.5" strokeWidth={1.5} />}
-      </button>
-    </li>
   );
 }

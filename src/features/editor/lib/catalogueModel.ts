@@ -1,6 +1,6 @@
 import { Group, Loader, Mesh, SkinnedMesh } from "three";
-import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { fetchLocalProductModel, localProductModelRequestUrl } from "../../../lib/productModelEndpoint";
+import { groupFromModelData, ModelFileLoader, validateModelSurfaces } from "./ModelFileLoader.ts";
 import { disposePreviewScene, loadPreviewModel, PreviewFileError, selectModelFile } from "./localModelPreview";
 
 const BUNDLE_SUFFIX = ".obj.zip";
@@ -36,6 +36,7 @@ export function formatLabel(format: ModelFormat, path: string) {
 /** Uploaded models enter the editor as a flat, ordered list of static mesh parts. */
 function flattenGlb(scene: Group): Group {
   const root = new Group();
+  root.userData.hasSourceMaterials = true;
   scene.updateWorldMatrix(true, true);
   scene.traverse((object) => {
     if (!(object instanceof Mesh)) return;
@@ -53,10 +54,13 @@ function flattenGlb(scene: Group): Group {
 
 async function parseCatalogueFiles(files: File[], model: File): Promise<Group> {
   if (files.length === 1 && modelExtension(model.name) === ".obj") {
-    return new OBJLoader().parse(await model.text());
+    return groupFromModelData(await model.text(), "obj");
   }
   const { scene } = await loadPreviewModel(files);
-  if (modelExtension(model.name) !== ".glb") return scene as Group;
+  if (modelExtension(model.name) !== ".glb") {
+    if (files.some(file => /\.mtl$/i.test(file.name))) scene.userData.hasSourceMaterials = true;
+    return scene as Group;
+  }
   try {
     return flattenGlb(scene as Group);
   } catch (error) {
@@ -69,6 +73,7 @@ export async function prepareCatalogueUpload(files: File[]) {
   const model = selectModelFile(files);
   const scene = await parseCatalogueFiles(files, model);
   try {
+    validateModelSurfaces(scene);
     if (files.length === 1) {
       const extension = modelExtension(model.name);
       const contentType = extension === ".glb" ? "model/gltf-binary" : extension === ".stl" ? "model/stl" : "model/obj";
@@ -92,7 +97,7 @@ export async function prepareCatalogueUpload(files: File[]) {
 
 export async function parseStoredCatalogueModel(data: Blob, path: string): Promise<Group> {
   const extension = modelExtension(path);
-  if (extension === ".obj") return new OBJLoader().parse(await data.text());
+  if (extension === ".obj") return groupFromModelData(await data.text(), "obj");
   if (extension !== BUNDLE_SUFFIX) {
     const file = new File([data], `model${extension}`);
     return parseCatalogueFiles([file], file);
@@ -111,6 +116,9 @@ export async function loadCatalogueModel(url: string, signal?: AbortSignal): Pro
     : url;
   if (requestUrl !== url) {
     return parseStoredCatalogueModel(await fetchLocalProductModel(requestUrl, signal), url);
+  }
+  if ([".obj", ".stl"].includes(modelExtension(url))) {
+    return new ModelFileLoader().loadAsync(url);
   }
   const response = await fetch(requestUrl, { signal });
   if (!response.ok) throw new Error(`Couldn't load the model (${response.status})`);

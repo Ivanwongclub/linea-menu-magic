@@ -6,6 +6,7 @@ import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { CatalogueModelLoader, hasSourceMaterials, modelUnitLabel } from "@/features/editor/lib/catalogueModel";
 import { ProceduralStudio } from "@/features/editor/components/ProceduralStudio";
 import { cornersOf } from "@/features/editor/lib/framing";
+import { hasSourceAppearance } from "@/features/editor/lib/modelMaterials";
 import { decoratedFaceRotation, withSmoothNormals } from "@/features/editor/lib/prepareModel";
 import type { BrandingReference } from "@/features/admin/lib/brandingRecovery";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -127,7 +128,7 @@ function PreviewModel({
   onReport: (report: PreviewSceneReport) => void;
 }) {
   const source = useLoader(CatalogueModelLoader, url);
-  const showSourceMaterials = hasSourceMaterials(url);
+  const showSourceMaterials = hasSourceMaterials(url) || hasSourceAppearance(source);
   const { camera, invalidate } = useThree();
 
   const prepared = useMemo(() => {

@@ -7,7 +7,10 @@
  * No path aliases and no React here: the node unit tests import this file.
  */
 
+import { normalizeHex, normalizePantone, type BaseColour } from "./pantone.ts";
 import type { ZoneMethod, ZonePlane } from "./zones.ts";
+import { normalizeGradient, type ColourGradient } from "./gradient.ts";
+import { normalizePaintGroups, type PaintGroup } from "./paintGroups.ts";
 import { normalizePartNames, type PartNames } from "./partNames.ts";
 
 /** `free` is a logo's placement: centre, width and rotation, no curve (4k R3). */
@@ -34,6 +37,8 @@ export interface LayerPlacement {
 interface LayerCommon {
   id: string;
   visible: boolean;
+  /** 0–1. Absent means fully opaque, so older recipes stay unchanged. */
+  opacity?: number;
   placement: LayerPlacement;
   /**
    * Phase 5 renders and edits it. 4j fills it only from a recovered
@@ -110,6 +115,9 @@ export interface LayerAppearance {
   mode: AppearanceMode;
   finish_id: string | null;
   custom: CustomColour | null;
+  /** Colour tint independent of the layer/zone's material. */
+  colour_hex?: string;
+  gradient?: ColourGradient;
 }
 
 export const DEFAULT_APPEARANCE: LayerAppearance = { mode: "part", finish_id: null, custom: null };
@@ -190,7 +198,17 @@ export interface DraftRecipe {
   finish_id: string | null;
   colour_id: string | null;
   base_colour?: BaseColour;
-  view: { ruler: boolean; original_lettering?: boolean; original_materials?: boolean };
+  /** Independent model colour; absent keeps the selected material's authored colour. */
+  base_colour_hex?: string;
+  /** Independent colour per source mesh index; shared MTLs remain untouched. */
+  part_colours?: Record<string, string>;
+  /** Targets whose colour the eyedropper, bucket, and sliders must not change. `all` is the whole model. */
+  colour_locks?: string[];
+  base_gradient?: ColourGradient;
+  part_gradients?: Record<string, ColourGradient>;
+  /** Colour groups share one fill over their combined footprint; meshes stay separate. */
+  paint_groups?: PaintGroup[];
+  view: { original_materials?: boolean; ruler: boolean; original_lettering?: boolean; model_appearance_mode?: "source" | "finish" | "colour"; /** Temporary imports only; never written to catalogue drafts. */ local_appearance_mode?: "source" | "finish" | "colour" };
   layers: Layer[];
   /** Phase 6b R1: OBJ groups the buyer has hidden; hiding never deletes geometry. */
   hidden_groups?: number[];
@@ -200,8 +218,28 @@ export interface DraftRecipe {
   zones?: Zone[];
 }
 
+/** A second layer on the other side of the face centre line. X and rotation flip; the words and the artwork stay. */
+export function mirroredLayer(layer: Layer, id: string): Layer {
+  const copy = JSON.parse(JSON.stringify(layer)) as Layer;
+  copy.id = id;
+  copy.placement = {
+    ...copy.placement,
+    centre_mm: { x: -layer.placement.centre_mm.x, y: layer.placement.centre_mm.y },
+    rotation_deg: -layer.placement.rotation_deg,
+    arc_position_deg: -layer.placement.arc_position_deg,
+  };
+  return copy;
+}
+
+export function layerOpacity(layer: { opacity?: number }): number {
+  const value = layer.opacity;
+  if (typeof value !== "number" || !Number.isFinite(value)) return 1;
+  return Math.min(1, Math.max(0, value));
+}
+
 export interface LayerPatch {
   visible?: boolean;
+  opacity?: number;
   content?: (Partial<Omit<TextLayer["content"], "font">> & { font?: TextLayer["content"]["font"] }) | Partial<LogoLayer["content"]>;
   style?: Partial<TextLayer["style"]>;
   placement?: Partial<Omit<LayerPlacement, "centre_mm">> & { centre_mm?: LayerPlacement["centre_mm"] };
@@ -259,14 +297,22 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
   const view = isRecord(raw.view) ? raw.view : {};
   const colour = isRecord(raw.base_colour) ? raw.base_colour : {};
   const colourHex = typeof colour.hex === "string" ? normalizeHex(colour.hex) : null;
+  const baseHex = (typeof raw.base_colour_hex === "string" ? normalizeHex(raw.base_colour_hex) : null) ?? colourHex;
   const version = raw.recipe_version;
   const stored = (version === 2 || version === 3) && Array.isArray(raw.layers) ? (raw.layers as Layer[]) : [];
+  const paintGroups = normalizePaintGroups(raw.paint_groups, new Set(stored.map(layer => layer.id)));
   return {
     recipe_version: RECIPE_VERSION,
     size_variant_id: id(raw.size_variant_id),
     finish_id: id(raw.finish_id),
     colour_id: id(raw.colour_id),
-    ...(colourHex ? { base_colour: {
+    ...(baseHex ? { base_colour_hex: baseHex } : {}),
+    ...(isRecord(raw.part_colours) ? { part_colours: Object.fromEntries(Object.entries(raw.part_colours).flatMap(([index, value]) => /^(0|[1-9]\d*)$/.test(index) && typeof value === "string" && normalizeHex(value) ? [[index, normalizeHex(value)!]] : [])) } : {}),
+    ...(() => { const locks = Array.isArray(raw.colour_locks) ? [...new Set((raw.colour_locks as unknown[]).filter((item): item is string => typeof item === "string" && /^(all|(part|layer|zone|group):[\w-]+)$/.test(item)))].slice(0, 64) : []; return locks.length ? { colour_locks: locks } : {}; })(),
+    ...(normalizeGradient(raw.base_gradient) ? { base_gradient: normalizeGradient(raw.base_gradient)! } : {}),
+    ...(isRecord(raw.part_gradients) ? { part_gradients: Object.fromEntries(Object.entries(raw.part_gradients).flatMap(([index, value]) => /^(0|[1-9]\d*)$/.test(index) && normalizeGradient(value) ? [[index, normalizeGradient(value)!]] : [])) } : {}),
+    ...(paintGroups.length ? { paint_groups: paintGroups } : {}),
+    ...(colourHex && baseHex === colourHex ? { base_colour: {
       hex: colourHex,
       pantone: typeof colour.pantone === "string" ? normalizePantone(colour.pantone) : null,
     } } : {}),
@@ -275,11 +321,13 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
     view: {
       ruler: view.ruler === true,
       original_lettering: view.original_lettering === true,
-      ...(view.original_materials === true ? { original_materials: true } : {}),
+      ...(view.original_materials === true ? { original_materials: true, model_appearance_mode: "source" as const } : {}),
+      ...(["source", "finish", "colour"].includes(String(view.model_appearance_mode)) ? { model_appearance_mode: view.model_appearance_mode as "source" | "finish" | "colour" } : {}),
+      ...(["source", "finish", "colour"].includes(String(view.local_appearance_mode)) ? { local_appearance_mode: view.local_appearance_mode as "source" | "finish" | "colour" } : {}),
     },
     layers: stored.map(upgradeLayer),
     hidden_groups: Array.isArray(raw.hidden_groups) ? (raw.hidden_groups as unknown[]).map(Number).filter((n) => Number.isInteger(n) && n >= 0) : [],
-    zones: Array.isArray(raw.zones) ? (raw.zones as Zone[]) : [],
+    zones: Array.isArray(raw.zones) ? (raw.zones as Zone[]).map(zone => zone?.appearance ? { ...zone, appearance: normalizeAppearanceColour(zone.appearance) } : zone) : [],
     ...(Object.keys(normalizePartNames(raw.part_names)).length > 0 ? { part_names: normalizePartNames(raw.part_names) } : {}),
   };
 }
@@ -287,7 +335,23 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
 /** A layer as v3 stores it: relief and appearance both present and agreeing. */
 export function upgradeLayer(layer: Layer): Layer {
   const { relief, appearance } = reconcileAppearance(layerRelief(layer), layerAppearance(layer), "relief");
-  return { ...layer, relief, appearance, fill: null };
+  const opacity = layerOpacity(layer);
+  const next: Layer = { ...layer, relief, appearance: normalizeAppearanceColour(appearance), fill: null };
+  if (opacity < 1) next.opacity = opacity;
+  else delete next.opacity;
+  return next;
+}
+
+function normalizeAppearanceColour(appearance: LayerAppearance): LayerAppearance {
+  if (!("colour_hex" in appearance) && !("gradient" in appearance)) return appearance;
+  const next = { ...appearance };
+  const colour = typeof appearance.colour_hex === "string" ? normalizeHex(appearance.colour_hex) : null;
+  if (colour) next.colour_hex = colour;
+  else delete next.colour_hex;
+  const gradient = normalizeGradient(appearance.gradient);
+  if (gradient) { next.gradient = gradient; delete next.colour_hex; }
+  else delete next.gradient;
+  return next;
 }
 
 /** The recovered placement a new layer starts from (4j, C8); every field it sets is labelled `recovered`. */
@@ -383,6 +447,55 @@ function markEdited(layer: Layer, patch: LayerPatch): Layer["provenance"] {
   return next;
 }
 
+/** What 「複製樣式」 carries: look and relief, never the words or the position. */
+export interface LayerStyleCopy {
+  appearance: LayerAppearance;
+  relief: LayerRelief;
+  opacity: number;
+  /** Present only when the source is text, and applied only onto other text. */
+  text?: { style: TextLayer["style"]; fontKey: string };
+}
+
+function cloneAppearance(appearance: LayerAppearance): LayerAppearance {
+  return {
+    mode: appearance.mode,
+    finish_id: appearance.finish_id,
+    custom: appearance.custom ? { ...appearance.custom } : null,
+    ...(appearance.colour_hex ? { colour_hex: appearance.colour_hex } : {}),
+    ...(appearance.gradient ? { gradient: { ...appearance.gradient, ...(appearance.gradient.brightness ? { brightness: { ...appearance.gradient.brightness } } : {}) } } : {}),
+  };
+}
+
+export function copyLayerStyle(layer: Layer): LayerStyleCopy {
+  return {
+    appearance: cloneAppearance(layerAppearance(layer)),
+    relief: { ...layerRelief(layer) },
+    opacity: layerOpacity(layer),
+    ...(isTextLayer(layer) ? { text: { style: { ...layer.style }, fontKey: layer.content.font.key } } : {}),
+  };
+}
+
+/**
+ * Replace the target's look with the copied one. A raster logo stays printed:
+ * it has no outline to emboss. Text size and font move only between text layers.
+ */
+export function applyLayerStyle(layer: Layer, style: LayerStyleCopy, raster: boolean): Layer {
+  const appearance = cloneAppearance(style.appearance);
+  const relief = { ...style.relief };
+  if (raster) {
+    appearance.mode = "printed";
+    relief.type = "printed";
+  }
+  const reconciled = reconcileAppearance(relief, appearance, "appearance");
+  const next = applyLayerPatch(layer, {
+    opacity: style.opacity,
+    relief: reconciled.relief,
+    appearance: reconciled.appearance,
+    ...(style.text && isTextLayer(layer) ? { style: { ...style.text.style }, content: { font: { source: "bundled", key: style.text.fontKey } } } : {}),
+  });
+  return { ...next, appearance: reconciled.appearance, relief: reconciled.relief };
+}
+
 export function applyLayerPatch<T extends Layer>(layer: T, patch: LayerPatch): T {
   // Relief and appearance are reconciled together (R1): Printed is both.
   const changed = patch.appearance ? "appearance" : "relief";
@@ -394,6 +507,7 @@ export function applyLayerPatch<T extends Layer>(layer: T, patch: LayerPatch): T
   return {
     ...layer,
     ...(patch.visible !== undefined ? { visible: patch.visible } : {}),
+    ...(patch.opacity !== undefined ? { opacity: layerOpacity({ opacity: patch.opacity }) } : {}),
     content: { ...layer.content, ...patch.content },
     style: { ...layer.style, ...patch.style },
     placement: { ...layer.placement, ...patch.placement },
@@ -457,4 +571,3 @@ export function newLogoLayer(
     fill: null,
   };
 }
-import { normalizeHex, normalizePantone, type BaseColour } from "./pantone.ts";

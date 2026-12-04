@@ -22,6 +22,7 @@ import { proposeScaleFactor } from "@/features/admin/lib/objBounds";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { ProductBrandingMarks } from "./ProductBrandingMarks";
 import { ProductModelPreviewSlot, preloadProductModelPreview } from "./ProductModelPreviewSlot";
+import { modelFilesFromDrop } from "@/features/editor/lib/modelImport";
 import type { BrandingReference } from "@/features/admin/lib/brandingRecovery";
 import { MODEL_FILE_ACCEPT, PreviewFileError, selectModelFile } from "@/features/editor/lib/localModelPreview";
 import { modelUnitLabel } from "@/features/editor/lib/catalogueModel";
@@ -53,6 +54,7 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
   const { upload, remove } = useProductModel(productId);
   const { scale, variants, confirmUnitScale, calibrateKnownDimension, calibrateTwoPoint, markUnconfirmed, measureExistingFile } = useProductModelScale(productId, modelStoragePath);
   const inputRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
   const busy = upload.isPending || remove.isPending;
 
   const [referenceVariantId, setReferenceVariantId] = useState<string | null>(null);
@@ -101,7 +103,7 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
     upload.mutate(
       { files, previousPath: modelStoragePath },
       {
-        onSuccess: () => toast.success("3D model uploaded"),
+        onSuccess: (result) => { toast.success("3D model uploaded"); if (result.warnings.length) toast.warning(result.warnings.join(" · ")); },
         onError,
       },
     );
@@ -111,7 +113,8 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
     if (!files.length || busy) return;
     let model: File;
     try {
-      model = selectModelFile(files);
+      const geometry = files.filter(file => /\.(?:obj|stl|glb)$/i.test(file.name));
+      model = geometry.length === 1 && /\.obj$/i.test(geometry[0].name) ? geometry[0] : selectModelFile(files);
     } catch (error) {
       onError(error);
       return;
@@ -125,7 +128,7 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
 
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
-    handleFiles(Array.from(e.dataTransfer.files));
+    void modelFilesFromDrop(e.dataTransfer).then(handleFiles).catch(onError);
   };
 
   const rawBounds = scale.data?.model_raw_bounds ?? null;
@@ -222,6 +225,12 @@ export function ProductModelEditor({ productId, modelStoragePath }: { productId:
           e.target.value = "";
         }}
       />
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => folderRef.current?.click()} data-testid="model-folder-upload">
+        {t("editor.viewport.openFolder")}
+      </Button>
+      <input ref={folderRef} type="file" multiple {...{ webkitdirectory: "" }} className="hidden" data-testid="model-folder-input" onChange={(e) => {
+        handleFiles(Array.from(e.target.files ?? [])); e.target.value = "";
+      }} />
 
       <Dialog open={!!pendingImport} onOpenChange={(open) => !open && setPendingImport(null)}>
         <DialogContent data-testid="model-import-dialog">

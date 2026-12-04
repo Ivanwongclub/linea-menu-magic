@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CookieProvider } from "@/features/cookies/CookieProvider";
 import CookieBanner from "@/features/cookies/CookieBanner";
+import StagingAnalytics from "@/features/analytics/StagingAnalytics";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import RequireBrandAuth from "@/features/auth/RequireBrandAuth";
@@ -81,6 +82,7 @@ const AdminProducts = lazy(loadAdminProducts);
 const AdminProductEditor = lazy(loadAdminProductEditor);
 const AdminTaxonomy = lazy(loadAdminTaxonomy);
 const AdminFinishes = lazy(loadAdminFinishes);
+const ModelPreview = lazy(() => import("./pages/ModelPreview"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -201,10 +203,6 @@ function RouteAndNetworkWarmup() {
   return null;
 }
 
-// ANALYTICS PLACEHOLDER
-// Wire tracking scripts here once consent is granted.
-// Use consent.analytics for GA4, consent.marketing for Meta/LinkedIn.
-
 const App = () => (
   <I18nProvider>
     <CookieProvider>
@@ -214,6 +212,7 @@ const App = () => (
           <Toaster />
           <Sonner />
           <BrowserRouter>
+            <StagingAnalytics />
             <AuthProvider>
               <RouteAndNetworkWarmup />
               <ScrollToTop />
@@ -224,6 +223,7 @@ const App = () => (
                   {/* /admin sits outside the customer-facing Layout (no Header/Footer) —
                       its own shell, its own login, gated on catalogue_editors. */}
                   <Route path="/admin/login" element={<AdminLogin />} />
+                  <Route path="/model-preview" element={withRouteSuspense(<ModelPreview />)} />
                   <Route
                     path="/admin"
                     element={

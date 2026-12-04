@@ -1,5 +1,6 @@
-import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import * as THREE from "three";
+import { groupFromModelData } from "@/features/editor/lib/ModelFileLoader";
+import { modelFormatFromName } from "@/features/editor/lib/modelFormat";
 
 /**
  * `products.model_raw_bounds` — parsed client-side at CMS upload, before any
@@ -18,12 +19,7 @@ export interface ModelRawBounds {
   primary_raw: number;
 }
 
-/** Parses raw OBJ text with `OBJLoader.parse` — no viewer, no DOM canvas. */
-export function parseObjRawBounds(text: string): ModelRawBounds {
-  return measureModelRawBounds(new OBJLoader().parse(text));
-}
-
-export function measureModelRawBounds(group: THREE.Group): ModelRawBounds {
+export function boundsFromGroup(group: THREE.Object3D): ModelRawBounds {
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   const vertex = new THREE.Vector3();
@@ -55,9 +51,22 @@ export function measureModelRawBounds(group: THREE.Group): ModelRawBounds {
   return { min, max, face_axis: faceAxis, primary_raw: primaryRaw };
 }
 
-/** Reads `file` as text and parses its raw bounds. */
+/** Parses raw OBJ text — no viewer, no DOM canvas. */
+export function parseObjRawBounds(text: string): ModelRawBounds {
+  return boundsFromGroup(groupFromModelData(text, "obj"));
+}
+
+/** Reads `file` as OBJ text or STL bytes and parses its raw bounds. */
 export async function parseObjFileRawBounds(file: File): Promise<ModelRawBounds> {
-  return parseObjRawBounds(await file.text());
+  const format = modelFormatFromName(file.name) ?? "obj";
+  const data = format === "stl" ? await file.arrayBuffer() : await file.text();
+  return boundsFromGroup(groupFromModelData(data, format));
+}
+
+export async function parseStoredModelRawBounds(path: string, blob: Blob): Promise<ModelRawBounds> {
+  const format = modelFormatFromName(path) ?? "obj";
+  const data = format === "stl" ? await blob.arrayBuffer() : await blob.text();
+  return boundsFromGroup(groupFromModelData(data, format));
 }
 
 /**

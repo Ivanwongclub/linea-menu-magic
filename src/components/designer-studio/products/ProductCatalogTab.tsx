@@ -487,7 +487,6 @@ function GenerateAIImagesButton({
         if (sessionError || !session?.access_token) {
           throw new Error("Sign in again before generating catalogue images.");
         }
-
         const res = await fetch(
           `${ENV.SUPABASE_URL}/functions/v1/generate-product-images`,
           {

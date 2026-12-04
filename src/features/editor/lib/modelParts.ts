@@ -7,7 +7,7 @@ export interface PartIdentity {
   region?: string;
 }
 
-interface ModelPart extends PartIdentity {
+export interface ModelPart extends PartIdentity {
   mesh: Mesh;
   firstFace: number;
   sourceFaces?: number[];

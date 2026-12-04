@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/features/i18n/I18nProvider";
-import { measureModelRawBounds } from "@/features/admin/lib/objBounds";
+import { boundsFromGroup as measureModelRawBounds } from "@/features/admin/lib/objBounds";
 import { formatLabel, modelFormat, prepareCatalogueUpload } from "@/features/editor/lib/catalogueModel";
 import { MODEL_FILE_ACCEPT, PreviewFileError, disposePreviewScene, selectModelFile } from "@/features/editor/lib/localModelPreview";
 import { modelFormatsKey, useProductModelFormats, type StoredModelFormat } from "@/features/editor/hooks/useProductModelFormats";

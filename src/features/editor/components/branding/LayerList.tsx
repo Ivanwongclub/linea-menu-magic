@@ -1,48 +1,34 @@
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, X } from "lucide-react";
+import { Grid2X2, GripVertical, X } from "lucide-react";
+import { useState } from "react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { selectSelectedLayerId, useEditorStore } from "../../store/useEditorStore";
 import { isLogoLayer, type Layer } from "../../lib/recipe";
 import { deleteLogoAsset, type LogoSource } from "../../hooks/useLogoAssets";
+import { LayerTextInput } from "./LayerTextInput";
 
 /**
  * The layers on the part, in the order they are applied (E2 U2): the list and
- * its rows, nothing else. Selecting a row is what the Properties panel reads
- * (U6), so a row carries a name, a grip and a delete — its relief, appearance
- * and placement are shown there, for the selected layer only.
+ * its rows. A text label edits in place; its relief, appearance and placement
+ * remain in Properties (U6). Clicking a name or adding a blank layer focuses
+ * the inline input so typing never depends on finding the panel below.
  */
 export function LayerList({ layers, logoSources }: { layers: Layer[]; logoSources: Record<string, LogoSource> }) {
   const { t } = useI18n();
   const selectedLayerId = useEditorStore(selectSelectedLayerId);
-  const moveLayer = useEditorStore((s) => s.moveLayer);
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-
-  const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (!over || active.id === over.id) return;
-    moveLayer(
-      layers.findIndex((l) => l.id === active.id),
-      layers.findIndex((l) => l.id === over.id),
-    );
-  };
 
   if (layers.length === 0) return <p className="text-xs text-muted-foreground">{t("editor.branding.empty")}</p>;
 
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-      <SortableContext items={layers.map((l) => l.id)} strategy={verticalListSortingStrategy}>
+      <SortableContext items={layers.map((l) => `layer:${l.id}`)} strategy={verticalListSortingStrategy}>
         <ul className="space-y-1.5" aria-label={t("editor.branding.layers")} data-testid="text-layers">
           {layers.map((layer) => (
             <LayerRow key={layer.id} layer={layer} selected={layer.id === selectedLayerId} logoSource={logoSources[layer.id]} />
           ))}
         </ul>
       </SortableContext>
-    </DndContext>
   );
 }
 
@@ -50,12 +36,16 @@ function LayerRow({ layer, selected, logoSource }: { layer: Layer; selected: boo
   const { t } = useI18n();
   const select = useEditorStore((s) => s.select);
   const removeLayer = useEditorStore((s) => s.removeLayer);
+  const wireframeOn = useEditorStore((s) => s.outlineLayers[layer.id]?.enabled ?? false);
+  const toggleWireframeLayer = useEditorStore((s) => s.toggleWireframeLayer);
+  const [editing, setEditing] = useState(selected && !isLogoLayer(layer) && !layer.content.value);
   const onDelete = () => {
     // A logo's file goes with its layer (4k R7); an undo puts both back.
     if (isLogoLayer(layer) && layer.content.asset_id) void deleteLogoAsset(layer.content.asset_id);
     removeLayer(layer.id);
   };
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: layer.id });
+  const name = isLogoLayer(layer) ? t("editor.branding.logoLayer") : layer.content.value || t("editor.branding.emptyLayer");
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: `layer:${layer.id}`, data: { kind: "member", member: { kind: "layer", id: layer.id }, name } });
 
   return (
     <li
@@ -64,13 +54,14 @@ function LayerRow({ layer, selected, logoSource }: { layer: Layer; selected: boo
       data-testid="text-layer-row"
       data-layer-id={layer.id}
       data-selected={selected}
+      data-dragging={isDragging || undefined}
       className={cn(
         "group flex border bg-background transition-colors",
         selected ? "border-foreground" : "border-border hover:border-foreground/40",
-        isDragging && "relative z-10 shadow-sm",
+        isDragging && "opacity-40",
       )}
     >
-      <div className="flex items-center">
+      <div className="flex flex-1 min-w-0 items-center">
         <button
           type="button"
           ref={setActivatorNodeRef}
@@ -82,23 +73,52 @@ function LayerRow({ layer, selected, logoSource }: { layer: Layer; selected: boo
         >
           <GripVertical className="w-3.5 h-3.5" strokeWidth={1.5} />
         </button>
+        <div data-testid="text-layer-select" className="flex-1 min-w-0">
+          {!isLogoLayer(layer) && editing ? (
+            <LayerTextInput
+              layer={layer}
+              testId="text-layer-inline-content"
+              autoFocus
+              onFinish={() => setEditing(false)}
+              className="block w-full min-w-0 bg-transparent py-2 pr-2 text-sm tracking-wide text-foreground outline-none placeholder:text-muted-foreground placeholder:italic"
+            />
+          ) : (
+            <button
+              type="button"
+              aria-pressed={selected}
+              onPointerDown={event => listeners?.onPointerDown?.(event)}
+              onClick={() => {
+                select({ kind: "layer", id: layer.id });
+                if (!isLogoLayer(layer)) setEditing(true);
+              }}
+              className="block w-full min-w-0 py-2 pr-2 text-left"
+            >
+              {isLogoLayer(layer) ? (
+                <span className="flex items-center gap-2">
+                  <LogoThumbnail source={logoSource} />
+                  <span className="truncate text-sm tracking-wide text-foreground">{t("editor.branding.logoLayer")}</span>
+                </span>
+              ) : (
+                <span className={cn("block truncate text-sm tracking-wide", layer.content.value ? "text-foreground" : "text-muted-foreground italic")}>
+                  {layer.content.value || t("editor.branding.emptyLayer")}
+                </span>
+              )}
+            </button>
+          )}
+        </div>
         <button
           type="button"
-          data-testid="text-layer-select"
-          aria-pressed={selected}
-          onClick={() => select({ kind: "layer", id: layer.id })}
-          className="flex-1 min-w-0 py-2 pr-2 text-left"
+          data-testid="text-layer-wireframe"
+          aria-pressed={wireframeOn}
+          aria-label={t("editor.wireframe.layerToggle", { name })}
+          title={t("editor.wireframe.layerToggleTip")}
+          onClick={() => {
+            toggleWireframeLayer(layer.id);
+            select({ kind: "layer", id: layer.id });
+          }}
+          className={cn("self-stretch px-2", wireframeOn ? "text-foreground" : "text-muted-foreground hover:text-foreground")}
         >
-          {isLogoLayer(layer) ? (
-            <span className="flex items-center gap-2">
-              <LogoThumbnail source={logoSource} />
-              <span className="truncate text-sm tracking-wide text-foreground">{t("editor.branding.logoLayer")}</span>
-            </span>
-          ) : (
-            <span className={cn("block truncate text-sm tracking-wide", layer.content.value ? "text-foreground" : "text-muted-foreground italic")}>
-              {layer.content.value || t("editor.branding.emptyLayer")}
-            </span>
-          )}
+          <Grid2X2 className="w-3.5 h-3.5" strokeWidth={1.5} />
         </button>
         <button
           type="button"

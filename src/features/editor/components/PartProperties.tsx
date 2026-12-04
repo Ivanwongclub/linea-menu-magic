@@ -1,7 +1,11 @@
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Focus } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
-import { selectHiddenGroups, selectZones, useEditorStore } from "../store/useEditorStore";
+import { selectHiddenGroups, useEditorStore } from "../store/useEditorStore";
+import { usePartAppearance } from "../hooks/usePartAppearance";
+import { getLocalModelColours } from "../lib/localModelAppearance";
+import { AppearanceControl } from "./branding/AppearanceControl";
+import { CopyPartStyleButton } from "./CopyPartStyleButton";
 import { partDisplayName } from "../lib/partNames";
 import { matchesPart } from "../lib/modelParts";
 
@@ -12,20 +16,26 @@ import { matchesPart } from "../lib/modelParts";
  * it, which is the question a catalogue editor actually has.
  */
 export function PartProperties({ index, preview = false }: { index: number; preview?: boolean }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const report = useEditorStore((s) => s.partsReport);
   const hidden = useEditorStore(preview ? (s) => s.previewHiddenParts : selectHiddenGroups);
-  const zones = useEditorStore(selectZones);
+  const { appearance, changeAppearance, covering: zoneCovering } = usePartAppearance(index);
+  const covering = preview ? [] : zoneCovering;
   const toggleHiddenGroup = useEditorStore((s) => s.toggleHiddenGroup);
+  const isolatedPartIndex = useEditorStore((s) => s.isolatedPartIndex);
+  const toggleIsolatePart = useEditorStore((s) => s.toggleIsolatePart);
+  const localModel = useEditorStore((s) => s.localModel);
   const partNames = useEditorStore((s) => s.recipe.part_names);
 
   const group = report?.groups.find((g) => g.index === index);
   if (!group) return <p className="text-xs text-muted-foreground">{t("editor.parts.empty")}</p>;
 
   const visible = !matchesPart(group, new Set(hidden));
+  const isolating = preview
+    ? (report?.groups ?? []).filter((part) => !matchesPart(part, new Set(hidden))).length === 1 && visible
+    : isolatedPartIndex === index;
   const total = report?.totalFaces ?? 0;
   const share = total > 0 ? Math.round((group.faces / total) * 100) : 0;
-  const covering = preview ? [] : zones.filter((zone) => zone.method === "groups" && matchesPart(group, new Set(zone.groups)));
 
   return (
     <div className="space-y-2" data-testid="part-properties" data-index={index} data-visible={visible}>
@@ -33,7 +43,7 @@ export function PartProperties({ index, preview = false }: { index: number; prev
         <div className="flex items-baseline justify-between gap-2">
           <dt className="uppercase tracking-[0.12em] text-muted-foreground">{t("editor.parts.name")}</dt>
           <dd className="min-w-0 truncate text-foreground" data-testid="part-properties-name">
-            {partDisplayName(index, group.name, preview ? undefined : partNames, group)}
+            {partDisplayName(index, group.name, partNames)}
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-2">
@@ -43,6 +53,18 @@ export function PartProperties({ index, preview = false }: { index: number; prev
           </dd>
         </div>
       </dl>
+      {!!group.materials?.length && report?.hasSourceAppearance && (
+        <div className="space-y-1 text-xs" data-testid="part-source-materials">
+          {group.materials.map((material, position) => (
+            <div key={position} className="flex items-center gap-2">
+              <span className="h-3 w-3 shrink-0 border border-border" style={{ backgroundColor: material.colour, opacity: material.opacity }} />
+              <span className="truncate">{material.name || material.colour}{material.textured ? ` · ${t("editor.panel.texture")}` : ""}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <CopyPartStyleButton index={index} />
 
       <button
         type="button"
@@ -57,6 +79,45 @@ export function PartProperties({ index, preview = false }: { index: number; prev
         {visible ? <Eye className="h-3.5 w-3.5" strokeWidth={1.5} /> : <EyeOff className="h-3.5 w-3.5" strokeWidth={1.5} />}
         {t(visible ? "editor.parts.hideThis" : "editor.parts.showThis")}
       </button>
+
+      <button
+        type="button"
+        data-testid="part-isolate"
+        aria-pressed={isolating}
+        onClick={() => preview ? useEditorStore.getState().isolatePart(index, true) : toggleIsolatePart(index)}
+        className={cn(
+          "flex w-full items-center justify-center gap-1.5 border px-2 py-1 text-[11px] tracking-[0.05em] transition-colors",
+          isolating ? "border-foreground bg-foreground text-background" : "border-border text-foreground hover:border-foreground",
+        )}
+      >
+        <Focus className="h-3.5 w-3.5" strokeWidth={1.5} />
+        {t(isolating ? "editor.parts.showAll" : "editor.parts.isolate")}
+      </button>
+
+      {(localModel || report?.hasSourceAppearance) && (
+        <div className="space-y-2 border-t border-border pt-2" data-testid="part-appearance" data-index={index}>
+          <AppearanceControl
+            ownerId={`part-${index}`}
+            appearance={appearance}
+            modes={["part", "plated", "paint"]}
+            onChange={changeAppearance}
+          />
+          <div className="flex flex-wrap gap-2" aria-label={t("editor.panel.colour")}>
+            {getLocalModelColours(language).map((colour) => (
+              <button
+                key={colour.id}
+                type="button"
+                data-testid="part-colour-swatch"
+                title={colour.name}
+                aria-pressed={appearance.mode === "paint" && appearance.custom?.hex === colour.hex}
+                onClick={() => changeAppearance({ mode: "paint", finish_id: null, custom: { hex: colour.hex!, pantone: null } })}
+                className={`h-7 w-7 border ${appearance.custom?.hex === colour.hex ? "border-foreground" : "border-border"}`}
+                style={{ backgroundColor: colour.hex ?? undefined }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
       <p className="text-[11px] text-muted-foreground" data-testid="part-properties-zones" data-count={covering.length}>
         {covering.length > 0 ? t("editor.parts.inZones", { names: covering.map((zone) => zone.name).join(", ") }) : t("editor.parts.noZones")}

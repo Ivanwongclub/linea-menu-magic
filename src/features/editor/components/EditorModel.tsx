@@ -2,27 +2,41 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useLoader, useThree, type ThreeEvent } from "@react-three/fiber";
 import { ContactShadows } from "@react-three/drei";
 import * as THREE from "three";
-import { CatalogueModelLoader, hasSourceMaterials, modelFormat } from "../lib/catalogueModel";
+import { disposePreviewScene } from "../lib/localModelPreview";
+import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
+import { ModelFileLoader } from "../lib/ModelFileLoader";
+import { hasSourceMaterials, modelFormat } from "../lib/catalogueModel";
 import { detectModelParts, matchesPart, sourceFace, type PartIdentity } from "../lib/modelParts";
+import { describeSourceMaterials, hasSourceAppearance, sourcePhysicalMaterial } from "../lib/modelMaterials";
+import { modelFormatFromName, type ModelFormat } from "../lib/modelFormat";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { EditorColour } from "../hooks/useEditorProduct";
 import { decoratedFaceRotation, withSmoothNormals } from "../lib/prepareModel";
 import { MeshBVH } from "three-mesh-bvh";
 import { applyBakedOcclusion, bakeOcclusion, occlusionKey, type BakeStats } from "../lib/ambientOcclusion";
-import { EMPTY_ZONES, useEditorStore } from "../store/useEditorStore";
-import { colourMaterial, finishMaterial, type FinishMaterialInput } from "../lib/finishMaterial";
+import { DEFAULT_OUTLINE, EMPTY_ZONES, outlineForLayer, outlineForPart, selectSelectedPartIndex, useEditorStore } from "../store/useEditorStore";
+import { colourMaterial, finishMaterial, materialWithColour, materialWithGradient, applyMaterialGradient, type FinishMaterialInput } from "../lib/finishMaterial";
 import type { Layer, Zone } from "../lib/recipe";
-import { decodeRuns, encodeRuns, facesForPlane, resolveZones, totalFaces } from "../lib/zones";
-import type { ZoneStyle } from "../lib/shaderPatch";
+import { decodeRuns, encodeRuns, facesForGroups, facesForPlane, resolveZones, totalFaces } from "../lib/zones";
+import { applyShaderPatches, clonePatched, type ShaderPatchOptions, type ZoneStyle } from "../lib/shaderPatch";
+import { gradientBoundsFor, type GradientPaint } from "../lib/gradient";
+import { findMemberGroup, memberGradientColour, unionGradientBounds } from "../lib/paintGroups";
 import type { LogoSource } from "../hooks/useLogoAssets";
 import { BrandingMeshes, type TextSceneReport } from "./branding/BrandingMeshes";
 import { cornersOf, fitDistance, homeDirection, type BoundsMm } from "../lib/framing";
+import { PartSelectionOutline } from "./PartSelectionOutline";
+import { WireframeOverlay, type OutlineMeshItem } from "./WireframeOverlay";
+import { ZoneSelectionPreview } from "./branding/ZoneSelectionPreview";
+import { brandingLayerId } from "../lib/wireframeMeshes";
+import { boundedZonePlane } from "../lib/zones";
 import { defaultPartName } from "../lib/partNames";
 import type { MaterialRecipe } from "../lib/materials/recipe";
 import type { MaterialSurface } from "../lib/materials/surfaceFrame";
 
 interface EditorModelProps {
   url: string;
+  /** Original filename or storage path — blob URLs have no extension. */
+  sourceName?: string | null;
   /** `products.model_scale_factor` — mm per raw OBJ unit at the reference variant (E1 collision 1). */
   scaleFactor: number;
   /** `variantMm / referenceMm` — a product-size change, not a unit reinterpretation (E1 collision 3). */
@@ -50,6 +64,8 @@ interface EditorModelProps {
   /** Phase 6b R2: the zones to mask the part's material with, in order. */
   zones?: Zone[];
   zoneStyles?: ZoneStyle[];
+  showRegionTools?: boolean;
+  primaryParts?: boolean;
   /** Phase 6b R1/R2: what the model is made of, and what the zones cover. */
   onPartsReport?: (report: PartsReport) => void;
   /** Phase 6b R4: whether the occlusion bake is running, and what it cost. */
@@ -73,15 +89,28 @@ interface CalibrationPass {
 }
 
 export function EditorModel(props: EditorModelProps) {
-  const source = useLoader(CatalogueModelLoader, props.url);
+  const local = useEditorStore(s => s.localModel);
+  const source = useLoader(ModelFileLoader, props.url, loader => {
+    loader.formatHint = modelFormatFromName(props.sourceName) ?? "obj";
+    loader.materialTextHint = local?.materialText ?? null;
+  });
+  useEffect(() => () => {
+    if (!props.url.startsWith("blob:")) return;
+    useLoader.clear(ModelFileLoader, props.url);
+    disposePreviewScene(source);
+  }, [props.url, source]);
   return <EditorModelScene {...props} source={source} />;
 }
 
 /** What the Parts list and the strip read back (6b R1/R2/R7). */
+export type PartBoundsMm = { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number };
+
 export interface PartsReport {
-  groups: (PartIdentity & { name: string; faces: number; visible: boolean })[];
+  groups: (PartIdentity & { name: string; faces: number; visible: boolean; bounds: PartBoundsMm; materials?: ReturnType<typeof describeSourceMaterials>; renderedMaterials?: ReturnType<typeof describeSourceMaterials> })[];
+  hasSourceAppearance?: boolean;
+  materialWarnings?: string[];
   /** The model's own extent, mm — the plane zone's slider range. */
-  bounds: { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number };
+  bounds: PartBoundsMm;
   /** Faces each zone actually covers, in zone order, and the pairs that overlap. */
   zoneFaces: number[];
   overlaps: [number, number][];
@@ -109,6 +138,7 @@ export function EditorModelScene({
   source,
   calibration,
   url,
+  sourceName,
   scaleFactor,
   variantScale,
   sizePrimaryMm,
@@ -116,7 +146,7 @@ export function EditorModelScene({
   finish,
   colour,
   baseColourHex,
-  sourceMaterials,
+  sourceMaterials: explicitSource,
   controlsRef,
   onModelSizeMm,
   onRulerMeasurements,
@@ -130,28 +160,34 @@ export function EditorModelScene({
   hiddenGroups,
   zones,
   zoneStyles,
+  showRegionTools = true,
+  primaryParts = true,
   onPartsReport,
   onOcclusionState,
   onBakeStats,
   onTextReport,
 }: EditorModelProps & { source: THREE.Object3D; calibration?: CalibrationPass }) {
+  const localModel = useEditorStore((s) => s.localModel);
+  const materialOverride = useEditorStore((s) => s.modelMaterialOverride?.modelUrl === url ? s.modelMaterialOverride : null);
+  const selectedPartIndex = useEditorStore(selectSelectedPartIndex);
+  const hoveredPartIndex = useEditorStore((s) => s.hoveredPartIndex);
+  const setHoveredPart = useEditorStore((s) => s.setHoveredPart);
+  const select = useEditorStore((s) => s.select);
+  const modelAppearanceMode = useEditorStore((s) => s.recipe.view.model_appearance_mode);
+  const partColours = useEditorStore((s) => primaryParts && !calibration ? s.recipe.part_colours : undefined);
+  const baseGradient = useEditorStore(s => calibration ? undefined : s.recipe.base_gradient);
+  const partGradients = useEditorStore(s => primaryParts && !calibration ? s.recipe.part_gradients : undefined);
+  const paintGroups = useEditorStore(s => primaryParts && !calibration ? s.recipe.paint_groups : undefined);
+  const selection = useEditorStore(s => s.selection);
+  const zoneDraft = useEditorStore(s => s.zoneDraft);
+  const zonePicking = useEditorStore(s => s.zonePicking);
+  const editingZone = zoneDraft ?? (selection?.kind === "zone" ? zones?.find(zone => zone.id === selection.id) : null);
   const { camera, gl, size: viewport } = useThree();
 
+  const preserveSource = !calibration && (explicitSource || (localModel ? localModel.appearanceMode === "source" : (materialOverride || hasSourceAppearance(source)) && (!modelAppearanceMode || modelAppearanceMode === "source")));
+  const twoTone = !preserveSource && !!(isMetal && finish?.two_tone);
   const fixture = import.meta.env.DEV ? calibration : undefined;
   const isCalibration = !!fixture;
-  const twoTone = !!(!sourceMaterials && isMetal && finish?.two_tone);
-
-  // One builder for the part and for every layer that carries its own finish
-  // (Phase 6a R2, `lib/finishMaterial.ts`).
-  // The zone styles are part of the program, so a new zone rebuilds the material.
-  const zoneStyleKey = JSON.stringify(zoneStyles ?? []);
-  const material = useMemo(() => {
-    const styles = zoneStyles?.length ? zoneStyles : null;
-    return isMetal && finish ? finishMaterial(finish, styles, baseColourHex) : colourMaterial(baseColourHex ?? colour?.hex, styles);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMetal, finish, colour, baseColourHex, zoneStyleKey]);
-
-  useEffect(() => () => material.dispose(), [material]);
 
   // Geometry prep is per loaded file: smooth normals where missing, then the
   // rotation that brings the decorated face to +Z.
@@ -160,43 +196,30 @@ export function EditorModelScene({
     const meshes = group.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
     for (const mesh of meshes) {
       const original = mesh.geometry;
-      const smoothed = withSmoothNormals(original);
+      const smoothed = withSmoothNormals(mesh.geometry);
       // Zones carry a slot per face (6b R2), which an indexed geometry cannot
       // hold: one shared vertex would have to be in two zones at once.
-      mesh.geometry = smoothed.getIndex() ? smoothed.toNonIndexed() : smoothed === original ? smoothed.clone() : smoothed;
-      if (smoothed !== original && smoothed !== mesh.geometry) smoothed.dispose();
+      mesh.geometry = smoothed.getIndex() ? smoothed.toNonIndexed() : smoothed.clone();
+      if (smoothed !== original) smoothed.dispose();
     }
     group.quaternion.copy(decoratedFaceRotation(group));
-    const detection = modelFormat(url) === "stl" ? "stl" : hasSourceMaterials(url) ? "materials" : null;
+    const modelName = sourceName ?? localModel?.name ?? url;
+    const detectedFormat = modelFormatFromName(modelName) ?? modelFormat(url);
+    const detection = detectedFormat === "stl" ? "stl" : hasSourceMaterials(modelName) || !!localModel?.hasSourceAppearance ? "materials" : null;
     const parts = detectModelParts(meshes, detection);
-    const retained = new Set(parts.map(({ mesh }) => mesh));
-    for (const mesh of meshes) {
-      if (!retained.has(mesh)) mesh.geometry.dispose();
-    }
-    // GLB primitives already enter as individual meshes. Avoid detaching and
-    // reattaching the entire hierarchy when detection only adds part names.
     if (parts.length !== meshes.length) {
-      for (const mesh of meshes) group.remove(mesh);
+      const retained = new Set(parts.map(({ mesh }) => mesh));
+      for (const mesh of meshes) {
+        group.remove(mesh);
+        if (!retained.has(mesh)) mesh.geometry.dispose();
+      }
       for (const { mesh } of parts) group.add(mesh);
     }
     return { prepared: group, parts };
-  }, [source, url]);
-
-  useLayoutEffect(() => {
-    return () => parts.forEach(({ mesh }) => {
-      mesh.geometry.dispose();
-    });
-  }, [parts]);
-
-  const markedKey = [...markedGroupIndices].sort((a, b) => a - b).join(",");
-  const partsKey = [...(hiddenGroups ?? [])].sort((a, b) => a - b).join(",");
-  // The lettering bundle and the Parts list are one hidden set (6b R1).
-  const hiddenIndices = useMemo(() => {
-    const hidden = new Set(partsKey ? partsKey.split(",").map(Number) : []);
-    if (hideMarked && markedKey) for (const index of markedKey.split(",").map(Number)) hidden.add(index);
-    return parts.flatMap((part, meshIndex) => matchesPart(part, hidden) ? [meshIndex] : []);
-  }, [hideMarked, markedKey, partsKey, parts]);
-
+  }, [source, url, sourceName, localModel?.name, localModel?.hasSourceAppearance]);
+  useEffect(() => () => prepared.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) (child as THREE.Mesh).geometry.dispose();
+  }), [prepared]);
   // Material is assigned separately so changing the finish never rebuilds
   // the object — which would re-run framing and yank the camera.
   const { model, renderedSizeMm } = useMemo(() => {
@@ -215,20 +238,114 @@ export function EditorModelScene({
     return { model: clone, renderedSizeMm: Math.max(rawSize.x, rawSize.y) * scale };
   }, [prepared, scaleFactor, variantScale]);
 
+  const gradientBounds = useMemo(() => gradientBoundsFor(new THREE.Box3().setFromObject(model)), [model]);
+  const partGradientBounds = useMemo(() => model.children.map(child => gradientBoundsFor(new THREE.Box3().setFromObject(child))), [model]);
+  const groupBounds = useMemo(() => Object.fromEntries((paintGroups ?? []).map(group => [group.id, unionGradientBounds(group.members.filter(member => member.kind === "part").map(member => partGradientBounds[Number(member.id)]), gradientBounds)])), [paintGroups, partGradientBounds, gradientBounds]);
+  const groupPaints = useMemo<Record<string, GradientPaint>>(() => Object.fromEntries((paintGroups ?? []).filter(group => group.gradient && group.gradient_mode !== "members").map(group => [group.id, { colour: group.gradient!, bounds: groupBounds[group.id] }])), [paintGroups, groupBounds]);
+  // Text edits do not change distribution order or rebuild the source-part materials.
+  const layerOrderKey = JSON.stringify(layers.map(layer => layer.id));
+  const memberLayerOrder = useMemo(() => (JSON.parse(layerOrderKey) as string[]).map(id => ({ id })), [layerOrderKey]);
+
+  // One builder for the part and for every layer that carries its own finish
+  // (Phase 6a R2, `lib/finishMaterial.ts`).
+  // The zone styles are part of the program, so a new zone rebuilds the material.
+  const zoneStyleKey = JSON.stringify(zoneStyles ?? []);
+  const material = useMemo(() => {
+    const styles = zoneStyles?.length ? zoneStyles : null;
+    const base = isMetal && finish ? finishMaterial(finish, styles, baseColourHex) : colourMaterial(baseColourHex ?? colour?.hex, styles);
+    return applyMaterialGradient(base, baseGradient ? { colour: baseGradient, bounds: gradientBounds } : undefined, gradientBounds);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMetal, finish, colour, zoneStyleKey, baseColourHex, baseGradient, gradientBounds]);
+
+  useEffect(() => () => material.dispose(), [material]);
+  // Surface regions do not extend onto separately editable branding layers.
+  const brandingMaterial = useMemo(() => {
+    const clone = clonePatched(material);
+    applyShaderPatches(clone, { ...(material.userData.shaderPatch as ShaderPatchOptions), zones: null });
+    return clone;
+  }, [material]);
+  useEffect(() => () => brandingMaterial.dispose(), [brandingMaterial]);
+
+  const materialCreator = useMemo(() => materialOverride ? new MTLLoader().parse(materialOverride.materialText, "") : null, [materialOverride]);
+  useEffect(() => () => {
+    if (!materialCreator) return;
+    const textures = new Set<THREE.Texture>();
+    for (const material of Object.values(materialCreator.materials)) {
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture) textures.add(value);
+      material.dispose();
+    }
+    textures.forEach((texture) => texture.dispose());
+  }, [materialCreator]);
+  const authoredMaterials = useMemo(() => prepared.children.map((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return null;
+    const resolve = (source: THREE.Material) => materialCreator?.materialsInfo[source.name] ? materialCreator.create(source.name) : source;
+    return Array.isArray(mesh.material) ? mesh.material.map(resolve) : resolve(mesh.material);
+  }), [prepared, materialCreator]);
+  const sourceMaterials = useMemo(() => authoredMaterials.map((authored, index) => {
+    if (!authored) return null;
+    const mesh = prepared.children[index] as THREE.Mesh;
+    const create = (source: THREE.Material) => applyMaterialGradient(
+      sourcePhysicalMaterial(source, !!mesh.geometry.getAttribute("color"), zoneStyles?.length ? zoneStyles : null, baseColourHex),
+      baseGradient ? { colour: baseGradient, bounds: gradientBounds } : undefined, gradientBounds,
+    );
+    return Array.isArray(authored) ? authored.map(create) : create(authored);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [prepared, authoredMaterials, zoneStyleKey, baseColourHex, baseGradient, gradientBounds]);
+  useEffect(() => () => sourceMaterials.flat().forEach((entry) => entry?.dispose()), [sourceMaterials]);
+
+  const partMaterials = useMemo(() => prepared.children.map((_, index) => {
+    const group = findMemberGroup(paintGroups, { kind: "part", id: String(index) });
+    const ownHex = partColours?.[String(index)];
+    const gradient = partGradients?.[String(index)];
+    const paint = gradient ? { colour: gradient, bounds: partGradientBounds[index] } : !ownHex && group?.gradient ? groupPaints[group.id] : undefined;
+    const hex = ownHex ?? memberGradientColour(group, { kind: "part", id: String(index) }, memberLayerOrder) ?? group?.colour_hex;
+    if (!hex && !paint) return null;
+    const source = preserveSource && sourceMaterials[index] ? sourceMaterials[index] : material;
+    const fill = (entry: THREE.MeshPhysicalMaterial) => paint
+      ? materialWithGradient(entry, paint)
+      : materialWithColour(entry, hex!, false);
+    return Array.isArray(source) ? source.map(fill) : fill(source);
+  }), [prepared, partColours, partGradients, partGradientBounds, paintGroups, groupPaints, preserveSource, sourceMaterials, material, memberLayerOrder]);
+  useEffect(() => () => partMaterials.flat().forEach(entry => entry?.dispose()), [partMaterials]);
+
+  const colouredLayerMaterials = useMemo(() => {
+    const coloured: Record<string, THREE.MeshPhysicalMaterial> = {};
+    for (const layer of layers) {
+      const group = findMemberGroup(paintGroups, { kind: "layer", id: layer.id });
+      const ownHex = layer.appearance?.colour_hex;
+      const memberHex = memberGradientColour(group, { kind: "layer", id: layer.id }, layers);
+      const hex = ownHex ?? memberHex ?? group?.colour_hex ?? baseColourHex;
+      const gradient = layer.appearance?.gradient ?? (!ownHex && !memberHex && !group?.colour_hex ? baseGradient : undefined);
+      const paint = !layer.appearance?.gradient && !ownHex && group?.gradient ? groupPaints[group.id] : gradient ? { colour: gradient, bounds: [...gradientBounds] as typeof gradientBounds, fitToLayer: !!layer.appearance?.gradient } : undefined;
+      if (paint) coloured[layer.id] = materialWithGradient(layerMaterials?.[layer.id] ?? brandingMaterial, paint, true);
+      else if (hex) coloured[layer.id] = materialWithColour(layerMaterials?.[layer.id] ?? brandingMaterial, hex);
+    }
+    return coloured;
+  }, [layers, baseColourHex, baseGradient, gradientBounds, layerMaterials, brandingMaterial, paintGroups, groupPaints]);
+  useEffect(() => () => Object.values(colouredLayerMaterials).forEach(entry => entry.dispose()), [colouredLayerMaterials]);
+  const renderedLayerMaterials = useMemo(() => ({ ...layerMaterials, ...colouredLayerMaterials }), [layerMaterials, colouredLayerMaterials]);
+
+  const markedKey = [...markedGroupIndices].sort((a, b) => a - b).join(",");
+  const partsKey = [...(hiddenGroups ?? [])].sort((a, b) => a - b).join(",");
+  // The lettering bundle and the Parts list are one hidden set (6b R1).
+  const hiddenIndices = useMemo(() => {
+    const hidden = new Set(partsKey ? partsKey.split(",").map(Number) : []);
+    if (hideMarked && markedKey) for (const index of markedKey.split(",").map(Number)) hidden.add(index);
+    return parts.flatMap((part, meshIndex) => matchesPart(part, hidden) ? [meshIndex] : []);
+  }, [hideMarked, markedKey, partsKey, parts]);
+
   useEffect(() => {
     onModelSizeMm?.(renderedSizeMm);
   }, [renderedSizeMm, onModelSizeMm]);
 
   useLayoutEffect(() => {
     model.children.forEach((child, index) => {
-      const original = prepared.children[index];
-      if (child instanceof THREE.Mesh && original instanceof THREE.Mesh) {
-        child.material = sourceMaterials ? original.material : material;
-      }
+      const mesh = child as THREE.Mesh;
+      if (mesh.isMesh) mesh.material = partMaterials[index] ?? (preserveSource && sourceMaterials[index] ? sourceMaterials[index] : material);
     });
-  }, [model, prepared, material, sourceMaterials]);
-
-  const prepareCalibration = fixture?.recipe && isMetal && !sourceMaterials && !baseColourHex
+  }, [model, material, preserveSource, sourceMaterials, partMaterials]);
+  const prepareCalibration = fixture?.recipe && isMetal && !preserveSource && !baseColourHex
     && !zones?.length && !zoneStyles?.length && !layers.length ? fixture.prepare : undefined;
   const calibrationSurfaces = useMemo(() => {
     if (!prepareCalibration) return [];
@@ -333,7 +450,10 @@ export function EditorModelScene({
   // The slot each face renders in: a later zone wins where two overlap (R2).
   useLayoutEffect(() => {
     const { meshes, counts, total } = faceData;
-    const { slots, overlaps } = resolveZones(total, zoneRuns);
+    const { overlaps } = resolveZones(total, zoneRuns);
+    // Part/brush masks remain face based; the shader evaluates plane masks precisely.
+    const { slots } = resolveZones(total, zoneRuns.map((runs, index) => zones?.[index]?.method === "plane" ? [] : runs));
+    let face = 0;
     meshes.forEach((mesh, group) => {
       const count = counts[group];
       const attribute = new Float32Array(count * 3);
@@ -343,20 +463,33 @@ export function EditorModelScene({
         attribute[i * 3 + 1] = slot;
         attribute[i * 3 + 2] = slot;
       }
+      face += count;
       mesh.geometry.setAttribute("zoneIndex", new THREE.BufferAttribute(attribute, 1));
     });
     const box = new THREE.Box3().setFromObject(model);
     onPartsReport?.({
       bounds: { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z },
-      groups: meshes.map((mesh, group) => {
-        const { index, sourceIndex, region } = parts[group];
-        return { index, sourceIndex, region, name: mesh.name || defaultPartName(index), faces: counts[group], visible: mesh.visible };
+      groups: meshes.map((mesh, index) => {
+        const partBox = new THREE.Box3().setFromObject(mesh);
+        return {
+          index: parts[index].index,
+          sourceIndex: parts[index].sourceIndex,
+          region: parts[index].region,
+          name: mesh.name || defaultPartName(index),
+          faces: counts[index],
+          visible: mesh.visible,
+          bounds: { minX: partBox.min.x, maxX: partBox.max.x, minY: partBox.min.y, maxY: partBox.max.y, minZ: partBox.min.z, maxZ: partBox.max.z },
+          materials: describeSourceMaterials(authoredMaterials[index]!),
+          renderedMaterials: describeSourceMaterials(mesh.material),
+        };
       }),
+      hasSourceAppearance: !!materialOverride || hasSourceAppearance(source),
+      materialWarnings: materialOverride?.warnings ?? localModel?.warnings ?? source.userData.materialWarnings ?? [],
       zoneFaces: zoneRuns.map((runs) => decodeRuns(runs).length),
       overlaps,
       totalFaces: total,
     });
-  }, [model, faceData, parts, zoneRuns, hiddenIndices, onPartsReport]);
+  }, [model, faceData, parts, zoneRuns, zones, hiddenIndices, onPartsReport, authoredMaterials, source, material, sourceMaterials, preserveSource, localModel?.warnings, materialOverride, partMaterials]);
 
   /**
    * The occlusion bake, in its worker (6b R4): once per file, hidden set and
@@ -409,20 +542,38 @@ export function EditorModelScene({
   const brushRadiusMm = useEditorStore((s) => s.brushRadiusMm);
   const updateZone = useEditorStore((s) => s.updateZone);
   const commitZone = useEditorStore((s) => s.commit);
-  const select = useEditorStore((s) => s.select);
-  const partsByMesh = useMemo(() => new Map(faceData.meshes.map((mesh, index) => [mesh, parts[index]])), [faceData, parts]);
   const painting = useRef(false);
+  const suppressSelect = useRef(false);
+  useEffect(() => {
+    const stop = () => { if (painting.current) { painting.current = false; useEditorStore.getState().endDrag(); } };
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+    return () => { window.removeEventListener("pointerup", stop); window.removeEventListener("pointercancel", stop); stop(); };
+  }, []);
+  // R3F still raycasts hidden meshes; only the nearest visible source part is pickable.
+  const hitPartIndex = (event: ThreeEvent<PointerEvent | MouseEvent>): number | null => {
+    for (const hit of event.intersections) {
+      const index = faceData.meshes.indexOf(hit.object as THREE.Mesh);
+      if (index >= 0 && faceData.meshes[index].visible && !hiddenIndices.includes(index)) return index;
+    }
+    return null;
+  };
+  useEffect(() => () => setHoveredPart(null), [model, setHoveredPart]);
+  useEffect(() => {
+    if (hoveredPartIndex != null && (hiddenIndices.includes(hoveredPartIndex) || !faceData.meshes[hoveredPartIndex])) setHoveredPart(null);
+  }, [hoveredPartIndex, hiddenIndices, faceData, setHoveredPart]);
 
   const paintAt = useCallback(
     (point: THREE.Vector3) => {
       if (!paintZoneId) return;
-      const zone = (zones ?? EMPTY_ZONES).find((z) => z.id === paintZoneId);
+      const state = useEditorStore.getState();
+      const zone = state.zoneDraft?.id === paintZoneId ? state.zoneDraft : (state.recipe.zones ?? EMPTY_ZONES).find((z) => z.id === paintZoneId);
       if (!zone) return;
       const faces = new Set(decodeRuns(zone.faces ?? []));
       faceData.meshes.forEach((mesh, group) => {
         if (!mesh.visible) return;
-        const geometry = mesh.geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH };
-        if (!geometry.boundsTree) geometry.boundsTree = new MeshBVH(geometry);
+        const geometry = mesh.geometry as unknown as Omit<THREE.BufferGeometry, "boundsTree"> & { boundsTree?: MeshBVH };
+        if (!geometry.boundsTree) geometry.boundsTree = new MeshBVH(mesh.geometry);
         // Building the tree indexes the geometry and sorts that index for the
         // tree's own use, so a hit's triangle number is in the tree's order,
         // not the file's. Only whole faces move, so the first vertex of the
@@ -445,8 +596,9 @@ export function EditorModelScene({
       });
       updateZone(paintZoneId, { faces: encodeRuns(faces) });
     },
-    [paintZoneId, zones, faceData, parts, brushRadiusMm, updateZone],
+    [paintZoneId, faceData, parts, brushRadiusMm, updateZone],
   );
+  const partsByMesh = useMemo(() => new Map(faceData.meshes.map((mesh, index) => [mesh, parts[index]])), [faceData, parts]);
 
   // Where the model sits, for Add text's recovered defaults (4j, C8): the
   // raw → face transform applied above and the marked glyphs' face-frame centres.
@@ -454,17 +606,14 @@ export function EditorModelScene({
   useEffect(() => {
     model.updateWorldMatrix(true, true);
     const groups = model.children.filter((c) => (c as THREE.Mesh).isMesh);
-    const marked = new Map((markedKey ? markedKey.split(",").map(Number) : [])
-      .map((index) => [index, new THREE.Box3()]));
-    const box = new THREE.Box3();
-    groups.forEach((mesh, group) => {
-      marked.get(parts[group].sourceIndex)?.union(box.setFromObject(mesh));
-    });
     const centre = new THREE.Vector3();
-    const markedGlyphCentres = [...marked.values()].filter((box) => !box.isEmpty()).map((box) => {
-      box.getCenter(centre);
-      return [centre.x, centre.y] as [number, number];
-    });
+    const markedGlyphCentres = (markedKey ? markedKey.split(",").map(Number) : [])
+      .map((i) => groups[i])
+      .filter(Boolean)
+      .map((mesh) => {
+        new THREE.Box3().setFromObject(mesh).getCenter(centre);
+        return [centre.x, centre.y] as [number, number];
+      });
     const q = model.quaternion;
     setModelFrame({
       productKey: url,
@@ -472,7 +621,7 @@ export function EditorModelScene({
       markedGlyphCentres,
     });
     return () => setModelFrame(null);
-  }, [model, url, markedKey, parts, setModelFrame]);
+  }, [model, url, markedKey, setModelFrame]);
 
   // C4: local-model bounds only (never the world-space, camera-attached
   // scene) — `model` has its own calibrated scale/orientation baked in and
@@ -534,42 +683,205 @@ export function EditorModelScene({
 
   const size = bounds.getSize(new THREE.Vector3());
   const footprint = Math.max(size.x, size.z) * 2.5;
+  const matchedPartIndices = useEditorStore((s) => s.matchedPartIndices);
+  const highlightedPartIndex = primaryParts && !calibration ? hoveredPartIndex ?? selectedPartIndex : null;
+  const highlightedMesh = highlightedPartIndex != null && !hiddenIndices.includes(highlightedPartIndex)
+    ? faceData.meshes[highlightedPartIndex] ?? null : null;
+  const matchedMeshes = (primaryParts && !calibration ? matchedPartIndices : [])
+    .filter((index) => index !== highlightedPartIndex && !hiddenIndices.includes(index))
+    .map((index) => faceData.meshes[index])
+    .filter((mesh): mesh is THREE.Mesh => !!mesh);
+  const outlineParts = useEditorStore((s) => s.outlineParts);
+  const outlineLayers = useEditorStore((s) => s.outlineLayers);
+  const outlineItems = useMemo(() => {
+    const items: OutlineMeshItem[] = [];
+    faceData.meshes.forEach((mesh, index) => {
+      if (!primaryParts || calibration || !mesh.visible || hiddenIndices.includes(index)) return;
+      const settings = outlineForPart({ outlineParts }, index);
+      if (settings.enabled) items.push({ mesh, settings });
+    });
+    // `reliefKey` forces a re-read after BrandingMeshes rebuilds holders.
+    const root = reliefKey ? reliefGroup.current : null;
+    if (root) {
+      const seen = new Set<THREE.Mesh>();
+      root.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.visible || seen.has(mesh)) return;
+        const id = brandingLayerId(mesh);
+        if (!id) return;
+        const settings = outlineForLayer({ outlineLayers }, id);
+        if (!settings.enabled) return;
+        seen.add(mesh);
+        items.push({ mesh, settings });
+      });
+    }
+    return items;
+  }, [faceData.meshes, hiddenIndices, outlineParts, outlineLayers, reliefKey, primaryParts, calibration]);
+
+  useEffect(() => {
+    const applyFill = (mesh: THREE.Mesh, hide: boolean) => {
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials) {
+        if (material) material.colorWrite = !hide;
+      }
+    };
+    faceData.meshes.forEach((mesh, index) => {
+      const settings = outlineParts[String(index)] ?? DEFAULT_OUTLINE;
+      applyFill(mesh, settings.enabled && settings.hideFill);
+    });
+    const root = reliefGroup.current;
+    if (root) {
+      root.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const id = brandingLayerId(mesh);
+        if (!id) return;
+        const settings = outlineLayers[id] ?? DEFAULT_OUTLINE;
+        applyFill(mesh, settings.enabled && settings.hideFill);
+      });
+    }
+    return () => {
+      faceData.meshes.forEach((mesh) => applyFill(mesh, false));
+      root?.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.isMesh) applyFill(mesh, false);
+      });
+    };
+  }, [faceData.meshes, outlineParts, outlineLayers, reliefKey]);
 
   return (
     <>
       <primitive
         object={model}
         onClick={(event: ThreeEvent<MouseEvent>) => {
-          if (isCalibration || paintZoneId || event.delta > 4 || !(event.object instanceof THREE.Mesh) || !event.object.visible) return;
+          if (!primaryParts || calibration || paintZoneId || event.delta > 4 || !(event.object instanceof THREE.Mesh) || !event.object.visible) return;
           const part = partsByMesh.get(event.object);
           if (!part || markedGroupIndices.includes(part.sourceIndex)) return;
           event.stopPropagation();
           select({ kind: "part", id: String(part.index) });
         }}
+        onPointerOver={(event: ThreeEvent<PointerEvent>) => {
+          if (!primaryParts || calibration) return;
+          if (editingZone || paintZoneId || event.buttons || event.pointerType === "touch") return;
+          event.stopPropagation();
+          setHoveredPart(hitPartIndex(event));
+        }}
+        onPointerOut={(event: ThreeEvent<PointerEvent>) => {
+          if (!primaryParts || calibration) return;
+          const index = faceData.meshes.indexOf(event.object as THREE.Mesh);
+          if (useEditorStore.getState().hoveredPartIndex === index) setHoveredPart(null);
+        }}
         onPointerDown={(event: ThreeEvent<PointerEvent>) => {
+          if (!primaryParts || calibration) return;
+          setHoveredPart(null);
+          if (zonePicking) { event.stopPropagation(); return; }
           if (!paintZoneId) return;
           event.stopPropagation();
           painting.current = true;
+          useEditorStore.getState().beginDrag();
           paintAt(event.point);
         }}
         onPointerMove={(event: ThreeEvent<PointerEvent>) => {
-          if (!paintZoneId || !painting.current) return;
-          event.stopPropagation();
-          paintAt(event.point);
+          if (!primaryParts || calibration) return;
+          if (paintZoneId) {
+            if (!painting.current) return;
+            event.stopPropagation();
+            paintAt(event.point);
+          } else if (!editingZone && !event.buttons && event.pointerType !== "touch") {
+            event.stopPropagation();
+            setHoveredPart(hitPartIndex(event));
+          }
         }}
-        onPointerUp={() => {
-          if (!painting.current) return;
+        onPointerUp={(event: ThreeEvent<PointerEvent>) => {
+          if (!primaryParts || calibration) return;
+          if (zonePicking && editingZone && event.delta <= 4) {
+            event.stopPropagation();
+            const index = hitPartIndex(event);
+            const hit = index == null ? null : event.intersections.find(hit => hit.object === faceData.meshes[index]);
+            if (!hit || index == null) return;
+            if (editingZone.method === "plane" && editingZone.plane) {
+              const frame = { minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z };
+              updateZone(editingZone.id, { plane: boundedZonePlane(editingZone.plane, frame, hit.point[editingZone.plane.axis]) });
+              useEditorStore.getState().setZonePicking(false);
+            } else if (editingZone.method === "groups") {
+              const groups = new Set(editingZone.groups ?? []);
+              if (groups.has(index)) groups.delete(index); else groups.add(index);
+              updateZone(editingZone.id, { groups: [...groups].sort((a, b) => a - b) });
+            }
+            commitZone();
+            return;
+          }
+          if (!painting.current) {
+            const tool = useEditorStore.getState();
+            if ((tool.eyedropperArmed || tool.paintBucketArmed || tool.eraserArmed || tool.sameColourArmed || tool.isolateToolArmed) && event.delta <= 4 && !paintZoneId) {
+              event.stopPropagation();
+              const index = hitPartIndex(event);
+              if (index != null) {
+                suppressSelect.current = true;
+                if (tool.eyedropperArmed) tool.sampleEyedropper(index);
+                else if (tool.paintBucketArmed) tool.paintPart(index);
+                else if (tool.eraserArmed) tool.erasePart(index);
+                else if (tool.sameColourArmed) tool.selectSameColour(index);
+                else tool.toggleIsolatePart(index);
+              }
+              return;
+            }
+            if (!editingZone && !paintZoneId && event.delta <= 4 && event.pointerType !== "touch") setHoveredPart(hitPartIndex(event));
+            return;
+          }
           painting.current = false;
-          commitZone();
+          useEditorStore.getState().endDrag();
+        }}
+        onDoubleClick={(event: ThreeEvent<MouseEvent>) => {
+          if (!primaryParts || calibration) return;
+          if (suppressSelect.current) {
+            suppressSelect.current = false;
+            event.stopPropagation();
+            event.nativeEvent.stopPropagation();
+            return;
+          }
+          if (zoneDraft || zonePicking) { event.stopPropagation(); return; }
+          if (event.delta > 4) return;
+          const index = hitPartIndex(event);
+          // Hidden source meshes may still be raycast hits: treat those as empty canvas.
+          if (index == null) {
+            event.stopPropagation();
+            event.nativeEvent.stopPropagation();
+            select(null);
+            useEditorStore.getState().setPaintZone(null);
+            return;
+          }
+          if (paintZoneId) return;
+          event.stopPropagation();
+          event.nativeEvent.stopPropagation();
+          event.nativeEvent.preventDefault();
+          const group = findMemberGroup(paintGroups, { kind: "part", id: String(index) });
+          select(group ? { kind: "group", id: group.id } : { kind: "part", id: String(index) });
         }}
       />
+      {outlineItems.length > 0 && <WireframeOverlay items={outlineItems} />}
+      {/* Each part owns its line buffers; switching to a smaller part must drop the old segments. */}
+      {!editingZone && highlightedMesh && <PartSelectionOutline key={highlightedMesh.uuid} mesh={highlightedMesh} />}
+      {!editingZone && matchedMeshes.map((mesh) => <PartSelectionOutline key={`match-${mesh.uuid}`} mesh={mesh} />)}
+      {hoveredPartIndex == null && selection?.kind === "group" && paintGroups?.find(group => group.id === selection.id)?.members.filter(member => member.kind === "part" && !hiddenIndices.includes(Number(member.id))).map(member => {
+        const mesh = model.children.filter(child => (child as THREE.Mesh).isMesh)[Number(member.id)] as THREE.Mesh | undefined;
+        return mesh ? <PartSelectionOutline key={mesh.uuid} mesh={mesh} /> : null;
+      })}
+      {editingZone && (showRegionTools || zoneDraft) && <ZoneSelectionPreview zone={editingZone} meshes={faceData.meshes} counts={faceData.counts} centroids={faceData.centroids} bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
       <BrandingMeshes
         layers={layers}
         logoSources={logoSources}
         model={model}
         faceZ={bounds.max.z}
-        material={material}
-        layerMaterials={layerMaterials}
+        material={brandingMaterial}
+        layerMaterials={renderedLayerMaterials}
+        baseColourHex={baseColourHex}
+        baseGradient={baseGradient}
+        gradientBounds={gradientBounds}
+        paintGroups={paintGroups}
+        groupPaints={groupPaints}
+        groupBounds={groupBounds}
+        partGradientBounds={partGradientBounds}
         onGroupReady={(group, key) => {
           reliefGroup.current = group;
           setReliefKey(key);

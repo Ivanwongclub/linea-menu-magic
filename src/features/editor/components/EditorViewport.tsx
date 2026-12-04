@@ -1,8 +1,15 @@
-import { Component, Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useLoader } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import { toast } from "sonner";
 import { Box } from "lucide-react";
+import { EditorToolbox } from "./EditorToolbox";
+import { ViewportBackground } from "./ViewportBackground";
+
+const eyedropperCursor = `url("data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path fill='#fff' stroke='#111' stroke-width='1.6' stroke-linejoin='round' d='M21 3l8 8-2.4 2.4-1.6-1.6-8.4 8.4-.9 3.6-4.2-4.2 3.6-.9 8.4-8.4-1.6-1.6z'/><path fill='#111' d='M5.5 26.5l2.2-.6.6 2.2z'/></svg>")}") 6 28, crosshair`;
+const bucketCursor = `url("data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path fill='#fff' stroke='#111' stroke-width='1.5' d='M9 12h14l-1.4 13H10.4z'/><path fill='none' stroke='#111' stroke-width='1.5' d='M11 12c0-5 10-5 10 0'/><path fill='#111' d='M5 27h4v2H5z'/></svg>")}") 6 28, crosshair`;
+const eraserCursor = `url("data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path fill='#fff' stroke='#111' stroke-width='1.5' d='M7 19l8-8 8 8-4 4H11z'/><path fill='#111' d='M6 25h14v2H6z'/></svg>")}") 6 28, crosshair`;
 import { Link, useSearchParams } from "react-router-dom";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { supabase } from "@/integrations/supabase/client";
@@ -14,12 +21,17 @@ import { ViewportTools } from "./ViewportTools";
 import type { EditorColour } from "../hooks/useEditorProduct";
 import type { PickerFinish } from "../hooks/useFinishOptions";
 import { GL_SETTINGS } from "../lib/renderSettings";
-import type { PerspectiveCamera } from "three";
+import type { BufferGeometry, Group, Material, Mesh, PerspectiveCamera } from "three";
 import { centreOf, cornersOf, diagonalOf, fitDistance } from "../lib/framing";
 import { ProceduralStudio } from "./ProceduralStudio";
 import { CameraReport } from "./CameraReport";
 import { HandleProjector, HandlesOverlay, newHandleBridge, newHandleElements } from "./branding/Handles";
-import { EMPTY_ZONES, selectHiddenGroups, selectSelectedLayerId, selectZones, useEditorStore } from "../store/useEditorStore";
+import { EMPTY_ZONES, hiddenGroupsForView, selectHiddenGroups, selectSelectedLayerId, selectSelectedPartIndex, selectZones, useEditorStore } from "../store/useEditorStore";
+import { modelFormatFromName } from "../lib/modelFormat";
+import { groupFromModelData, ModelFileLoader, validateModelSurfaces } from "../lib/ModelFileLoader";
+import { prepareModelImport, prepareMaterialImport, MaterialImportError, modelFilesFromDrop, type ModelImport, type MaterialImport } from "../lib/modelImport";
+import { hasSourceAppearance } from "../lib/modelMaterials";
+import { gradientCss } from "../lib/gradient";
 import { useLogoSources } from "../hooks/useLogoAssets";
 import type { ProcessThresholds } from "../lib/manufacturing";
 import { usePublicFinishes } from "../hooks/usePublicFinishes";
@@ -27,7 +39,9 @@ import { useLayerMaterials } from "../hooks/useLayerMaterials";
 import { zoneStyleFor } from "../lib/finishMaterial";
 import { zonesSentence } from "../lib/zones";
 import { finishMarketingName } from "@/features/finishes/finishAxisLine";
-import { CatalogueModelLoader, hasSourceMaterials } from "../lib/catalogueModel";
+import { SelectionAppearancePanel } from "./workspace/SelectionAppearancePanel";
+import { ZoneCreationPanel } from "./workspace/ZoneCreationPanel";
+import { hasSourceMaterials } from "../lib/catalogueModel";
 import { ModelFormatSelect } from "./ModelFormatSelect";
 import type { useModelChoice } from "../hooks/useProductModelFormats";
 
@@ -63,22 +77,26 @@ function ViewportFallback() {
   );
 }
 
-class ViewportBoundary extends Component<
-  { children: ReactNode; fallback: ReactNode; onFailure: () => void },
-  { failed: boolean }
-> {
+class ViewportBoundary extends Component<{ children: ReactNode; fallback: ReactNode; onFailure: () => void }, { failed: boolean }> {
   state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  componentDidCatch() {
-    this.props.onFailure();
-  }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onFailure(); }
   render() {
-    return this.state.failed ? this.props.fallback : (
-      <Suspense fallback={<ViewportFallback />}>{this.props.children}</Suspense>
-    );
+    return this.state.failed ? this.props.fallback : <Suspense fallback={<ViewportFallback />}>{this.props.children}</Suspense>;
   }
+}
+
+function disposeLocalValidation(group: Group) {
+  const geometries = new Set<BufferGeometry>();
+  const materials = new Set<Material>();
+  group.traverse((child) => {
+    const mesh = child as Mesh;
+    if (!mesh.isMesh) return;
+    geometries.add(mesh.geometry);
+    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(material);
+  });
+  geometries.forEach((geometry) => geometry.dispose());
+  materials.forEach((material) => material.dispose());
 }
 
 /** Never a demo mesh — a product with no uploaded model gets an empty state (v3-review §10). */
@@ -134,8 +152,8 @@ function AwaitingSetupState({ productId, isCatalogueEditor }: { productId: strin
 /**
  * R2: no floating toolbar over the viewport — tools arrive with their
  * phases. R1: idle auto-rotate until the first pointer/wheel interaction,
- * then it stops for good; double-click re-frames via the camera's saved
- * state (set on model load in `EditorModel`).
+ * then it stops for good. Double-clicking empty canvas clears the selection;
+ * the Reset view tool uses the camera's state saved on model load.
  */
 export function EditorViewport({
   modelStoragePath,
@@ -157,21 +175,38 @@ export function EditorViewport({
   process,
   modelChoice,
 }: EditorViewportProps) {
+  const localModel = useEditorStore((s) => s.localModel);
+  const setLocalModel = useEditorStore((s) => s.setLocalModel);
+  const setModelMaterialOverride = useEditorStore((s) => s.setModelMaterialOverride);
+  const hydratedFor = useEditorStore((s) => s.hydratedFor);
+  const alternate = localModel ? null : modelChoice.alternate;
+  const path = alternate?.storage_path ?? modelStoragePath;
+  const catalogUrl = path ? supabase.storage.from("product-models").getPublicUrl(path).data.publicUrl : null;
+  const url = localModel?.url ?? catalogUrl;
+  const [reportedUrl, setReportedUrl] = useState(url);
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const [rulerMeasurements, setRulerMeasurements] = useState<RulerMeasurements | null>(null);
   const [textReport, setTextReport] = useState<TextSceneReport | null>(null);
   const rulerLabels = useRef(newRulerLabelElements());
   const [faceZ, setFaceZ] = useState<number | null>(null);
+  const [importing, setImporting] = useState(false);
+  const importSequence = useRef(0);
+  const importActive = useRef(true);
+  const importContext = useRef({ productId, hydratedFor });
+  importContext.current = { productId, hydratedFor };
 
   const [meshCount, setMeshCount] = useState<{ drawn: number; total: number } | null>(null);
+  const [modelAttempt, setModelAttempt] = useState(0);
   const onMeshCount = useCallback((drawn: number, total: number) => setMeshCount({ drawn, total }), []);
   const handleBridge = useRef(newHandleBridge());
   const handleElements = useRef(newHandleElements());
   const selectedLayerId = useEditorStore(selectSelectedLayerId);
-  // Any selection is an interaction: nothing turns while the buyer is working
-  // on a layer, a zone or a part (E2 U1).
-  const hasSelection = useEditorStore((s) => s.selection !== null);
+  // Hold the model still while a part is being inspected or selected.
+  const isInspecting = useEditorStore((s) => s.selection !== null || s.hoveredPartIndex !== null || s.dragging || !!s.zoneDraft);
+  const zoneDraft = useEditorStore(s => s.zoneDraft);
+  const regionInteracting = useEditorStore(s => s.zonePicking || !!s.paintZoneId || s.dragging);
+  const setHoveredPart = useEditorStore((s) => s.setHoveredPart);
   const modelFrame = useEditorStore((s) => s.modelFrame);
   // U10: the strip reads this from the store now, at the bottom of the
   // workspace rather than inside this column.
@@ -187,22 +222,48 @@ export function EditorViewport({
   // the same public-finish query the appearance picker uses.
   const hiddenGroups = useEditorStore(selectHiddenGroups);
   const previewHiddenParts = useEditorStore((s) => s.previewHiddenParts);
+  const isolatedPartIndex = useEditorStore((s) => s.isolatedPartIndex);
+  const copiedPartStyle = useEditorStore((s) => s.copiedPartStyle);
+  const partStylePastedOn = useEditorStore((s) => s.partStylePastedOn);
+  const clearCopiedPartStyle = useEditorStore((s) => s.clearCopiedPartStyle);
+  const viewportBackgroundHex = useEditorStore((s) => s.viewportBackgroundHex);
+  const eyedropperArmed = useEditorStore((s) => s.eyedropperArmed);
+  const paintBucketArmed = useEditorStore((s) => s.paintBucketArmed);
+  const eraserArmed = useEditorStore((s) => s.eraserArmed);
+  const sameColourArmed = useEditorStore((s) => s.sameColourArmed);
+  const isolateToolArmed = useEditorStore((s) => s.isolateToolArmed);
+  const setEditorTool = useEditorStore((s) => s.setEditorTool);
+  useEffect(() => {
+    if (!eyedropperArmed && !paintBucketArmed && !eraserArmed && !sameColourArmed && !isolateToolArmed) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setEditorTool("select");
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [eyedropperArmed, paintBucketArmed, eraserArmed, sameColourArmed, isolateToolArmed, setEditorTool]);
   const savedZones = useEditorStore(selectZones);
-  const alternate = modelChoice.alternate;
   const zones = alternate ? EMPTY_ZONES : savedZones;
+  const baseColourHex = useEditorStore((s) => s.recipe.base_colour_hex ?? s.recipe.base_colour?.hex);
+  const baseGradient = useEditorStore(s => s.recipe.base_gradient);
   const originalLettering = useEditorStore((s) => s.recipe.view.original_lettering === true);
-  const originalMaterials = useEditorStore((s) => s.recipe.view.original_materials === true);
-  const baseColourHex = useEditorStore((s) => s.recipe.base_colour?.hex);
-  const setOriginalMaterials = useEditorStore((s) => s.setOriginalMaterials);
+
+  const setModelAppearance = useEditorStore(s => s.setModelAppearanceMode);
   const partsReport = useEditorStore((s) => s.partsReport);
+  const viewHiddenGroups = hiddenGroupsForView(partsReport?.groups.map((group) => group.index) ?? [], hiddenGroups, isolatedPartIndex);
+  const isolatedPart = isolatedPartIndex == null ? null : partsReport?.groups.find((group) => group.index === isolatedPartIndex) ?? null;
+  const modelAppearanceMode = useEditorStore(s => s.recipe.view.model_appearance_mode);
+  const sourceAppearance = localModel ? localModel.appearanceMode === "source" : !!partsReport?.hasSourceAppearance && (!modelAppearanceMode || modelAppearanceMode === "source");
+  const originalHex = sourceAppearance ? partsReport?.groups[0]?.materials?.[0]?.colour : isMetal ? finish?.base_color_hex ?? finish?.hex_approx : colour?.hex;
   const setPartsReport = useEditorStore((s) => s.setPartsReport);
   const [occlusionState, setOcclusionState] = useState<"idle" | "pending" | "ready">("idle");
-  const [modelAttempt, setModelAttempt] = useState(0);
   const [bakeStats, setBakeStats] = useState<{ mainThreadMs: number; totalMs: number } | null>(null);
   const zoneStyles = useMemo(() => {
     const byId = new Map((publicFinishes ?? []).map((f) => [f.id, f]));
-    return zones.map((zone) => zoneStyleFor(zone.appearance, byId) ?? { colorHex: "#FFFFFF", metalness: 0, roughness: 1 });
-  }, [zones, publicFinishes]);
+    return zones.map((zone) => ({ ...(zoneStyleFor(zone.appearance, byId, baseColourHex, baseGradient) ?? { colorHex: "#FFFFFF", metalness: 0, roughness: 1, preserveMaterial: true, preserveColour: true }), ...(zone.method === "plane" && zone.plane ? { plane: zone.plane } : {}) }));
+  }, [zones, publicFinishes, baseColourHex, baseGradient]);
   // R3: what the spec sheet will say — "rim: bright nickel; face: red copper".
   const zoneSentence = useMemo(() => {
     const byId = new Map((publicFinishes ?? []).map((f) => [f.id, f]));
@@ -219,14 +280,117 @@ export function EditorViewport({
   }, [zones, publicFinishes, language]);
   const selectedLayer = layers.find((l) => l.id === selectedLayerId) ?? null;
   const selectedRelief = textReport?.reliefs.find((r) => r.layerId === selectedLayerId) ?? null;
+  const selectedPartIndex = useEditorStore(selectSelectedPartIndex);
+  const selectedPartBounds = selectedPartIndex == null ? null : partsReport?.groups.find((group) => group.index === selectedPartIndex)?.bounds ?? null;
+  const setRuler = useEditorStore((s) => s.setRuler);
+  useEffect(() => {
+    if (selectedPartIndex != null || selectedLayerId != null) setRuler(true);
+  }, [selectedPartIndex, selectedLayerId, setRuler]);
   // Calibration screenshots composite any DOM over the canvas; `?calibration=1` hides the viewport chrome.
   const calibration = useSearchParams()[0].get("calibration") === "1";
 
-  // E2 U9. Reset view is the framing saved on load (`controls.saveState()`),
-  // which is what a double-click has always done. Zoom to fit keeps the
+  // E2 U9. Reset view is the framing saved on load (`controls.saveState()`).
+  // Double-click is reserved for selecting/clearing an item. Zoom to fit keeps the
   // direction the buyer turned to and solves the distance again, so a model
   // orbited and zoomed into comes back to frame without losing the angle.
   const onResetView = useCallback(() => controlsRef.current?.reset(), []);
+  const onEmptyDoubleClick = useCallback((event: MouseEvent) => {
+    if (event.type !== "dblclick") return;
+    const state = useEditorStore.getState();
+    if (state.zoneDraft || state.zonePicking) return;
+    state.select(null);
+    state.setPaintZone(null);
+  }, []);
+  const invalidateLocalImport = useCallback(() => { importSequence.current++; }, []);
+
+  useEffect(() => {
+    importActive.current = true;
+    invalidateLocalImport();
+    setImporting(false);
+    return () => { importActive.current = false; invalidateLocalImport(); };
+  }, [productId, hydratedFor, invalidateLocalImport]);
+
+  // A URL's cleanup runs before the next model reports its layout measurements.
+  useLayoutEffect(() => () => {
+    setPartsReport(null);
+    setModelSizeMm(null);
+    useEditorStore.getState().setModelFrame(null);
+    useEditorStore.getState().resetPreviewParts();
+  }, [url, setPartsReport, setModelSizeMm]);
+
+  const openLocalFile = useCallback(
+    async (files: File[]) => {
+      if (!files.length) return;
+      if (!importActive.current || importContext.current.productId !== productId || importContext.current.hydratedFor !== hydratedFor) return;
+      const sequence = ++importSequence.current;
+      const context = { productId, hydratedFor };
+      const isCurrent = () =>
+        importActive.current &&
+        sequence === importSequence.current &&
+        importContext.current.productId === context.productId &&
+        importContext.current.hydratedFor === context.hydratedFor &&
+        useEditorStore.getState().hydratedFor === context.hydratedFor;
+      const format = modelFormatFromName(files.find((file) => modelFormatFromName(file.name))?.name);
+      const materialsOnly = !format && files.some((file) => /\.(mtl|png|jpe?g|webp|gif|bmp)$/i.test(file.name));
+      if (!format && !materialsOnly) {
+        setImporting(false);
+        toast.error(t("editor.viewport.badModelFile"));
+        return;
+      }
+      setImporting(true);
+      let parsed: Group | null = null;
+      let bundle: ModelImport | MaterialImport | null = null;
+      let adopted = false;
+      try {
+        if (materialsOnly) {
+          const state = useEditorStore.getState();
+          const modelUrl = state.localModel?.url ?? catalogUrl;
+          const name = state.localModel?.name ?? path;
+          if (!modelUrl || !state.partsReport) {
+            toast.error(t("editor.viewport.materialsNeedObj"));
+            return;
+          }
+          if (modelFormatFromName(name) !== "obj") {
+            toast.error(t("editor.viewport.materialsNotStl"));
+            return;
+          }
+          const previous = state.modelMaterialOverride?.modelUrl === modelUrl ? state.modelMaterialOverride.files : state.localModel?.companionFiles;
+          bundle = await prepareMaterialImport(files, state.partsReport.groups.flatMap((part) => part.materials?.map((material) => material.name) ?? []), previous);
+          if (!isCurrent() || (useEditorStore.getState().localModel?.url ?? catalogUrl) !== modelUrl) return;
+          setModelMaterialOverride({ modelUrl, materialText: bundle.materialText, resourceUrls: bundle.resourceUrls, files: bundle.files, warnings: bundle.warnings });
+          adopted = true;
+          toast.success(t("editor.viewport.materialsApplied"));
+          if (bundle.warnings.length) toast.warning(bundle.warnings.join(" · "));
+          return;
+        }
+        const modelBundle = await prepareModelImport(files);
+        bundle = modelBundle;
+        const file = modelBundle.model;
+        const data = format === "stl" ? await file.arrayBuffer() : await file.text();
+        if (!isCurrent()) return;
+        parsed = groupFromModelData(data, format, bundle.materialText);
+        validateModelSurfaces(parsed);
+        if (!isCurrent()) return;
+        setLocalModel({ url: URL.createObjectURL(file), name: file.name, materialText: bundle.materialText, resourceUrls: bundle.resourceUrls, hasSourceAppearance: hasSourceAppearance(parsed), warnings: bundle.warnings, companionFiles: files.filter((entry) => !modelFormatFromName(entry.name)) });
+        adopted = true;
+        if (bundle.warnings.length) toast.warning(bundle.warnings.join(" · "));
+      } catch (error) {
+        if (isCurrent()) toast.error(error instanceof MaterialImportError ? t(`editor.viewport.${error.code}`) : `${t(materialsOnly ? "editor.viewport.invalidMaterials" : "editor.viewport.invalidModelFile")} ${error instanceof Error ? error.message : ""}`);
+      } finally {
+        if (parsed) disposeLocalValidation(parsed);
+        if (!adopted) bundle?.resourceUrls.forEach((url) => URL.revokeObjectURL(url));
+        if (isCurrent()) setImporting(false);
+      }
+    },
+    [productId, hydratedFor, catalogUrl, path, setLocalModel, setModelMaterialOverride, t],
+  );
+
+  const clearLocalModel = useCallback(() => {
+    invalidateLocalImport();
+    setImporting(false);
+    setLocalModel(null);
+  }, [invalidateLocalImport, setLocalModel]);
+
   const onZoomToFit = useCallback(() => {
     const controls = controlsRef.current;
     const bounds = partsReport?.bounds;
@@ -242,28 +406,83 @@ export function EditorViewport({
     controls.update();
   }, [partsReport]);
 
-  if (!modelStoragePath) {
-    return <EmptyModelState />;
+  // Reset local readbacks before committing a different model. A passive effect
+  // here could erase the new child's layout reports after they have arrived.
+  if (reportedUrl !== url) {
+    setReportedUrl(url);
+    setRulerMeasurements(null);
+    setTextReport(null);
+    setMeshCount(null);
+    setFaceZ(null);
+    setOcclusionState("idle");
+    setBakeStats(null);
+    setAutoRotate(true);
   }
 
-  if (scaleStatus !== "confirmed" || scaleFactor == null) {
+  const viewportTools = !calibration && (
+    <ViewportTools
+      ruler={ruler}
+      onRulerToggle={onRulerToggle}
+      onResetView={onResetView}
+      onZoomToFit={onZoomToFit}
+      canFit={!!url && partsReport != null}
+      onOpenFile={openLocalFile}
+    />
+  );
+
+  if (!localModel && !modelStoragePath) {
+    return (
+      <div
+        className="relative flex flex-1 min-h-0"
+        data-testid="editor-empty-model"
+        aria-busy={importing}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          void modelFilesFromDrop(e.dataTransfer).then(openLocalFile).catch((error) => toast.error(error.message));
+        }}
+      >
+        <EmptyModelState />
+        {importing && <ViewportFallback />}
+        {viewportTools}
+      </div>
+    );
+  }
+
+  if (!localModel && (scaleStatus !== "confirmed" || scaleFactor == null)) {
     return <AwaitingSetupState productId={productId} isCatalogueEditor={isCatalogueEditor} />;
   }
 
-  const path = alternate?.storage_path ?? modelStoragePath;
-  const url = supabase.storage.from("product-models").getPublicUrl(path).data.publicUrl;
-  const canShowSourceMaterials = hasSourceMaterials(path) && zones.length === 0;
-  const sourceMaterials = canShowSourceMaterials && originalMaterials;
+  if (!url) {
+    return <EmptyModelState />;
+  }
+  const sourceName = localModel?.name ?? path;
+  const drawnScaleFactor = localModel ? 1 : (alternate?.scale_factor ?? scaleFactor ?? 1);
+  const canShowSourceMaterials = !!path && !localModel && hasSourceMaterials(path) && zones.length === 0;
+  const sourceMaterials = canShowSourceMaterials && modelAppearanceMode === "source";
 
   // Transparent canvas over the site's secondary token: the backdrop is the
   // design system's own colour, never tone-mapped (R2).
   return (
     <>
     <div
-      className="relative flex-1 min-h-0 overflow-hidden bg-secondary"
+      className="relative flex-1 min-h-0 overflow-hidden"
+      style={{ background: viewportBackgroundHex }}
+      data-viewport-bg={viewportBackgroundHex}
+      data-eyedropper={eyedropperArmed ? "1" : undefined}
+      data-bucket={paintBucketArmed ? "1" : undefined}
+      data-eraser={eraserArmed ? "1" : undefined}
       data-testid="editor-viewport"
+      onPointerLeave={() => setHoveredPart(null)}
+      aria-busy={importing}
+      data-model-importing={importing || undefined}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        void modelFilesFromDrop(e.dataTransfer).then(openLocalFile).catch((error) => toast.error(error.message));
+      }}
       data-model-format={modelChoice.active}
-      data-material-mode={sourceMaterials ? "source" : "catalogue"}
+      data-material-mode={sourceAppearance ? "source" : "catalogue"}
       data-model-size-mm={modelSizeMm != null ? modelSizeMm.toFixed(2) : undefined}
       // Scene read-backs for the text scenarios: the rendered glyphs and the no-mirroring check.
       data-glyph-count={textReport?.glyphMeshCount}
@@ -289,16 +508,19 @@ export function EditorViewport({
                 id: zone.id,
                 name: zone.name,
                 method: zone.method,
+                plane: zone.plane,
                 faces: partsReport.zoneFaces[index] ?? 0,
                 colourHex: zoneStyles[index]?.colorHex ?? null,
                 mode: zone.appearance.mode,
                 finishId: zone.appearance.finish_id,
+                gradient: zone.appearance.gradient,
               })),
             )
           : undefined
       }
       data-zone-overlaps={partsReport ? JSON.stringify(partsReport.overlaps) : undefined}
       data-zone-sentence={zoneSentence || undefined}
+      data-isolated-part={isolatedPart?.index}
       data-total-faces={partsReport?.totalFaces}
       data-occlusion={occlusionState}
       data-occlusion-main-ms={bakeStats ? Math.round(bakeStats.mainThreadMs) : undefined}
@@ -312,30 +534,31 @@ export function EditorViewport({
           setFaceZ(null);
           setRulerMeasurements(null);
         }}
-        fallback={
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center"
-            role="alert" data-testid="editor-model-error">
+        fallback={(
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center" role="alert" data-testid="editor-model-error">
             <p className="text-sm text-foreground">{t("editor.viewport.loadFailed")}</p>
             <button type="button" className="border border-foreground px-3 py-1.5 text-xs" onClick={() => {
-              useLoader.clear(CatalogueModelLoader, url);
+              useLoader.clear(ModelFileLoader, url);
               setModelAttempt((attempt) => attempt + 1);
             }}>{t("editor.viewport.retryModel")}</button>
           </div>
-        }
+        )}
       >
         <Canvas
           camera={{ fov: 35, position: [20, 20, 60] }}
           dpr={[1, 2]}
           gl={GL_SETTINGS}
-          onDoubleClick={() => controlsRef.current?.reset()}
+          onPointerMissed={onEmptyDoubleClick}
         >
           <ProceduralStudio />
+          <ViewportBackground />
           <CameraReport />
           <EditorModel
             key={url}
             url={url}
-            scaleFactor={alternate?.scale_factor ?? scaleFactor}
-            variantScale={variantScale}
+            sourceName={sourceName}
+            scaleFactor={drawnScaleFactor}
+            variantScale={localModel ? 1 : variantScale}
             sizePrimaryMm={sizePrimaryMm}
             isMetal={isMetal}
             finish={finish}
@@ -346,11 +569,13 @@ export function EditorViewport({
             onModelSizeMm={setModelSizeMm}
             onRulerMeasurements={ruler ? setRulerMeasurements : undefined}
             onFaceZ={setFaceZ}
-            markedGroupIndices={alternate ? [] : markedGroupIndices}
+            markedGroupIndices={localModel || alternate ? [] : markedGroupIndices}
             hideMarked={!originalLettering}
-            hiddenGroups={alternate ? previewHiddenParts : hiddenGroups}
+              hiddenGroups={alternate ? previewHiddenParts : viewHiddenGroups}
             zones={zones}
             zoneStyles={zoneStyles}
+            showRegionTools={!calibration && !alternate}
+            primaryParts={!alternate}
             onPartsReport={setPartsReport}
             onOcclusionState={setOcclusionState}
             onBakeStats={setBakeStats}
@@ -366,6 +591,7 @@ export function EditorViewport({
               labels={rulerLabels}
               obstacles={handleBridge}
               layer={selectedLayer}
+              partBounds={selectedPartBounds}
               faceZ={faceZ ?? rulerMeasurements.maxZ}
               relief={selectedRelief}
             />
@@ -376,45 +602,78 @@ export function EditorViewport({
           <OrbitControls
             ref={controlsRef}
             makeDefault
+            enabled={!regionInteracting}
             enableDamping
             dampingFactor={0.08}
             // Selecting a layer is an interaction too: nothing turns under a handle drag (4i).
-            autoRotate={autoRotate && !hasSelection}
+            autoRotate={autoRotate && !isInspecting}
             autoRotateSpeed={0.6}
-            onStart={() => setAutoRotate(false)}
+            onStart={() => { setAutoRotate(false); setHoveredPart(null); }}
           />
         </Canvas>
       </ViewportBoundary>
+      {importing && (
+        <div className="pointer-events-none absolute inset-0 z-20" data-testid="local-model-importing">
+          <ViewportFallback />
+        </div>
+      )}
       {!calibration && faceZ != null && selectedLayer && (
         <HandlesOverlay key={selectedLayer.id} layer={selectedLayer} bridge={handleBridge} elements={handleElements} />
       )}
       {ruler && rulerMeasurements && (
-        <RulerLabels measurements={rulerMeasurements} sizeLigne={sizeLigne} sizeLabel={sizeLabel} labels={rulerLabels} layer={selectedLayer} relief={selectedRelief} />
+        <RulerLabels measurements={rulerMeasurements} sizeLigne={sizeLigne} sizeLabel={sizeLabel} labels={rulerLabels} layer={selectedLayer} partBounds={selectedPartBounds} relief={selectedRelief} />
       )}
-      {!calibration && (
-        <ViewportTools
-          ruler={ruler}
-          onRulerToggle={onRulerToggle}
-          onResetView={onResetView}
-          onZoomToFit={onZoomToFit}
-          canFit={partsReport != null}
-        />
+      {!calibration && !alternate && <EditorToolbox />}
+      {(eyedropperArmed || paintBucketArmed || eraserArmed) && <style>{`[data-testid="editor-viewport"], [data-testid="editor-viewport"] canvas { cursor: ${eyedropperArmed ? eyedropperCursor : paintBucketArmed ? bucketCursor : eraserCursor} !important; }`}</style>}
+      {(localModel || !calibration) && (
+        <div className="absolute top-3 left-14 z-10 flex max-w-[calc(100%_-_4.5rem)] flex-col items-start gap-2">
+          <div className="flex min-w-0 flex-col items-start gap-2">
+          {localModel && (
+            <div className="flex items-center gap-2 border border-border bg-background/90 px-2.5 py-1.5 text-xs text-foreground" data-testid="local-model-banner">
+              <span>{t("editor.viewport.localFileBanner", { name: localModel.name })}</span>
+              <button type="button" className="underline underline-offset-2" onClick={clearLocalModel}>
+                {t("editor.viewport.localFileClear")}
+              </button>
+            </div>
+          )}
+          {!calibration && copiedPartStyle && (
+            <div className="flex items-center gap-2 border-2 border-foreground bg-background px-2 py-2 shadow-md" data-testid="style-clip-banner" data-source={copiedPartStyle.sourceIndex}>
+              <span
+                className="h-5 w-5 shrink-0 border border-foreground"
+                style={{ background: copiedPartStyle.gradient ? gradientCss(copiedPartStyle.gradient) : copiedPartStyle.hex ?? "#9a9a9a" }}
+              />
+              <span className="text-sm text-foreground">
+                {partStylePastedOn ? t("editor.parts.pasted", { name: partStylePastedOn }) : t("editor.parts.copied", { name: copiedPartStyle.sourceName })}
+                {" · "}
+                {t("editor.parts.copiedHint")}
+              </span>
+              <button type="button" data-testid="clear-copied-style" onClick={clearCopiedPartStyle} className="shrink-0 border border-foreground px-2 py-1 text-sm text-foreground">
+                {t("editor.parts.clearCopy")}
+              </button>
+            </div>
+          )}
+          </div>
+        </div>
       )}
+      {viewportTools}
+      {!alternate && (zoneDraft ? <ZoneCreationPanel key={zoneDraft.id} /> : !calibration && <SelectionAppearancePanel originalHex={originalHex} sourceAppearance={sourceAppearance} />)}
       {!calibration && canShowSourceMaterials && (
         <button
           type="button"
-          aria-pressed={sourceMaterials}
+          aria-pressed={sourceAppearance}
           className="absolute left-3 top-3 z-10 border border-border bg-background/90 px-2.5 py-1.5 text-xs aria-pressed:border-foreground aria-pressed:font-semibold"
-          onClick={() => setOriginalMaterials(!sourceMaterials)}
+          onClick={() => setModelAppearance(sourceAppearance ? (isMetal || !colour ? "finish" : "colour") : "source")}
         >
           {t("editor.viewport.sourceMaterials")}
         </button>
       )}
-      {!calibration && (
+      {!calibration && !localModel && (
         <div className="absolute right-3 top-3 z-10 border border-border bg-background/95 p-2">
           <ModelFormatSelect formats={modelChoice.formats} active={modelChoice.active} onChange={(format) => {
-            if (format === modelChoice.active) return;
             const store = useEditorStore.getState();
+            store.cancelZoneDraft();
+            store.setEditorTool("select");
+            store.setHoveredPart(null);
             store.setPaintZone(null);
             store.resetPreviewParts();
             if (store.selection?.kind !== "layer") store.select(null);

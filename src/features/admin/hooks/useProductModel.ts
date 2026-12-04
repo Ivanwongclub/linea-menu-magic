@@ -1,13 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { measureModelRawBounds, type ModelRawBounds } from "@/features/admin/lib/objBounds";
+import { boundsFromGroup, parseObjFileRawBounds, type ModelRawBounds } from "@/features/admin/lib/objBounds";
+import { prepareModelImport } from "@/features/editor/lib/modelImport";
+import { randomUUID } from "@/lib/uuid";
 import type { BrandingMark, BrandingReference } from "@/features/admin/lib/brandingRecovery";
 import { parseStoredCatalogueModel, prepareCatalogueUpload } from "@/features/editor/lib/catalogueModel";
 import { disposePreviewScene } from "@/features/editor/lib/localModelPreview";
 
 const BUCKET = "product-models";
 type ProductModelScaleUpdate = Database["public"]["Tables"]["products"]["Update"];
+
+/** New imports own a UUID directory; legacy uploads own only their one file. */
+async function removeModelFiles(path: string) {
+  if (!/^models\/[^/]+\/[0-9a-f-]{36}\/model\.(obj|stl)$/i.test(path)) {
+    await supabase.storage.from(BUCKET).remove([path]);
+    return;
+  }
+  const folder = path.slice(0, path.lastIndexOf("/"));
+  const { data, error } = await supabase.storage.from(BUCKET).list(folder, { limit: 1000 });
+  if (error) throw error;
+  if (data?.length) {
+    const removed = await supabase.storage.from(BUCKET).remove(data.filter((item) => item.id).map((item) => `${folder}/${item.name}`));
+    if (removed.error) throw removed.error;
+  }
+}
 
 export type ScaleMethod = "unit_mm" | "known_dimension" | "two_point";
 
@@ -43,6 +60,29 @@ function invalidate(queryClient: ReturnType<typeof useQueryClient>, productId: s
   queryClient.invalidateQueries({ queryKey: ["editor-product-slug"] });
 }
 
+async function preparePrimaryModel(files: File[], productId: string) {
+  const key = `models/${productId}/${randomUUID()}`;
+  if (files.length > 1 && files.some(file => /\.obj$/i.test(file.name))) {
+    const bundle = await prepareModelImport(files);
+    try {
+      const rawBounds = await parseObjFileRawBounds(bundle.model);
+      return {
+        path: `${key}/model.obj`, rawBounds, warnings: bundle.warnings,
+        entries: bundle.uploads.map(entry => ({ ...entry, path: `${key}/${entry.name}` })),
+      };
+    } finally {
+      bundle.resourceUrls.forEach(url => URL.revokeObjectURL(url));
+    }
+  }
+  const { scene, file, extension, contentType } = await prepareCatalogueUpload(files);
+  try {
+    const path = key + extension;
+    return { path, rawBounds: boundsFromGroup(scene), warnings: [], entries: [{ path, body: file, contentType }] };
+  } finally {
+    disposePreviewScene(scene);
+  }
+}
+
 /**
  * Validate geometry first, then publish the storage object and its raw bounds
  * together through the product row. The scale trigger resets calibration on replacement.
@@ -52,18 +92,19 @@ export function useProductModel(productId: string) {
 
   const upload = useMutation({
     mutationFn: async ({ files, previousPath }: { files: File[]; previousPath: string | null }) => {
-      const { scene, file, extension, contentType } = await prepareCatalogueUpload(files);
-      let rawBounds: ModelRawBounds;
-      try {
-        rawBounds = measureModelRawBounds(scene);
-      } finally {
-        disposePreviewScene(scene);
-      }
-
-      const path = `models/${productId}/${crypto.randomUUID()}${extension}`;
+      const { path, rawBounds, entries, warnings } = await preparePrimaryModel(files, productId);
       const storage = supabase.storage.from(BUCKET);
-      const { error: uploadError } = await storage.upload(path, file, { contentType, upsert: false });
-      if (uploadError) throw uploadError;
+      const uploaded: string[] = [];
+      try {
+        for (const entry of entries) {
+          const { error } = await storage.upload(entry.path, entry.body, { contentType: entry.contentType, upsert: false });
+          if (error) throw error;
+          uploaded.push(entry.path);
+        }
+      } catch (error) {
+        if (uploaded.length) await storage.remove(uploaded);
+        throw error;
+      }
 
       const update = supabase
         .from("products")
@@ -75,18 +116,18 @@ export function useProductModel(productId: string) {
         const current = await supabase.from("products").select("model_storage_path").eq("id", productId).single();
         if (current.error) throw updateError;
         if (current.data.model_storage_path !== path) {
-          await storage.remove([path]);
+          await storage.remove(uploaded);
           throw updateError;
         }
       } else if (!data) {
-        await storage.remove([path]);
+        await storage.remove(uploaded);
         throw new Error("The product model changed. Reload the product and try again.");
       }
 
       if (previousPath) {
-        await storage.remove([previousPath]);
+        await removeModelFiles(previousPath);
       }
-      return path;
+      return { path, warnings };
     },
     onSuccess: () => invalidate(queryClient, productId),
   });
@@ -97,7 +138,7 @@ export function useProductModel(productId: string) {
         .eq("id", productId).eq("model_storage_path", path).select("id").maybeSingle();
       if (updateError) throw updateError;
       if (!data) throw new Error("The product model changed. Reload the product and try again.");
-      await supabase.storage.from(BUCKET).remove([path]);
+      await removeModelFiles(path);
     },
     onSuccess: () => invalidate(queryClient, productId),
   });
@@ -228,7 +269,7 @@ export function useProductModelScale(productId: string, modelPath: string | null
       const scene = await parseStoredCatalogueModel(data, path);
       let rawBounds: ModelRawBounds;
       try {
-        rawBounds = measureModelRawBounds(scene);
+        rawBounds = boundsFromGroup(scene);
       } finally {
         disposePreviewScene(scene);
       }

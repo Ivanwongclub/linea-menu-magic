@@ -1,4 +1,5 @@
-import { useRef } from "react";
+import { randomUUID } from "@/lib/uuid";
+import { useRef, useState } from "react";
 import { ImagePlus, Plus } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { useEditorStore } from "../../store/useEditorStore";
@@ -12,6 +13,8 @@ import { AddZoneButton, ZoneList } from "../branding/ZonesSection";
 import { LayerList } from "../branding/LayerList";
 import { PartsGroup } from "../PartsGroup";
 import { DockSection } from "./DockSection";
+import { PaintGroupsSection } from "./PaintGroupsSection";
+import { LayerDragProvider, UngroupedDropTarget } from "./LayerDragProvider";
 import { useWorkspace } from "./WorkspaceContext";
 
 /**
@@ -58,6 +61,9 @@ export function LayersDock({
   const partsReport = useEditorStore((s) => s.partsReport);
   const defaultPlaneMm = partsReport ? (partsReport.bounds.minY + partsReport.bounds.maxY) / 2 : 0;
   const layers = useEditorStore((s) => s.recipe.layers);
+  const paintGroups = useEditorStore(s => s.recipe.paint_groups);
+  const groupedLayers = new Set((paintGroups ?? []).flatMap(group => group.members.filter(member => member.kind === "layer").map(member => member.id)));
+  const rootLayers = layers.filter(layer => !groupedLayers.has(layer.id));
   const zones = useEditorStore((s) => s.recipe.zones);
   const addLayer = useEditorStore((s) => s.addLayer);
   const modelFrame = useEditorStore((s) => s.modelFrame);
@@ -66,7 +72,7 @@ export function LayersDock({
   const { fileInput, logoError, uploading, onLogoFile, signedIn } = useLogoUpload({ faceDiameterMm, minDepthMm });
 
   return (
-    <div className="border border-border" data-testid="layers-dock">
+    <LayerDragProvider><div className="border border-border" data-testid="layers-dock">
       <div className="border-b border-border px-3 py-1.5" data-testid="layers-dock-header">
         <h3 className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{t("editor.layers.title")}</h3>
       </div>
@@ -75,11 +81,11 @@ export function LayersDock({
           share of the viewport rather than a row count: the rows are three
           different heights, and the panel is as tall as the window is. */}
       <div ref={body} data-testid="layers-dock-body" className="max-h-[40vh] overflow-y-auto overflow-x-hidden">
-        <DockSection
+        <UngroupedDropTarget kind="layer"><DockSection
           testId="branding-group"
           toggleTestId="branding-toggle"
-          title={t("editor.panel.branding")}
-          count={layers.length}
+          title={t(groupedLayers.size ? "editor.groups.ungroupedBranding" : "editor.panel.branding")}
+          count={rootLayers.length}
           open={open.branding}
           onToggle={toggle("branding")}
           actions={
@@ -87,18 +93,19 @@ export function LayersDock({
               <button
                 type="button"
                 data-testid="add-text"
-                onClick={() =>
+                onClick={() => {
+                  if (!open.branding) toggleSection("branding");
                   // 4j: where the factory lettering was, once the model is on screen; E1 §3.3 fallbacks otherwise.
                   addLayer(
                     newTextLayer(
-                      crypto.randomUUID(),
+                      randomUUID(),
                       faceDiameterMm,
                       "",
                       recoveredDefaults(reference, modelFrame?.transform ?? null, scaleFactor, modelFrame?.markedGlyphCentres ?? []),
                       minDepthMm,
                     ),
-                  )
-                }
+                  );
+                }}
                 className="flex items-center gap-1 text-xs tracking-[0.05em] text-foreground underline-offset-4 hover:underline"
               >
                 <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -135,32 +142,30 @@ export function LayersDock({
               {t("editor.branding.logoSignInForImages")}
             </p>
           )}
-          <LayerList layers={layers} logoSources={logoSources} />
-        </DockSection>
+          {rootLayers.length || !layers.length ? <LayerList layers={rootLayers} logoSources={logoSources} /> : <p className="text-xs text-muted-foreground">{t("editor.groups.allBrandingGrouped")}</p>}
+        </DockSection></UngroupedDropTarget>
+
+        {!alternateModel && <PaintGroupsSection markedGroupIndices={markedGroupIndices} />}
 
         {alternateModel ? (
           <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{t("editor.format.primaryTools")}</p>
-        ) : (
-          <DockSection
-            testId="zones-section"
-            toggleTestId="zones-toggle"
-            title={t("editor.zones.title")}
-            count={zones?.length ?? 0}
-            open={open.zones}
-            onToggle={toggle("zones")}
-            actions={<AddZoneButton defaultPlaneMm={defaultPlaneMm} />}
-          >
-            <ZoneList />
-          </DockSection>
-        )}
-        <PartsGroup
-          markedGroupIndices={alternateModel ? [] : markedGroupIndices}
-          open={open.parts}
-          onToggle={toggle("parts")}
-          scrollerRef={body}
-          preview={alternateModel}
-        />
+        ) : <>
+        <DockSection
+          testId="zones-section"
+          toggleTestId="zones-toggle"
+          title={t("editor.zones.title")}
+          count={zones?.length ?? 0}
+          open={open.zones}
+          onToggle={toggle("zones")}
+          actions={<AddZoneButton defaultPlaneMm={defaultPlaneMm} />}
+        >
+          <p className="mb-2 text-[11px] leading-relaxed text-muted-foreground">{t("editor.zones.scopeHint")}</p>
+          <ZoneList />
+        </DockSection>
+
+        </>}
+        <UngroupedDropTarget kind="part"><PartsGroup markedGroupIndices={alternateModel ? [] : markedGroupIndices} open={open.parts} onToggle={toggle("parts")} scrollerRef={body} preview={alternateModel} /></UngroupedDropTarget>
       </div>
-    </div>
+    </div></LayerDragProvider>
   );
 }

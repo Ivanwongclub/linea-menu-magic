@@ -1,4 +1,5 @@
-import { Maximize2, RotateCcw } from "lucide-react";
+import { useRef } from "react";
+import { FolderInput, FolderOpen, Maximize2, RotateCcw } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { useEditorStore } from "../store/useEditorStore";
@@ -15,6 +16,9 @@ import { RulerToggle } from "./RulerToggle";
  * change nothing about what gets made. Undo and redo are document verbs and
  * stayed in the document bar in U7.
  *
+ * Outline (外框) lives in the side panel as its own module — not here. Colour
+ * and finish stay with appearance; this cluster is camera and file only.
+ *
  * The brush size joins the cluster only while a paint zone is armed, because
  * that is the one moment the pointer is on the model and the control is a
  * hand's width away in the panel. The zone's own `zone-brush` stays where it
@@ -30,6 +34,7 @@ export function ViewportTools({
   onResetView,
   onZoomToFit,
   canFit,
+  onOpenFile,
 }: {
   ruler: boolean;
   onRulerToggle: () => void;
@@ -37,7 +42,10 @@ export function ViewportTools({
   onZoomToFit: () => void;
   /** False until the model has reported its bounds — there is nothing to fit to yet. */
   canFit: boolean;
+  onOpenFile: (files: File[]) => void;
 }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
   const { t } = useI18n();
   const paintZoneId = useEditorStore((s) => s.paintZoneId);
   const brushRadiusMm = useEditorStore((s) => s.brushRadiusMm);
@@ -74,6 +82,27 @@ export function ViewportTools({
         <ToolButton testId="view-fit" label={t("editor.viewport.zoomToFit")} onClick={onZoomToFit} disabled={!canFit}>
           <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.5} />
         </ToolButton>
+        <ToolButton testId="view-open-model" label={t("editor.viewport.openModel")} onClick={() => fileRef.current?.click()}>
+          <FolderOpen className="h-3.5 w-3.5" strokeWidth={1.5} />
+        </ToolButton>
+        <ToolButton testId="view-open-folder" label={t("editor.viewport.openFolder")} onClick={() => folderRef.current?.click()}>
+          <FolderInput className="h-3.5 w-3.5" strokeWidth={1.5} />
+        </ToolButton>
+        <input ref={folderRef} type="file" multiple {...{ webkitdirectory: "" }} className="hidden" data-testid="view-open-folder-input" onChange={(e) => {
+          onOpenFile(Array.from(e.target.files ?? [])); e.target.value = "";
+        }} />
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".obj,.stl,.mtl,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+          multiple
+          className="hidden"
+          data-testid="view-open-model-input"
+          onChange={(e) => {
+            onOpenFile(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
+        />
       </div>
 
       <RulerToggle active={ruler} onToggle={onRulerToggle} />
