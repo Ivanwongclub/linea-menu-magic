@@ -7,6 +7,7 @@ import { LayerProperties } from "../branding/LayerProperties";
 import { ZoneProperties } from "../branding/ZoneProperties";
 import { PartProperties } from "../PartProperties";
 import { PaintGroupDetails } from "./PaintGroupsSection";
+import { BulkSelectionPanel } from "../BulkSelectionPanel";
 
 /**
  * One panel that follows the selection (E2 U6): a layer, a zone or one of the
@@ -22,6 +23,7 @@ import { PaintGroupDetails } from "./PaintGroupsSection";
 export function PropertiesPanel({ faceDiameterMm, alternateModel = false }: { faceDiameterMm: number; alternateModel?: boolean }) {
   const { t } = useI18n();
   const selection = useEditorStore((s) => s.selection);
+  const multiSelection = useEditorStore((s) => s.multiSelection);
   const layers = useEditorStore((s) => s.recipe.layers);
   const zones = useEditorStore(selectZones);
   const groups = useEditorStore(s => s.recipe.paint_groups);
@@ -31,6 +33,7 @@ export function PropertiesPanel({ faceDiameterMm, alternateModel = false }: { fa
   const zone = selection?.kind === "zone" ? zones.find((z) => z.id === selection.id) ?? null : null;
   const partIndex = selection?.kind === "part" ? Number(selection.id) : null;
   const group = selection?.kind === "group" ? groups?.find(group => group.id === selection.id) : undefined;
+  const isMulti = multiSelection.length > 1;
 
   const title = group ? group.name : layer
     ? isLogoLayer(layer)
@@ -43,7 +46,7 @@ export function PropertiesPanel({ faceDiameterMm, alternateModel = false }: { fa
         : null;
 
   return (
-    <div className="border border-border p-4 space-y-3" data-testid="properties-panel" data-kind={selection?.kind ?? "none"}>
+    <div className="border border-border p-4 space-y-3" data-testid="properties-panel" data-kind={isMulti ? "multi" : selection?.kind ?? "none"}>
       <div className="flex items-baseline gap-2">
         <h3 className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{t("editor.properties.title")}</h3>
         {title && (
@@ -53,13 +56,13 @@ export function PropertiesPanel({ faceDiameterMm, alternateModel = false }: { fa
         )}
       </div>
 
-      {!selection && (
+      {isMulti ? <BulkSelectionPanel /> : !selection && (
         <p className="text-xs text-muted-foreground" data-testid="properties-empty">
           {t("editor.properties.empty")}
         </p>
       )}
 
-      {layer && (
+      {!isMulti && layer && (
         <div className="space-y-2" data-testid="layer-properties" data-layer-id={layer.id}>
           <div className="border border-border">
             <ReliefRow layer={layer} source={logoSources[layer.id]} />
@@ -69,10 +72,10 @@ export function PropertiesPanel({ faceDiameterMm, alternateModel = false }: { fa
         </div>
       )}
 
-      {zone && <ZoneProperties zone={zone} />}
+      {!isMulti && zone && <ZoneProperties zone={zone} />}
 
-      {partIndex != null && <PartProperties index={partIndex} preview={alternateModel} />}
-      {group && <PaintGroupDetails group={group} actions={false} />}
+      {!isMulti && partIndex != null && <PartProperties index={partIndex} preview={alternateModel} />}
+      {!isMulti && group && <PaintGroupDetails group={group} actions={false} />}
     </div>
   );
 }

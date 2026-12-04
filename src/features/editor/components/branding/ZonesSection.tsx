@@ -1,8 +1,9 @@
 import { randomUUID } from "@/lib/uuid";
+import type { PointerEvent } from "react";
 import { Layers2, X } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
-import { EMPTY_ZONES, selectSelectedZoneId, selectZones, useEditorStore } from "../../store/useEditorStore";
+import { EMPTY_ZONES, selectZones, useEditorStore } from "../../store/useEditorStore";
 import { newZone, type Zone } from "../../lib/recipe";
 import { MAX_ZONES } from "../../lib/shaderPatch";
 
@@ -59,19 +60,21 @@ function ZoneRow({ zone }: { zone: Zone }) {
   const removeZone = useEditorStore((s) => s.removeZone);
   const commit = useEditorStore((s) => s.commit);
   const select = useEditorStore((s) => s.select);
-  const selectedZoneId = useEditorStore(selectSelectedZoneId);
+  const multiSelection = useEditorStore(s => s.multiSelection);
+  const selected = multiSelection.some(item => item.kind === "zone" && item.id === zone.id);
+  const selectZone = (event: PointerEvent<HTMLLIElement>) => select({ kind: "zone", id: zone.id }, event.metaKey || event.ctrlKey);
 
   return (
     // Touching the row is selecting it (E2 U1): one selection, so this clears
     // any selected layer or part and the on-model handles with it.
     <li
-      className={cn("space-y-1.5 border p-2", selectedZoneId === zone.id ? "border-foreground" : "border-border")}
+      className={cn("space-y-1.5 border p-2", selected ? "border-foreground" : "border-border")}
       data-testid="zone-row"
       data-zone-id={zone.id}
       data-method={zone.method}
-      data-selected={selectedZoneId === zone.id}
-      onPointerDownCapture={() => select({ kind: "zone", id: zone.id })}
-      onFocusCapture={() => select({ kind: "zone", id: zone.id })}
+      data-selected={selected}
+      title={t("editor.bulk.multiSelectHint")}
+      onPointerDownCapture={selectZone}
     >
       <div className="flex items-center gap-2">
         <input

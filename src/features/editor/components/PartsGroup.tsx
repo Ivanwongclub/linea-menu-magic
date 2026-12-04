@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useI18n } from "@/features/i18n/I18nProvider";
-import { selectHiddenGroups, selectSelectedPartIndex, useEditorStore } from "../store/useEditorStore";
+import { selectHiddenGroups, useEditorStore } from "../store/useEditorStore";
 import { VIRTUALISE_ABOVE, rowWindow, type RowWindow } from "../lib/rowWindow";
 import { DockSection } from "./workspace/DockSection";
 import { PartRow } from "./PartRow";
@@ -48,7 +48,7 @@ export function PartsGroup({
   const partNames = useEditorStore((s) => s.recipe.part_names);
   const setOriginalLettering = useEditorStore((s) => s.setOriginalLettering);
   const select = useEditorStore((s) => s.select);
-  const selectedPart = useEditorStore(selectSelectedPartIndex);
+  const multiSelection = useEditorStore((s) => s.multiSelection);
   const matchedParts = useEditorStore((s) => s.matchedPartIndices);
   const hoveredPart = useEditorStore((s) => s.hoveredPartIndex);
   const setHoveredPart = useEditorStore((s) => s.setHoveredPart);
@@ -140,15 +140,20 @@ export function PartsGroup({
             name={partDisplayName(group.index, group.name, partNames)}
             detail={t("editor.parts.faceCount", { count: group.faces })}
             visible={!matchesPart(group, hiddenSet)}
-            selected={selectedPart === group.index || matchedParts.includes(group.index)}
+            selected={multiSelection.some(item => item.kind === "part" && Number(item.id) === group.index) || matchedParts.includes(group.index)}
             hovered={hoveredPart === group.index}
             onHover={() => setHoveredPart(!matchesPart(group, hiddenSet) ? group.index : null)}
             onHoverEnd={() => {
               if (useEditorStore.getState().hoveredPartIndex === group.index) setHoveredPart(null);
             }}
-            onSelect={() => {
+            onSelect={(event) => {
               const tool = useEditorStore.getState();
-              select(tool.eyedropperArmed || tool.paintBucketArmed || tool.eraserArmed || tool.sameColourArmed || tool.isolateToolArmed || selectedPart !== group.index ? { kind: "part", id: String(group.index) } : null);
+              const target = { kind: "part" as const, id: String(group.index) };
+              const additive = event.metaKey || event.ctrlKey;
+              const toolActive = tool.eyedropperArmed || tool.paintBucketArmed || tool.eraserArmed || tool.sameColourArmed || tool.isolateToolArmed;
+              if (additive || toolActive) select(target, additive);
+              else if (tool.multiSelection.length > 1 || tool.selection?.kind !== "part" || tool.selection.id !== target.id) select(target);
+              else select(null);
             }}
             onDoubleSelect={() => select({ kind: "part", id: String(group.index) })}
             onToggle={() => toggleHiddenGroup(group.index, preview)}

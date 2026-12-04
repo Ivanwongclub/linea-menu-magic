@@ -11,6 +11,7 @@ import type { ColourGradient } from "../lib/gradient.ts";
 import { putPaintGroup, removePaintGroup as deletePaintGroup, pruneGroupLayer, moveGroupMember, type PaintGroup, type PaintGroupMember } from "../lib/paintGroups.ts";
 import { normalizeHex } from "../lib/pantone.ts";
 import { randomUUID } from "../../../lib/uuid.ts";
+import { resolveBulkPartStyleTargets } from "../lib/bulkAppearance.ts";
 
 export type WireframeLineStyle = "solid" | "dashed" | "dotted";
 
@@ -94,6 +95,7 @@ export interface ModelMaterialOverride {
 
 interface CatalogueSnapshot extends History {
   selection: Selection | null;
+  multiSelection: Selection[];
   pendingLogos: Record<string, PendingLogo>;
   flushSeq: number;
 }
@@ -116,6 +118,8 @@ interface EditorState {
   recipe: DraftRecipe;
   /** The one selected thing, or nothing (E2 U1). */
   selection: Selection | null;
+  /** Explicit additive selection. `selection` remains the active inspector target. */
+  multiSelection: Selection[];
   /** Hover preview is transient: it never changes the selected item or the recipe. */
   hoveredPartIndex: number | null;
   /** The design id (or `new:<slug>`) `initialize` last ran for — autosave hydrates only after it matches (collision 24). */
@@ -148,6 +152,8 @@ interface EditorState {
   copiedPartStyle: PartStyleClip | null;
   /** The part name last pasted, so the banner can say it landed. */
   partStylePastedOn: string | null;
+  /** Number of selected parts changed by the last confirmed bulk paste. */
+  partStylePastedCount: number | null;
   /** The next part click is sampled into the foreground colour. */
   eyedropperArmed: boolean;
   /** The next part click is painted with the foreground colour. */
@@ -227,6 +233,8 @@ interface EditorState {
   copyPartStyle: (index: number) => void;
   /** Write the copied look onto this part. */
   pastePartStyle: (index: number) => void;
+  /** One undo step: apply the copied look to selected eligible parts. */
+  applyCopiedPartStyleToSelection: () => void;
   /** Forget the copied look. Parts already pasted stay as they are. */
   clearCopiedPartStyle: () => void;
   /** View-only. Does not touch the recipe. */
@@ -250,7 +258,9 @@ interface EditorState {
   removeLayer: (id: string) => void;
   moveLayer: (from: number, to: number) => void;
   /** Selects a layer, a zone or a part — or nothing. */
-  select: (selection: Selection | null) => void;
+  /** A modifier click toggles an item in the current selection. */
+  select: (selection: Selection | null, additive?: boolean) => void;
+  clearSelection: () => void;
   setHoveredPart: (index: number | null) => void;
   commit: () => void;
   beginDrag: () => void;
@@ -346,10 +356,12 @@ const resetModelState = {
   partsReport: null,
   previewHiddenParts: [],
   selection: null,
+  multiSelection: [],
   hoveredPartIndex: null,
   isolatedPartIndex: null,
   copiedPartStyle: null,
   partStylePastedOn: null,
+  partStylePastedCount: null,
   eyedropperArmed: false,
   paintBucketArmed: false,
   eraserArmed: false,
@@ -379,6 +391,19 @@ function keepSelection(s: EditorState, recipe: DraftRecipe): Selection | null {
   return selection;
 }
 
+function keepSelections(s: EditorState, recipe: DraftRecipe): Selection[] {
+  return s.multiSelection.filter(item => {
+    if (item.kind === "layer") return recipe.layers.some(layer => layer.id === item.id);
+    if (item.kind === "zone") return (recipe.zones ?? []).some(zone => zone.id === item.id);
+    if (item.kind === "group") return recipe.paint_groups?.some(group => group.id === item.id) ?? false;
+    return true;
+  });
+}
+
+function activeAfterFilter(s: EditorState, recipe: DraftRecipe, selections: Selection[]): Selection | null {
+  return keepSelection(s, recipe) ?? selections.at(-1) ?? null;
+}
+
 /** Clears the selection when the thing it points at is the one being removed. */
 const withoutSelected = (s: EditorState, kind: SelectionKind, id: string): Selection | null =>
   s.selection && s.selection.kind === kind && s.selection.id === id ? null : s.selection;
@@ -386,10 +411,12 @@ const withoutSelected = (s: EditorState, kind: SelectionKind, id: string): Selec
 export const useEditorStore = create<EditorState>((set) => ({
   ...startHistory(emptyRecipe()),
   selection: null,
+  multiSelection: [],
   hoveredPartIndex: null,
   isolatedPartIndex: null,
   copiedPartStyle: null,
   partStylePastedOn: null,
+  partStylePastedCount: null,
   eyedropperArmed: false,
   paintBucketArmed: false,
   eraserArmed: false,
@@ -438,7 +465,7 @@ export const useEditorStore = create<EditorState>((set) => ({
     }),
   // The selection goes: a reloaded version's layers are not the ones that were
   // on screen, even where an id happens to survive.
-  loadRecipe: (recipe) => set((s) => ({ ...discrete(s, () => recipe), ...syncLocalAppearance(s, recipe), selection: null, hoveredPartIndex: null, paintZoneId: null, zoneDraft: null, zonePicking: false })),
+  loadRecipe: (recipe) => set((s) => ({ ...discrete(s, () => recipe), ...syncLocalAppearance(s, recipe), selection: null, multiSelection: [], hoveredPartIndex: null, paintZoneId: null, zoneDraft: null, zonePicking: false })),
   setSizeVariantId: (id, ratio = 1) =>
     set((s) => ({ ...discrete(s, (r) => ({ ...r, size_variant_id: id, layers: scaleLayers(r.layers, ratio) })), zoneDraft: null, zonePicking: false, paintZoneId: null })),
   setFinishId: (id) => set((s) => {
@@ -482,22 +509,30 @@ export const useEditorStore = create<EditorState>((set) => ({
   setGroupGradientMode: (id, mode, gradient) => set(s => isColourLocked(s.recipe, { kind: "group", id }) ? s : discrete(s, recipe => applyGroupGradientMode(recipe, id, mode, gradient))),
   savePaintGroup: group => set(s => {
     const next = discrete(s, recipe => putPaintGroup(recipe, group));
-    return { ...next, selection: next.recipe.paint_groups?.some(candidate => candidate.id === group.id) ? { kind: "group" as const, id: group.id } : s.selection, hoveredPartIndex: null };
+    const selection = next.recipe.paint_groups?.some(candidate => candidate.id === group.id) ? { kind: "group" as const, id: group.id } : s.selection;
+    return { ...next, selection, multiSelection: selection ? [selection] : s.multiSelection, hoveredPartIndex: null };
   }),
-  removePaintGroup: id => set(s => ({ ...discrete(s, recipe => deletePaintGroup(recipe, id)), selection: withoutSelected(s, "group", id) })),
+  removePaintGroup: id => set(s => {
+    const next = discrete(s, recipe => deletePaintGroup(recipe, id));
+    const multiSelection = s.multiSelection.filter(item => !(item.kind === "group" && item.id === id));
+    return { ...next, selection: withoutSelected(s, "group", id) ?? multiSelection.at(-1) ?? null, multiSelection };
+  }),
   movePaintGroupMember: (member, groupId, overLayerId) => set(s => {
     const next = discrete(s, recipe => moveGroupMember(recipe, member, groupId, overLayerId));
-    return { ...next, selection: next.recipe === s.recipe ? s.selection : groupId === null ? { ...member } : { kind: "group" as const, id: groupId }, hoveredPartIndex: null };
+    const selection = next.recipe === s.recipe ? s.selection : groupId === null ? { ...member } : { kind: "group" as const, id: groupId };
+    return { ...next, selection, multiSelection: selection ? [selection] : [], hoveredPartIndex: null };
   }),
   createPaintGroupForMember: (member, id, name) => set(s => {
     const next = discrete(s, recipe => moveGroupMember(putPaintGroup(recipe, { id, name, members: [] }), member, id));
-    return { ...next, selection: { kind: "group" as const, id }, hoveredPartIndex: null };
+    const selection = { kind: "group" as const, id };
+    return { ...next, selection, multiSelection: [selection], hoveredPartIndex: null };
   }),
   setOriginalLettering: (visible) => set((s) => discrete(s, (r) => ({ ...r, view: { ...r.view, original_lettering: visible } }))),
   addLayer: (layer, pendingLogo) =>
     set((s) => ({
       ...discrete(s, (r) => ({ ...r, layers: [...r.layers, layer] })),
       selection: { kind: "layer", id: layer.id },
+      multiSelection: [{ kind: "layer", id: layer.id }],
       ...(pendingLogo ? { pendingLogos: { ...s.pendingLogos, [layer.id]: pendingLogo } } : {}),
     })),
   mirrorLayer: (id) =>
@@ -509,6 +544,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       return {
         ...discrete(s, (r) => ({ ...r, layers: [...r.layers, copy] })),
         selection: { kind: "layer", id: copy.id },
+        multiSelection: [{ kind: "layer", id: copy.id }],
         ...(pending ? { pendingLogos: { ...s.pendingLogos, [copy.id]: pending } } : {}),
       };
     }),
@@ -518,16 +554,24 @@ export const useEditorStore = create<EditorState>((set) => ({
     set((s) => {
       const group = s.partsReport?.groups.find((part) => part.index === index);
       const fallback = group?.renderedMaterials?.[0]?.colour ?? group?.materials?.[0]?.colour ?? null;
-      return { copiedPartStyle: capturePartStyle(s.recipe, index, group?.name ?? String(index), fallback), partStylePastedOn: null };
+      return { copiedPartStyle: capturePartStyle(s.recipe, index, group?.name ?? String(index), fallback), partStylePastedOn: null, partStylePastedCount: null };
     }),
   pastePartStyle: (index) =>
     set((s) => {
       const clip = s.copiedPartStyle;
       if (!clip || clip.sourceIndex === index) return s;
       const name = s.partsReport?.groups.find((part) => part.index === index)?.name ?? String(index);
-      return { ...discrete(s, (recipe) => applyPartStyleClip(recipe, clip, [index])), partStylePastedOn: name };
+      return { ...discrete(s, (recipe) => applyPartStyleClip(recipe, clip, [index])), partStylePastedOn: name, partStylePastedCount: null };
     }),
-  clearCopiedPartStyle: () => set({ copiedPartStyle: null, partStylePastedOn: null }),
+  applyCopiedPartStyleToSelection: () => set(s => {
+    const clip = s.copiedPartStyle;
+    if (!clip) return s;
+    const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
+    const resolution = resolveBulkPartStyleTargets(selection, clip, s.partsReport?.groups ?? [], s.recipe.hidden_groups ?? [], s.recipe);
+    if (!resolution.eligibleIndices.length) return s;
+    return { ...discrete(s, recipe => applyPartStyleClip(recipe, clip, resolution.eligibleIndices)), partStylePastedOn: null, partStylePastedCount: resolution.eligibleIndices.length };
+  }),
+  clearCopiedPartStyle: () => set({ copiedPartStyle: null, partStylePastedOn: null, partStylePastedCount: null }),
   setViewportBackgroundHex: (hex) => set((s) => {
     const colour = normalizeHex(hex);
     return colour && colour !== s.viewportBackgroundHex ? { viewportBackgroundHex: colour } : s;
@@ -572,7 +616,8 @@ export const useEditorStore = create<EditorState>((set) => ({
   selectSameColour: (index) => set((s) => {
     if (!s.sameColourArmed) return s;
     const matched = partsMatchingColour(s, index);
-    return { selection: { kind: "part", id: String(index) }, matchedPartIndices: matched, hoveredPartIndex: null, paintTargetName: null };
+    const multiSelection = matched.map(partIndex => ({ kind: "part" as const, id: String(partIndex) }));
+    return { selection: { kind: "part", id: String(index) }, multiSelection, matchedPartIndices: matched, hoveredPartIndex: null, paintTargetName: null };
   }),
   applyLayerStyleToOthers: (id, rasterLayerIds) =>
     set((s) => {
@@ -587,7 +632,8 @@ export const useEditorStore = create<EditorState>((set) => ({
   removeLayer: (id) =>
     set((s) => {
       const next = discrete(s, r => pruneGroupLayer({ ...r, layers: r.layers.filter(layer => layer.id !== id) }, id));
-      return { ...next, selection: keepSelection(s, next.recipe) };
+      const multiSelection = keepSelections(s, next.recipe);
+      return { ...next, selection: activeAfterFilter(s, next.recipe, multiSelection), multiSelection };
     }),
   moveLayer: (from, to) =>
     set((s) =>
@@ -599,11 +645,11 @@ export const useEditorStore = create<EditorState>((set) => ({
         return { ...r, layers };
       }),
     ),
-  select: (selection) => set(s => {
+  select: (selection, additive = false) => set(s => {
     if (s.eyedropperArmed && selection?.kind === "part") return eyedropperPick(s, Number(selection.id));
     if (s.sameColourArmed && selection?.kind === "part") {
       const matched = partsMatchingColour(s, Number(selection.id));
-      return { selection, matchedPartIndices: matched, hoveredPartIndex: null, paintTargetName: null };
+      return { selection, multiSelection: matched.map(index => ({ kind: "part" as const, id: String(index) })), matchedPartIndices: matched, hoveredPartIndex: null, paintTargetName: null };
     }
     if (s.isolateToolArmed && selection?.kind === "part") {
       const index = Number(selection.id);
@@ -622,8 +668,16 @@ export const useEditorStore = create<EditorState>((set) => ({
       return paintIndices(s, targets, null);
     }
     if (s.eyedropperArmed || s.paintBucketArmed || s.eraserArmed || s.sameColourArmed || s.isolateToolArmed) return s;
-    return { selection, matchedPartIndices: [], hoveredPartIndex: null, zoneDraft: null, zonePicking: false, zonePreviewVisible: true, paintZoneId: selection?.kind === "zone" && selection.id === s.paintZoneId ? s.paintZoneId : null, eyedropperNeedSelection: false };
+    if (!additive) return { selection, multiSelection: selection ? [selection] : [], matchedPartIndices: [], hoveredPartIndex: null, zoneDraft: null, zonePicking: false, zonePreviewVisible: true, paintZoneId: selection?.kind === "zone" && selection.id === s.paintZoneId ? s.paintZoneId : null, eyedropperNeedSelection: false };
+    if (!selection) return { selection: null, multiSelection: [], matchedPartIndices: [], hoveredPartIndex: null };
+    const key = (item: Selection) => `${item.kind}:${item.id}`;
+    const existing = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
+    const alreadySelected = existing.some(item => key(item) === key(selection));
+    const multiSelection = alreadySelected ? existing.filter(item => key(item) !== key(selection)) : [...existing, selection];
+    const active = alreadySelected ? multiSelection.at(-1) ?? null : selection;
+    return { selection: active, multiSelection, matchedPartIndices: [], hoveredPartIndex: null, zoneDraft: null, zonePicking: false, zonePreviewVisible: true, paintZoneId: active?.kind === "zone" && active.id === s.paintZoneId ? s.paintZoneId : null, eyedropperNeedSelection: false };
   }),
+  clearSelection: () => set({ selection: null, multiSelection: [], matchedPartIndices: [], hoveredPartIndex: null }),
   setHoveredPart: (index) => set((s) => s.hoveredPartIndex === index ? s : { hoveredPartIndex: index }),
   commit: () => set((s) => commitHistory(history(s))),
   beginDrag: () => set({ dragging: true }),
@@ -632,12 +686,14 @@ export const useEditorStore = create<EditorState>((set) => ({
     set((s) => {
       if (s.zoneDraft) return { zoneDraft: null, zonePicking: false, paintZoneId: null, dragging: false };
       const h = undoHistory(history(s));
-      return { ...h, ...syncLocalAppearance(s, h.recipe), selection: keepSelection(s, h.recipe), zonePicking: false, paintZoneId: null };
+      const multiSelection = keepSelections(s, h.recipe);
+      return { ...h, ...syncLocalAppearance(s, h.recipe), selection: activeAfterFilter(s, h.recipe, multiSelection), multiSelection, zonePicking: false, paintZoneId: null };
     }),
   redo: () =>
     set((s) => {
       const h = redoHistory(history(s));
-      return { ...h, ...syncLocalAppearance(s, h.recipe), selection: keepSelection(s, h.recipe), zonePicking: false, paintZoneId: null };
+      const multiSelection = keepSelections(s, h.recipe);
+      return { ...h, ...syncLocalAppearance(s, h.recipe), selection: activeAfterFilter(s, h.recipe, multiSelection), multiSelection, zonePicking: false, paintZoneId: null };
     }),
   setHiddenGroups: (indices) =>
     set((s) => ({
@@ -673,11 +729,11 @@ export const useEditorStore = create<EditorState>((set) => ({
       }),
     ),
   addZone: (zone) =>
-    set((s) => ({ ...discrete(s, (r) => ({ ...r, zones: [...(r.zones ?? []), zone] })), selection: { kind: "zone", id: zone.id } })),
-  startZoneDraft: zone => set({ zoneDraft: zone, selection: null, hoveredPartIndex: null, zonePreviewVisible: true, zonePicking: zone.method === "groups", paintZoneId: zone.method === "paint" ? zone.id : null }),
+    set((s) => ({ ...discrete(s, (r) => ({ ...r, zones: [...(r.zones ?? []), zone] })), selection: { kind: "zone", id: zone.id }, multiSelection: [{ kind: "zone", id: zone.id }] })),
+  startZoneDraft: zone => set({ zoneDraft: zone, selection: null, multiSelection: [], hoveredPartIndex: null, zonePreviewVisible: true, zonePicking: zone.method === "groups", paintZoneId: zone.method === "paint" ? zone.id : null }),
   confirmZoneDraft: () => set(s => s.zoneDraft ? {
     ...discrete(s, recipe => ({ ...recipe, zones: [...(recipe.zones ?? []), s.zoneDraft!] })),
-    selection: { kind: "zone" as const, id: s.zoneDraft.id }, zoneDraft: null, zonePicking: false, zonePreviewVisible: false, paintZoneId: null,
+    selection: { kind: "zone" as const, id: s.zoneDraft.id }, multiSelection: [{ kind: "zone" as const, id: s.zoneDraft.id }], zoneDraft: null, zonePicking: false, zonePreviewVisible: false, paintZoneId: null,
   } : s),
   cancelZoneDraft: () => set({ zoneDraft: null, zonePicking: false, paintZoneId: null, dragging: false }),
   setZonePicking: zonePicking => set({ zonePicking, hoveredPartIndex: null }),
@@ -689,7 +745,8 @@ export const useEditorStore = create<EditorState>((set) => ({
   removeZone: (id) =>
     set((s) => ({
       ...discrete(s, (r) => ({ ...r, zones: (r.zones ?? []).filter((z) => z.id !== id) })),
-      selection: withoutSelected(s, "zone", id),
+      selection: withoutSelected(s, "zone", id) ?? s.multiSelection.filter(item => !(item.kind === "zone" && item.id === id)).at(-1) ?? null,
+      multiSelection: s.multiSelection.filter(item => !(item.kind === "zone" && item.id === id)),
       paintZoneId: s.paintZoneId === id ? null : s.paintZoneId,
       zonePicking: s.selection?.kind === "zone" && s.selection.id === id ? false : s.zonePicking,
     })),
@@ -698,7 +755,10 @@ export const useEditorStore = create<EditorState>((set) => ({
   setPartsReport: (partsReport) => set({ partsReport }),
   // Arming the brush is also a selection: the zone being painted is the zone
   // being edited.
-  setPaintZone: (paintZoneId) => set((s) => ({ paintZoneId, hoveredPartIndex: null, zonePicking: false, selection: paintZoneId && s.zoneDraft?.id !== paintZoneId ? { kind: "zone", id: paintZoneId } : s.selection })),
+  setPaintZone: (paintZoneId) => set((s) => {
+    const selection = paintZoneId && s.zoneDraft?.id !== paintZoneId ? { kind: "zone" as const, id: paintZoneId } : s.selection;
+    return { paintZoneId, hoveredPartIndex: null, zonePicking: false, selection, multiSelection: selection ? [selection] : [] };
+  }),
   setBrushRadius: (brushRadiusMm) => set({ brushRadiusMm }),
   setPendingLogos: (pendingLogos) => set({ pendingLogos }),
   setLocalModel: (localModel) =>

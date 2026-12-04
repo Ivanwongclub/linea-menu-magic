@@ -85,6 +85,34 @@ test("selected-part reset leaves the global colour and other selections unchange
   assert.equal(state().recipe.part_colours, undefined);
 });
 
+test("modifier selection toggles arbitrary targets while normal selection returns to one target", () => {
+  state().select(target("part", "0"));
+  state().select(target("part", "1"), true);
+  state().select(target("layer", "a"), true);
+  assert.deepEqual(state().multiSelection, [target("part", "0"), target("part", "1"), target("layer", "a")]);
+  assert.deepEqual(state().selection, target("layer", "a"));
+  state().select(target("part", "1"), true);
+  assert.deepEqual(state().multiSelection, [target("part", "0"), target("layer", "a")]);
+  assert.deepEqual(state().selection, target("layer", "a"));
+  state().select(target("part", "1"));
+  assert.deepEqual(state().multiSelection, [target("part", "1")]);
+  state().clearSelection();
+  assert.deepEqual(state().multiSelection, []);
+  assert.equal(state().selection, null);
+});
+
+test("removing one selected recipe object leaves the other selection active", () => {
+  state().select(target("layer", "a"));
+  state().select(target("zone", "zone"), true);
+  state().removeZone("zone");
+  assert.deepEqual(state().multiSelection, [target("layer", "a")]);
+  assert.deepEqual(state().selection, target("layer", "a"));
+  state().select(target("layer", "b"), true);
+  state().removeLayer("a");
+  assert.deepEqual(state().multiSelection, [target("layer", "b")]);
+  assert.deepEqual(state().selection, target("layer", "b"));
+});
+
 test("scoped colours survive recipe read-back while malformed colours and targets are ignored", () => {
   let current = applyScopedColour(recipe(), target("part", "1"), "#f00");
   current = applyScopedColour(current, target("layer", "a"), "#abc");

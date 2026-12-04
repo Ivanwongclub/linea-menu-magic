@@ -4,7 +4,7 @@ import { Grid2X2, GripVertical, X } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
-import { selectSelectedLayerId, useEditorStore } from "../../store/useEditorStore";
+import { useEditorStore } from "../../store/useEditorStore";
 import { isLogoLayer, type Layer } from "../../lib/recipe";
 import { deleteLogoAsset, type LogoSource } from "../../hooks/useLogoAssets";
 import { LayerTextInput } from "./LayerTextInput";
@@ -17,7 +17,7 @@ import { LayerTextInput } from "./LayerTextInput";
  */
 export function LayerList({ layers, logoSources }: { layers: Layer[]; logoSources: Record<string, LogoSource> }) {
   const { t } = useI18n();
-  const selectedLayerId = useEditorStore(selectSelectedLayerId);
+  const multiSelection = useEditorStore(s => s.multiSelection);
 
   if (layers.length === 0) return <p className="text-xs text-muted-foreground">{t("editor.branding.empty")}</p>;
 
@@ -25,7 +25,7 @@ export function LayerList({ layers, logoSources }: { layers: Layer[]; logoSource
       <SortableContext items={layers.map((l) => `layer:${l.id}`)} strategy={verticalListSortingStrategy}>
         <ul className="space-y-1.5" aria-label={t("editor.branding.layers")} data-testid="text-layers">
           {layers.map((layer) => (
-            <LayerRow key={layer.id} layer={layer} selected={layer.id === selectedLayerId} logoSource={logoSources[layer.id]} />
+            <LayerRow key={layer.id} layer={layer} selected={multiSelection.some(item => item.kind === "layer" && item.id === layer.id)} logoSource={logoSources[layer.id]} />
           ))}
         </ul>
       </SortableContext>
@@ -87,9 +87,11 @@ function LayerRow({ layer, selected, logoSource }: { layer: Layer; selected: boo
               type="button"
               aria-pressed={selected}
               onPointerDown={event => listeners?.onPointerDown?.(event)}
-              onClick={() => {
-                select({ kind: "layer", id: layer.id });
-                if (!isLogoLayer(layer)) setEditing(true);
+              title={t("editor.bulk.multiSelectHint")}
+              onClick={(event) => {
+                const additive = event.metaKey || event.ctrlKey;
+                select({ kind: "layer", id: layer.id }, additive);
+                if (!additive && !isLogoLayer(layer)) setEditing(true);
               }}
               className="block w-full min-w-0 py-2 pr-2 text-left"
             >

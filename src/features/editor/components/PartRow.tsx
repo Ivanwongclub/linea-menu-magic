@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { Check, Pencil, X, Focus, Eye, EyeOff, Grid2X2, GripVertical } from "lucide-react";
 import { useDraggable } from "@dnd-kit/core";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -33,7 +33,7 @@ export function PartRow({
   onHover?: () => void;
   onHoverEnd?: () => void;
   /** The lettering row is the recipe's, not one of the model's parts: it has nothing to select. */
-  onSelect?: () => void;
+  onSelect?: (event: MouseEvent<HTMLButtonElement>) => void;
   onDoubleSelect?: () => void;
   onRename?: (value: string) => void;
   onIsolate?: () => void;
@@ -77,7 +77,7 @@ export function PartRow({
             if (e.key === "Escape") setDraft(null);
           }} className="min-w-0 flex-1" />
       ) : onSelect ? (
-        <button type="button" data-testid="part-select" aria-pressed={selected} onPointerDown={event => listeners?.onPointerDown?.(event)} onClick={onSelect} onDoubleClick={onDoubleSelect} className="flex min-w-0 flex-1 touch-none items-center gap-2 text-left">
+        <button type="button" data-testid="part-select" aria-pressed={selected} onPointerDown={event => listeners?.onPointerDown?.(event)} onClick={onSelect} onDoubleClick={onDoubleSelect} title={t("editor.bulk.multiSelectHint")} className="flex min-w-0 flex-1 touch-none items-center gap-2 text-left">
           <span className="min-w-0 flex-1 truncate text-xs text-foreground">{name}</span>
           <span className="shrink-0 text-[10px] text-muted-foreground">{detail}</span>
         </button>

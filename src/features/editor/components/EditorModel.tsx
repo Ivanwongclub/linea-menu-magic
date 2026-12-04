@@ -683,11 +683,12 @@ export function EditorModelScene({
 
   const size = bounds.getSize(new THREE.Vector3());
   const footprint = Math.max(size.x, size.z) * 2.5;
-  const matchedPartIndices = useEditorStore((s) => s.matchedPartIndices);
+  const multiSelection = useEditorStore((s) => s.multiSelection);
+  const selectedPartIndices = multiSelection.filter(item => item.kind === "part").map(item => Number(item.id));
   const highlightedPartIndex = primaryParts && !calibration ? hoveredPartIndex ?? selectedPartIndex : null;
   const highlightedMesh = highlightedPartIndex != null && !hiddenIndices.includes(highlightedPartIndex)
     ? faceData.meshes[highlightedPartIndex] ?? null : null;
-  const matchedMeshes = (primaryParts && !calibration ? matchedPartIndices : [])
+  const selectedMeshes = (primaryParts && !calibration ? selectedPartIndices : [])
     .filter((index) => index !== highlightedPartIndex && !hiddenIndices.includes(index))
     .map((index) => faceData.meshes[index])
     .filter((mesh): mesh is THREE.Mesh => !!mesh);
@@ -758,7 +759,7 @@ export function EditorModelScene({
           const part = partsByMesh.get(event.object);
           if (!part || markedGroupIndices.includes(part.sourceIndex)) return;
           event.stopPropagation();
-          select({ kind: "part", id: String(part.index) });
+          select({ kind: "part", id: String(part.index) }, event.nativeEvent.metaKey || event.nativeEvent.ctrlKey);
         }}
         onPointerOver={(event: ThreeEvent<PointerEvent>) => {
           if (!primaryParts || calibration) return;
@@ -862,7 +863,7 @@ export function EditorModelScene({
       {outlineItems.length > 0 && <WireframeOverlay items={outlineItems} />}
       {/* Each part owns its line buffers; switching to a smaller part must drop the old segments. */}
       {!editingZone && highlightedMesh && <PartSelectionOutline key={highlightedMesh.uuid} mesh={highlightedMesh} />}
-      {!editingZone && matchedMeshes.map((mesh) => <PartSelectionOutline key={`match-${mesh.uuid}`} mesh={mesh} />)}
+      {!editingZone && selectedMeshes.map((mesh) => <PartSelectionOutline key={`selected-${mesh.uuid}`} mesh={mesh} />)}
       {hoveredPartIndex == null && selection?.kind === "group" && paintGroups?.find(group => group.id === selection.id)?.members.filter(member => member.kind === "part" && !hiddenIndices.includes(Number(member.id))).map(member => {
         const mesh = model.children.filter(child => (child as THREE.Mesh).isMesh)[Number(member.id)] as THREE.Mesh | undefined;
         return mesh ? <PartSelectionOutline key={mesh.uuid} mesh={mesh} /> : null;

@@ -225,6 +225,7 @@ export function EditorViewport({
   const isolatedPartIndex = useEditorStore((s) => s.isolatedPartIndex);
   const copiedPartStyle = useEditorStore((s) => s.copiedPartStyle);
   const partStylePastedOn = useEditorStore((s) => s.partStylePastedOn);
+  const partStylePastedCount = useEditorStore((s) => s.partStylePastedCount);
   const clearCopiedPartStyle = useEditorStore((s) => s.clearCopiedPartStyle);
   const viewportBackgroundHex = useEditorStore((s) => s.viewportBackgroundHex);
   const eyedropperArmed = useEditorStore((s) => s.eyedropperArmed);
@@ -643,7 +644,7 @@ export function EditorViewport({
                 style={{ background: copiedPartStyle.gradient ? gradientCss(copiedPartStyle.gradient) : copiedPartStyle.hex ?? "#9a9a9a" }}
               />
               <span className="text-sm text-foreground">
-                {partStylePastedOn ? t("editor.parts.pasted", { name: partStylePastedOn }) : t("editor.parts.copied", { name: copiedPartStyle.sourceName })}
+                {partStylePastedOn ? t("editor.parts.pasted", { name: partStylePastedOn }) : partStylePastedCount ? t("editor.bulk.appliedCount", { count: partStylePastedCount }) : t("editor.parts.copied", { name: copiedPartStyle.sourceName })}
                 {" · "}
                 {t("editor.parts.copiedHint")}
               </span>
