@@ -87,9 +87,13 @@ test("installed Three.js GLB exporter preserves standard PBR material values and
     const names = (json.nodes ?? []).map((node) => node.name);
     const material = json.materials?.[0];
     const pbr = material?.pbrMetallicRoughness;
+    const bodyNode = json.nodes.find((node) => node.name === "button-body");
+    const bodyPositionAccessor = json.accessors[json.meshes[bodyNode.mesh].primitives[0].attributes.POSITION];
 
     assert.ok(names.includes("button-body"));
     assert.ok(names.includes("logo-layer"));
+    assert.equal(bodyPositionAccessor.max[0] - bodyPositionAccessor.min[0], 20, "the exporter does not convert editor millimetres to glTF metres");
+    assert.equal(bodyPositionAccessor.max[1] - bodyPositionAccessor.min[1], 3);
     assert.equal(material?.alphaMode, "BLEND");
     assert.ok(Math.abs(pbr.metallicFactor - 0.82) < 1e-6);
     assert.ok(Math.abs(pbr.roughnessFactor - 0.34) < 1e-6);
