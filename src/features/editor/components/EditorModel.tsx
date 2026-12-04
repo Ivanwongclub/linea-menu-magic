@@ -24,7 +24,7 @@ import { findMemberGroup, memberGradientColour, unionGradientBounds } from "../l
 import type { LogoSource } from "../hooks/useLogoAssets";
 import { BrandingMeshes, type TextSceneReport } from "./branding/BrandingMeshes";
 import { cornersOf, fitDistance, homeDirection, type BoundsMm } from "../lib/framing";
-import { PartSelectionOutline } from "./PartSelectionOutline";
+import { SelectionOutlinePass } from "./SelectionOutlinePass";
 import { WireframeOverlay, type OutlineMeshItem } from "./WireframeOverlay";
 import { ZoneSelectionPreview } from "./branding/ZoneSelectionPreview";
 import { brandingLayerId } from "../lib/wireframeMeshes";
@@ -699,6 +699,20 @@ export function EditorModelScene({
     .filter((index) => index !== highlightedPartIndex && !hiddenIndices.includes(index))
     .map((index) => faceData.meshes[index])
     .filter((mesh): mesh is THREE.Mesh => !!mesh);
+  const selectedOutlineObjects = useMemo(() => {
+    const objects = new Set<THREE.Mesh>();
+    if (highlightedMesh) objects.add(highlightedMesh);
+    selectedMeshes.forEach(mesh => objects.add(mesh));
+    if (hoveredPartIndex == null && selection?.kind === "group") {
+      const group = paintGroups?.find(item => item.id === selection.id);
+      group?.members.forEach(member => {
+        if (member.kind !== "part") return;
+        const mesh = faceData.meshes[Number(member.id)];
+        if (mesh && mesh.visible && !hiddenIndices.includes(Number(member.id))) objects.add(mesh);
+      });
+    }
+    return [...objects];
+  }, [faceData.meshes, hiddenIndices, highlightedMesh, hoveredPartIndex, paintGroups, selectedMeshes, selection]);
   const outlineParts = useEditorStore((s) => s.outlineParts);
   const outlineLayers = useEditorStore((s) => s.outlineLayers);
   const outlineItems = useMemo(() => {
@@ -870,15 +884,12 @@ export function EditorModelScene({
         />
         <group name="editor-only-guides" userData={{ [EXPORT_EXCLUDE_USER_DATA_KEY]: true }}>
           {showEditingGuides && outlineItems.length > 0 && <WireframeOverlay items={outlineItems} />}
-          {/* Each part owns its line buffers; switching to a smaller part must drop the old segments. */}
-          {showEditingGuides && !editingZone && highlightedMesh && <PartSelectionOutline key={highlightedMesh.uuid} mesh={highlightedMesh} />}
-          {showEditingGuides && !editingZone && selectedMeshes.map((mesh) => <PartSelectionOutline key={`selected-${mesh.uuid}`} mesh={mesh} />)}
-          {showEditingGuides && hoveredPartIndex == null && selection?.kind === "group" && paintGroups?.find(group => group.id === selection.id)?.members.filter(member => member.kind === "part" && !hiddenIndices.includes(Number(member.id))).map(member => {
-            const mesh = model.children.filter(child => (child as THREE.Mesh).isMesh)[Number(member.id)] as THREE.Mesh | undefined;
-            return mesh ? <PartSelectionOutline key={mesh.uuid} mesh={mesh} /> : null;
-          })}
           {editingZone && ((showEditingGuides && showRegionTools) || zoneDraft) && <ZoneSelectionPreview zone={editingZone} meshes={faceData.meshes} counts={faceData.counts} centroids={faceData.centroids} bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
         </group>
+        <SelectionOutlinePass
+          selectedObjects={selectedOutlineObjects}
+          enabled={showEditingGuides && !editingZone && primaryParts && !calibration}
+        />
         <BrandingMeshes
           layers={layers}
           logoSources={logoSources}
