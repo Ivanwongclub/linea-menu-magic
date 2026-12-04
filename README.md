@@ -50,6 +50,10 @@ npm run dev
 - Click on "New codespace" to launch a new Codespace environment.
 - Edit files directly within the Codespace and commit and push your changes once you're done.
 
+## WIN-CYC design system
+
+See the [design handbook and local component gallery](docs/design-system/README.md) for foundations, React components, and product patterns.
+
 ## What technologies are used for this project?
 
 This project is built with:
