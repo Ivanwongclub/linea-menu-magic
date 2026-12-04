@@ -11,6 +11,7 @@ import { useCalibrationProduct } from "./calibrationProduct";
 
 import "./MaterialCalibration.css";
 import { calibrationCatalogue } from "./calibrationCatalogue";
+import { calibrationMappingForGeometry, resolveCalibrationRecipe, supportsCalibrationParameter } from "./calibrationMapping";
 
 const FIELD_CLASS = "w-full min-w-0 rounded border border-input bg-background px-2 py-1.5 text-sm";
 const NUMBER_KEYS = Object.keys(MATERIAL_PARAMETERS) as NumericParameter[];
@@ -68,6 +69,9 @@ export default function MaterialCalibration() {
   const { assignment, baseline, selectedCode } = history.current;
   const selected = calibrationCatalogue.find(f => f.code === selectedCode)!;
   const { recipe } = assignment;
+  const mapping = calibrationMappingForGeometry(shape);
+  const controlRecipe = resolveCalibrationRecipe(recipe, mapping);
+  const unsupportedStoredCircularBrush = shape === "cylinder" && recipe.brushMode === "circular";
   const [rendererA, setRendererA] = useState<Renderer>("legacy");
   const [rendererB, setRendererB] = useState<Renderer>("editor");
   const [lighting, setLighting] = useState<Light>("studio");
@@ -156,7 +160,7 @@ export default function MaterialCalibration() {
       return result.success ? { ...current, assignment: applyCustom(current.assignment, result.data) } : current;
     } });
   }
-  const angle = recipe.brushAngle * Math.PI / 180;
+  const angle = controlRecipe.brushAngle * Math.PI / 180;
   const acrossX = -Math.sin(angle);
   const acrossY = Math.cos(angle);
   const grooveOffset = acrossX * recipe.brushOrigin[0] + acrossY * recipe.brushOrigin[1];
@@ -252,21 +256,24 @@ export default function MaterialCalibration() {
         </div>
         <div className="grid grid-cols-2 gap-2">
           <label className="text-sm">{recipe.conductorF0 ? "Reflectance tint" : "Base colour"}<input className="block w-full" type="color" value={recipe.baseColour} onChange={(e) => setParameter("baseColour", e.target.value)} /></label>
-          {recipe.oxideCoverage > 0 && <label className="text-sm">Oxide colour<input className="block w-full" type="color" value={recipe.secondaryColour} onChange={(e) => setParameter("secondaryColour", e.target.value)} /></label>}
+          {controlRecipe.oxideCoverage > 0 && <label className="text-sm">Oxide colour<input className="block w-full" type="color" value={recipe.secondaryColour} onChange={(e) => setParameter("secondaryColour", e.target.value)} /></label>}
         </div>
-        <label className="block text-sm">Brush mode
-          <select aria-label="Brush mode" className={FIELD_CLASS} value={recipe.brushMode} onChange={(e) => setParameter("brushMode", e.target.value as MaterialRecipe["brushMode"])}>
-            <option value="off">Off</option><option value="linear">Linear</option><option value="circular">Circular</option>
-          </select>
-        </label>
-        {recipe.oxideCoverage > 0 && <label className="block text-sm">Patina distribution
+        {mapping === "planar" || mapping === "cylinder" ? <>
+          <label className="block text-sm">Brush mode
+            <select aria-label="Brush mode" className={FIELD_CLASS} value={controlRecipe.brushMode} onChange={(e) => setParameter("brushMode", e.target.value as MaterialRecipe["brushMode"])}>
+              <option value="off">Off</option><option value="linear">Linear</option>{mapping === "planar" && <option value="circular">Circular</option>}
+            </select>
+          </label>
+          {unsupportedStoredCircularBrush && <p className="text-xs text-muted-foreground">This cylinder supports axial linear brushing only. Its saved circular brush is preserved and rendered as off here.</p>}
+        </> : <p className="text-xs text-muted-foreground">{mapping === "volume" ? "Brushing and oxidation are unsupported on the sphere; the saved recipe is preserved." : "Procedural surface effects are unsupported on this product preview; the saved recipe is preserved."}</p>}
+        {controlRecipe.oxideCoverage > 0 && <label className="block text-sm">Patina distribution
           <select aria-label="Patina distribution" className={FIELD_CLASS} value={recipe.patinaMask} onChange={(e) => setParameter("patinaMask", e.target.value as MaterialRecipe["patinaMask"])}>
             <option value="uniform">Patch field</option><option value="edge">Edge and patch field</option>
           </select>
         </label>}
         {(["brushOrigin", "oxideOrigin"] as const).map((key) => {
-          const show = key === "oxideOrigin" ? recipe.oxideCoverage > 0
-            : recipe.brushMode === "circular" && (recipe.grooveDepth > 0 || recipe.anisotropy > 0);
+          const show = key === "oxideOrigin" ? controlRecipe.oxideCoverage > 0
+            : mapping === "planar" && recipe.brushMode === "circular" && (recipe.grooveDepth > 0 || recipe.anisotropy > 0);
           if (!show) return null;
           return <div key={key} className="grid grid-cols-2 gap-2">
             {(["X", "Y"] as const).map((axis, index) => <NumberControl key={axis}
@@ -280,16 +287,20 @@ export default function MaterialCalibration() {
                 }} />)}
           </div>;
         })}
-        {recipe.brushMode === "linear" && recipe.grooveDepth > 0 && <NumberControl
+        {controlRecipe.brushMode === "linear" && controlRecipe.grooveDepth > 0 && <NumberControl
           label="Groove offset (mm)" value={Math.round(grooveOffset * 1000) / 1000} min={-1000} max={1000} step={0.1}
           onValue={(value, transaction) => setParameter("brushOrigin", [acrossX * value, acrossY * value], transaction)} />}
-        {([ ["Colour and reflection", ["tone", "metalness", "roughness", "anisotropy", "ior"]], ["Surface brushing", ["brushAngle", "groovePitch", "grooveDepth"]], ["Microtexture", ["grainSize", "grainStrength"]], ["Oxidation and ageing", ["oxideCoverage", "patinaSpread"]], ["Coating", ["clearcoat", "coatRoughness", "pearlAmount", "pearlIor", "pearlThickness"]], ["Procedural seed", ["seed"]] ] as [string, NumericParameter[]][]).map(([title, keys]) => <details key={title} open={title === "Colour and reflection"} className="fl-group"><summary className="cursor-pointer text-sm font-semibold">{title}</summary><div className="fl-group-body">
-          {NUMBER_KEYS.filter((key) => keys.includes(key) && isParameterActive(key, recipe)).map((key) => {
+        {([ ["Colour and reflection", ["tone", "metalness", "roughness", "anisotropy", "ior"]], ["Surface brushing", ["brushAngle", "groovePitch", "grooveDepth"]], ["Microtexture", ["grainSize", "grainStrength"]], ["Oxidation and ageing", ["oxideCoverage", "patinaSpread"]], ["Coating", ["clearcoat", "coatRoughness", "pearlAmount", "pearlIor", "pearlThickness"]], ["Procedural seed", ["seed"]] ] as [string, NumericParameter[]][]).map(([title, keys]) => {
+          const active = NUMBER_KEYS.filter((key) => keys.includes(key) && supportsCalibrationParameter(key, mapping) && isParameterActive(key, controlRecipe));
+          if (!active.length) return null;
+          return <details key={title} open={title === "Colour and reflection"} className="fl-group"><summary className="cursor-pointer text-sm font-semibold">{title}</summary><div className="fl-group-body">
+          {active.map((key) => {
             const { label, min, max, step } = MATERIAL_PARAMETERS[key];
             return <NumberControl key={key} label={label} min={min} max={max} step={step}
               value={recipe[key] ?? ({ ior: 1.5, pearlAmount: 0, pearlIor: 1.3, pearlThickness: 250 } as Partial<Record<NumericParameter, number>>)[key] ?? min} onValue={(value, transaction) => setParameter(key, value, transaction)} />;
           })}
-        </div></details>)}
+        </div></details>;
+        })}
       </section>
     </div>
   </main>;

@@ -13,6 +13,7 @@ import { prepareMaterialSurface, type MaterialSurface } from "../lib/materials/s
 import { cylinderFixture, periodicPitch, prepareVolumeFixture } from "../lib/materials/curvedFixture";
 import { CalibrationCamera, type CameraPose } from "./calibrationCamera";
 import { calibrationSphere, solidCalibrationSample, type PreviewGeometry } from "./calibrationGeometry";
+import { calibrationMappingForGeometry, resolveCalibrationRecipe } from "./calibrationMapping";
 
 export type Renderer = "legacy" | "shared" | "editor";
 export type Light = "studio" | "direction";
@@ -58,17 +59,11 @@ function SamplePartMesh({ part, recipe, renderer, effectivePitch }: {
     const target = mesh.current;
     if (!target) return;
     // Cylinder test uses axial grooves only; seam-periodic pitch is explicit.
-    const effective: MaterialRecipe = part.mapping === "cylinder" ? {
-      ...recipe,
-      brushMode: recipe.brushMode === "linear" ? "linear" : "off",
-      brushAngle: 90,
-      groovePitch: effectivePitch ?? recipe.groovePitch,
-      grainStrength: 0,
-      oxideCoverage: 0,
-    } : recipe;
+    const mapping = part.mapping ?? (part.surface ? "planar" : "fallback");
+    const effective = resolveCalibrationRecipe(recipe, mapping, effectivePitch ?? recipe.groovePitch);
     const material = renderer === "legacy"
       ? finishMaterial(COPPER_LEGACY)
-      : compileMaterial(effective, part.surface ?? UNIT_SURFACE, part.mapping === "volume" ? "volume" : "planar");
+      : compileMaterial(effective, part.surface ?? UNIT_SURFACE, mapping === "volume" ? "volume" : "planar");
     if (!part.surface && part.mapping !== "volume") {
       // Preserve the compiler's clean reflectance, roughness and coating.
       // Unsupported parts use the stock isotropic shader without a planar map.
@@ -142,7 +137,8 @@ export function CalibrationViewport({ side, renderer, recipe, shape, parts, size
   const effectivePitch = shape === "cylinder" && renderer === "shared" && recipe.brushMode === "linear"
     ? periodicPitch(sizeMm / 2, recipe.groovePitch)
     : undefined;
-  const state = JSON.stringify({ renderer, recipe, shape, sizeMm, pose, lighting, lightAngle, lightIntensity, effectivePitch });
+  const mapping = calibrationMappingForGeometry(shape);
+  const state = JSON.stringify({ renderer, recipe, mapping, shape, sizeMm, pose, lighting, lightAngle, lightIntensity, effectivePitch });
   return (
     <>
       {effectivePitch !== undefined && <p className="text-sm text-muted-foreground">

@@ -2,7 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cylinderFixture, periodicPitch, prepareVolumeFixture } from "../../../src/features/editor/lib/materials/curvedFixture.ts";
 import { MATERIAL_PARAMETERS, materialRecipeSchema } from "../../../src/features/editor/lib/materials/recipe.ts";
+import { calibrationMappingForGeometry, resolveCalibrationRecipe, supportsCalibrationParameter } from "../../../src/features/editor/pages/calibrationMapping.ts";
 import { SphereGeometry } from "three";
+const recipe = {
+  schemaVersion: 1, baseColour: "#FFFFFF", conductorF0: [0.955, 0.638, 0.538], secondaryColour: "#23130F",
+  tone: 0, metalness: 1, roughness: 0.4, anisotropy: 0.75, brushMode: "circular", brushAngle: 0,
+  brushOrigin: [0, 0], groovePitch: 0.08, grooveDepth: 0.003, grainSize: 0.12, grainStrength: 0.2,
+  oxideCoverage: 0.2, oxideOrigin: [0, 0], patinaSpread: 0.3, patinaMask: "edge", clearcoat: 0,
+  coatRoughness: 0.15, seed: 31,
+};
 test("cylinder arc length and integer period", () => {
  for (const radius of [7.5,15,30]) {
   const s = cylinderFixture(radius,30); const a=s.geometry.getAttribute("g1SurfaceMm");
@@ -40,4 +48,30 @@ test("volume fixture preserves source and physical positions",()=>{
  assert.equal(s.hasAttribute("g1ProductMm"),false);
  assert.deepEqual(g.getAttribute("g1ProductMm").array,s.getAttribute("position").array);
  g.dispose(); s.dispose();
+});
+test("calibration controls expose only parameters bound to each surface mapping", () => {
+  assert.equal(calibrationMappingForGeometry("disc"), "planar");
+  assert.equal(calibrationMappingForGeometry("cylinder"), "cylinder");
+  assert.equal(calibrationMappingForGeometry("sphere"), "volume");
+  assert.equal(calibrationMappingForGeometry("product"), "fallback");
+  assert.equal(supportsCalibrationParameter("brushAngle", "cylinder"), false);
+  assert.equal(supportsCalibrationParameter("grainStrength", "cylinder"), false);
+  assert.equal(supportsCalibrationParameter("grainStrength", "volume"), true);
+  assert.equal(supportsCalibrationParameter("oxideCoverage", "volume"), false);
+  assert.equal(supportsCalibrationParameter("grooveDepth", "fallback"), false);
+});
+test("unsupported fixture effects are neutralized for preview without mutating the saved recipe", () => {
+  const circle = { ...recipe, brushMode: "circular" };
+  const cylinder = resolveCalibrationRecipe(circle, "cylinder", 0.081);
+  assert.equal(circle.brushMode, "circular");
+  assert.equal(cylinder.brushMode, "off");
+  assert.equal(cylinder.brushAngle, 90);
+  assert.equal(cylinder.groovePitch, 0.081);
+  assert.equal(cylinder.grainStrength, 0);
+  assert.equal(cylinder.oxideCoverage, 0);
+
+  const sphere = resolveCalibrationRecipe({ ...recipe, grainStrength: 0.25 }, "volume");
+  assert.equal(sphere.brushMode, "off");
+  assert.equal(sphere.grainStrength, 0.25);
+  assert.equal(sphere.oxideCoverage, 0);
 });
