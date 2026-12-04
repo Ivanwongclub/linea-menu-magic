@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import test from "node:test";
 import * as THREE from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJExporter } from "three/addons/exporters/OBJExporter.js";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 
@@ -38,6 +39,31 @@ function glbJson(arrayBuffer) {
   return JSON.parse(new TextDecoder().decode(new Uint8Array(arrayBuffer, 20, jsonLength)).replace(/\0+$/, "").trim());
 }
 
+function installFileReader() {
+  const original = globalThis.FileReader;
+  globalThis.FileReader = class {
+    readAsArrayBuffer(blob) {
+      blob.arrayBuffer().then((result) => {
+        this.result = result;
+        this.onload?.({ target: this });
+        this.onloadend?.({ target: this });
+      }).catch((error) => this.onerror?.(error));
+    }
+
+    readAsDataURL(blob) {
+      blob.arrayBuffer().then((result) => {
+        this.result = `data:${blob.type};base64,${Buffer.from(result).toString("base64")}`;
+        this.onload?.({ target: this });
+        this.onloadend?.({ target: this });
+      }).catch((error) => this.onerror?.(error));
+    }
+  };
+  return () => {
+    if (original === undefined) delete globalThis.FileReader;
+    else globalThis.FileReader = original;
+  };
+}
+
 test("installed Three.js STL exporter writes triangles without object/material fields", () => {
   const output = new STLExporter().parse(fixtureScene(), { binary: true });
   const bytes = Buffer.from(new Uint8Array(output.buffer, output.byteOffset, output.byteLength));
@@ -62,25 +88,7 @@ test("installed Three.js OBJ exporter writes object names but no MTL reference o
 });
 
 test("installed Three.js GLB exporter preserves standard PBR material values and object nodes", async () => {
-  const originalFileReader = globalThis.FileReader;
-  globalThis.FileReader = class {
-    readAsArrayBuffer(blob) {
-      blob.arrayBuffer().then((result) => {
-        this.result = result;
-        this.onload?.({ target: this });
-        this.onloadend?.({ target: this });
-      }).catch((error) => this.onerror?.(error));
-    }
-
-    readAsDataURL(blob) {
-      blob.arrayBuffer().then((result) => {
-        this.result = `data:${blob.type};base64,${Buffer.from(result).toString("base64")}`;
-        this.onload?.({ target: this });
-        this.onloadend?.({ target: this });
-      }).catch((error) => this.onerror?.(error));
-    }
-  };
-
+  const restoreFileReader = installFileReader();
   try {
     const bytes = await new GLTFExporter().parseAsync(fixtureScene(), { binary: true, onlyVisible: true });
     const json = glbJson(bytes);
@@ -100,7 +108,38 @@ test("installed Three.js GLB exporter preserves standard PBR material values and
     assert.ok(Math.abs(pbr.baseColorFactor[3] - 0.7) < 1e-6);
     assert.ok(Math.abs(pbr.baseColorFactor[0] - 0.4793201831) < 1e-6, "base colour is encoded in glTF linear RGB");
   } finally {
-    if (originalFileReader === undefined) delete globalThis.FileReader;
-    else globalThis.FileReader = originalFileReader;
+    restoreFileReader();
+  }
+});
+
+test("GLB millimetre scene converts once to metres and reloads at the original physical size", async () => {
+  const restoreFileReader = installFileReader();
+  const originalProgressEvent = globalThis.ProgressEvent;
+  globalThis.ProgressEvent ??= class {
+    constructor(type, init = {}) { this.type = type; Object.assign(this, init); }
+  };
+
+  try {
+    const content = new THREE.Group();
+    content.name = "design-content";
+    content.add(fixtureScene());
+    content.scale.setScalar(0.001);
+    content.updateMatrixWorld(true);
+
+    const bytes = await new GLTFExporter().parseAsync(content, { binary: true, onlyVisible: true });
+    const reloaded = await new GLTFLoader().parseAsync(bytes, "");
+    reloaded.scene.updateMatrixWorld(true);
+    const reloadedBody = reloaded.scene.getObjectByName("button-body");
+    assert.ok(reloadedBody);
+    const sizeMeters = new THREE.Box3().setFromObject(reloadedBody).getSize(new THREE.Vector3());
+
+    assert.ok(Math.abs(sizeMeters.x * 1000 - 20) < 1e-5);
+    assert.ok(Math.abs(sizeMeters.y * 1000 - 3) < 1e-5);
+    assert.ok(Math.abs(sizeMeters.z * 1000 - 20) < 1e-5);
+    assert.ok(reloaded.scene.getObjectByName("logo-layer"));
+  } finally {
+    restoreFileReader();
+    if (originalProgressEvent === undefined) delete globalThis.ProgressEvent;
+    else globalThis.ProgressEvent = originalProgressEvent;
   }
 });
