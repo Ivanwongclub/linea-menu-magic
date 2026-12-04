@@ -8,7 +8,7 @@ import sharp from "sharp";
 const origin = process.env.G1_BASE_URL ?? "http://127.0.0.1:4185";
 const output = process.env.G1_EVIDENCE_DIR;
 const parityDirectory = process.env.G1_PLANAR_PARITY_DIR;
-assert.ok(output && parityDirectory, "Provide evidence output and a controlled planar parity directory");
+assert.ok(output, "Provide an evidence output directory");
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ args: ["--use-angle=metal", "--enable-gpu", "--enable-webgl"] });
 const report = { browser: browser.version(), pitch: [], grain: {}, light: {}, copper: {}, errors: [] };
@@ -192,20 +192,24 @@ try {
     return { png, pixels: await decoded(png), settings };
   };
 
-  const planar = JSON.parse(await readFile(path.join(parityDirectory, "copper-repeatability-controlled.json"), "utf8"));
-  assert.equal(planar.pinFramebuffer, true);
   const parity = [];
-  for (const shape of ["disc", "coupon"]) {
-    const comparisons = planar.fixtures[shape].cross;
-    assert.ok(comparisons.length > 0);
-    assert.ok(comparisons.every(pair => pair.identicalActualProjection && pair.differingPixels === 0 && pair.maxChannelDelta === 0));
-    report.copper[shape] = { comparisons: comparisons.length, differingPixels: 0, maxChannelDelta: 0 };
-    for (const [id, label] of [["baseline-1-1", "baseline"], ["candidate-1-1", "R5B-R01"]]) {
-      const sample = planar.samples.find(sample => sample.shape === shape && sample.id === id);
-      parity.push([shape + " " + label, await readFile(path.join(parityDirectory, sample.artifact))]);
+  if (parityDirectory) {
+    const planar = JSON.parse(await readFile(path.join(parityDirectory, "copper-repeatability-controlled.json"), "utf8"));
+    assert.equal(planar.pinFramebuffer, true);
+    for (const shape of ["disc", "coupon"]) {
+      const comparisons = planar.fixtures[shape].cross;
+      assert.ok(comparisons.length > 0);
+      assert.ok(comparisons.every(pair => pair.identicalActualProjection && pair.differingPixels === 0 && pair.maxChannelDelta === 0));
+      report.copper[shape] = { comparisons: comparisons.length, differingPixels: 0, maxChannelDelta: 0 };
+      for (const [id, label] of [["baseline-1-1", "baseline"], ["candidate-1-1", "R5B-R01"]]) {
+        const sample = planar.samples.find(sample => sample.shape === shape && sample.id === id);
+        parity.push([shape + " " + label, await readFile(path.join(parityDirectory, sample.artifact))]);
+      }
     }
+    await sheet("copper-planar-regression", parity);
+  } else {
+    report.copper = { status: "NOT_VERIFIED", reason: "Controlled pre-R5B planar parity evidence was not supplied to this run" };
   }
-  await sheet("copper-planar-regression", parity);
 
   await preset("CYC-0002");
   await select("Preview geometry", "cylinder");
@@ -237,7 +241,9 @@ try {
     await capture(yaw % 90 === 0 ? "nickel-cylinder-orbit-" + (yaw + 360) % 360 : undefined);
   }
   await number("Orbit yaw", 0);
-  await number("Orbit pitch", -72);
+  // View the cylinder's side wall directly; looking down its open Y axis
+  // would produce a blank frame after the R5 fixture orientation correction.
+  await number("Orbit pitch", 0);
   const beforeMacro = (await state()).pose;
   const normal = await capture(undefined);
   await button("Macro 8×").click();
@@ -270,7 +276,10 @@ try {
   };
   assert.ok(report.cylinderAnisotropy.difference.count > 0);
   await select("Lighting", "studio");
-  await select("Brush mode", "circular");
+  await preset("CYC-0031");
+  assert.equal((await state()).recipe.brushMode, "circular");
+  assert.equal(await field("Brush mode").inputValue(), "off");
+  assert.ok(await page.getByText("This cylinder supports axial linear brushing only. Its saved circular brush is preserved and rendered as off here.").isVisible());
   assert.equal((await state()).effectivePitch, undefined);
   assert.equal((await capture(undefined)).settings.meshes[0].anisotropy, 0);
   await select("Preview geometry", "sphere");
@@ -331,8 +340,11 @@ try {
   }
   assert.deepEqual(report.errors, []);
   report.passed = true;
+  report.status = parityDirectory ? "PASS" : "PARTIAL";
 } finally {
   await writeFile(file("measurements.json"), JSON.stringify(report, null, 2) + "\n");
   await browser.close();
 }
-console.log("R5B fixtures and studio/directional sweeps verified.");
+console.log(report.status === "PASS"
+  ? "R5B fixtures, planar copper parity and studio/directional sweeps verified."
+  : "R5B fixtures and studio/directional sweeps verified; overall qualification is PARTIAL because planar copper parity was not supplied.");

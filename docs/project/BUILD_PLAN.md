@@ -376,3 +376,9 @@ Risk: decide worker/background-job strategy before UI commitment.
 - Is hosted Supabase authoritative, or will this repo become authoritative after controlled reconciliation?
 - Should versions freeze model bytes (sha256 is currently null in the snapshot builder) before output/export?
 - What are archive/retention rules for designs, versions, uploads and quotes?
+
+### WIN-CYC Master Goal checkpoint — 2026-12-04
+
+G1-R5B engineering qualification is complete for the controlled experimental fixtures; factory visual acceptance remains pending. The latest baseline, exact measurements, screenshots, test results and geometry boundaries are recorded in [Master Plan §25.5](WIN-CYC-MASTER-ENHANCEMENT-PLAN.md#255-current-goal-checkpoint--g1-r5b-fixture-qualification) and [the G1 calibration record](../3d-editor/wincyc-g1-calibration.md). No push, deployment, schema change, catalogue write or AI image generation occurred.
+
+The next A02/A02-B implementation step still requires authorized hosted schema/RLS/storage evidence or a current owner-provided export; local database evidence cannot answer the hosted `product_model_formats` discrepancy or prove production policies. A03/A04 intake and imagery remain deferred until bulk product upload and product analysis. Do not bypass either gate. At the latest checked baseline, those dependent workstreams remain stopped while any separately approved work without those dependencies can continue.
