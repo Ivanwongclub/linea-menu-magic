@@ -65,7 +65,33 @@ export default async function ({ page, base, admin, editor, status, h }) {
     await page.setViewportSize({ width: 1280, height: 900 });
     const designId = await openEditorFor(page, base, product);
     await addSampleText(page, "V1");
-    await waitForRecipe(page, admin, designId, (r) => r.layers?.[0]?.content?.value === "V1", "the first layer");
+    await addSampleText(page, "V1b");
+
+    /* E03: save exact discrete member colours and opacity with the revision. */
+    const layerRows = page.getByTestId("text-layer-row");
+    await layerRows.first().getByTestId("text-layer-select").click();
+    await layerRows.last().getByTestId("text-layer-select").click({ modifiers: ["Shift"] });
+    const bulk = page.getByTestId("bulk-selection-panel");
+    assert.equal(await bulk.getAttribute("data-count"), "2", "both ordered layers are selected");
+    await page.getByTestId("bulk-layer-colour-from-hex").fill("#FF0000");
+    await page.getByTestId("bulk-layer-colour-to-hex").fill("#0000FF");
+    await page.getByTestId("bulk-layer-gradient-include-opacity").check();
+    await page.getByTestId("bulk-layer-gradient-opacity-from").fill("20");
+    await page.getByTestId("bulk-layer-gradient-opacity-to").fill("80");
+    await page.getByTestId("bulk-preview-layer-colour-gradient").click();
+    assert.equal(await page.getByTestId("bulk-layer-colour-gradient-review").getAttribute("data-eligible"), "2");
+    await page.getByTestId("bulk-apply-layer-colour-gradient").click();
+    const exactAssignments = [
+      { colour: "#FF0000", opacity: 0.2 },
+      { colour: "#0000FF", opacity: 0.8 },
+    ];
+    await waitForRecipe(page, admin, designId, (r) =>
+      r.layers?.length === 2 && r.layers.every((layer, index) =>
+        layer.appearance?.colour_hex === exactAssignments[index].colour && layer.opacity === exactAssignments[index].opacity),
+    "the assigned layer gradient");
+    const gradientRecipe = await readRecipe(admin, designId);
+    assert.deepEqual(gradientRecipe.layers.map((layer) => ({ colour: layer.appearance.colour_hex, opacity: layer.opacity })), exactAssignments);
+    assert.deepEqual(gradientRecipe.layers.map((layer) => layer.appearance.finish_id), [null, null], "custom layer tints have no active official finish");
 
     await openVersions(page);
     assert.equal(await page.getByTestId("version-empty").count(), 1, "a design with no versions says so");
@@ -84,6 +110,9 @@ export default async function ({ page, base, admin, editor, status, h }) {
     assert.equal(v1.author_kind, "buyer");
     assert.equal(v1.created_by, editor.userId);
     assert.equal(v1.recipe.layers[0].content.value, "V1", "the recipe is frozen as it stood");
+    assert.equal(v1.recipe.layers[1].content.value, "V1b");
+    assert.deepEqual(v1.recipe.layers.map((layer) => ({ colour: layer.appearance.colour_hex, opacity: layer.opacity })), exactAssignments,
+      "the named version freezes exact per-layer colours and opacity");
     // The snapshot is the version's own copy of every entity it points at.
     assert.equal(v1.snapshot.product.id, product.id);
     assert.equal(v1.snapshot.product.item_code, product.item_code ?? v1.snapshot.product.item_code);
@@ -99,9 +128,10 @@ export default async function ({ page, base, admin, editor, status, h }) {
     out.save = { version: 1, label: v1.label, snapshotKeys: Object.keys(v1.snapshot).sort() };
 
     /* ---- 3. the second save takes the next number ---- */
+    await page.locator('[data-testid="text-layer-row"]').last().getByTestId("text-layer-select").click();
     await page.getByTestId("text-layer-content").fill("V2");
     await page.getByTestId("text-layer-content").blur();
-    await waitForRecipe(page, admin, designId, (r) => r.layers?.[0]?.content?.value === "V2", "the second state");
+    await waitForRecipe(page, admin, designId, (r) => r.layers?.[1]?.content?.value === "V2", "the second state");
     await saveVersion(page, "");
 
     const rows = await rowsOf(page);
@@ -120,18 +150,23 @@ export default async function ({ page, base, admin, editor, status, h }) {
     // clears the selection by design, so there is no field on screen to read.
     // The recipe is the contract; the input is presentation.
     await page.locator('[data-testid="version-row"][data-version-number="1"]').getByTestId("version-reload").click();
-    await waitForRecipe(page, admin, designId, (r) => r.layers?.[0]?.content?.value === "V1", "the reloaded draft");
+    await waitForRecipe(page, admin, designId, (r) =>
+      r.layers?.[0]?.content?.value === "V1" && r.layers?.[1]?.content?.value === "V1b" &&
+      r.layers.every((layer, index) => layer.appearance?.colour_hex === exactAssignments[index].colour && layer.opacity === exactAssignments[index].opacity),
+    "the reloaded draft and exact gradient values");
     const reloaded = await rowsOf(page);
     assert.equal(reloaded.find((r) => r.number === 1).loaded, true, "the list says which version the draft came from");
     assert.equal(reloaded.find((r) => r.number === 1).current, false, "reloading does not move the design's pointer");
 
     await page.getByTestId("undo").click();
-    await waitForRecipe(page, admin, designId, (r) => r.layers?.[0]?.content?.value === "V2", "the undone reload");
+    await waitForRecipe(page, admin, designId, (r) => r.layers?.[1]?.content?.value === "V2", "the undone reload");
     const undone = await readRecipe(admin, designId);
-    assert.equal(undone.layers[0].content.value, "V2", "undo takes the reload back like any other edit");
+    assert.equal(undone.layers[1].content.value, "V2", "undo takes the reload back like any other edit");
     await page.locator('[data-testid="version-row"][data-version-number="1"]').getByTestId("version-reload").click();
-    await waitForRecipe(page, admin, designId, (r) => r.layers?.[0]?.content?.value === "V1", "reloaded again");
-    out.reload = "version 1 became the draft, undo returned to V2";
+    await waitForRecipe(page, admin, designId, (r) => r.layers?.[0]?.content?.value === "V1" && r.layers?.[1]?.content?.value === "V1b" &&
+      r.layers.every((layer, index) => layer.appearance?.colour_hex === exactAssignments[index].colour && layer.opacity === exactAssignments[index].opacity),
+    "reloaded again with exact gradients");
+    out.reload = "version 1 restored exact two-layer colour/opacity assignments, undo returned to V2";
 
     /* ---- 5. a version is immutable ---- */
     assert.equal(await page.getByTestId("version-delete").count(), 0, "no delete is offered");
