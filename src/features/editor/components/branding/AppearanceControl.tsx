@@ -150,7 +150,7 @@ export function AppearanceControl({
               finishes={options}
               selectedId={appearance.finish_id}
               onSelect={(finish) => {
-                onChange({ finish_id: finish.id, custom: null });
+                onChange({ finish_id: finish.id, custom: null, source_finish_id: undefined, source_finish_mode: undefined, colour_hex: undefined, gradient: undefined });
                 setPickerOpen(false);
               }}
             />

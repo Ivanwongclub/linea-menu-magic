@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import type * as THREE from "three";
-import { customPaintMaterial, finishMaterial } from "../lib/finishMaterial";
-import { layerAppearance, type Layer, type LayerAppearance } from "../lib/recipe";
+import { customPaintMaterial, finishMaterial } from "../lib/finishMaterial.ts";
+import { layerAppearance, type Layer, type LayerAppearance } from "../lib/recipe.ts";
 import type { PickerFinish } from "./useFinishOptions";
 
 /**
@@ -15,8 +15,13 @@ import type { PickerFinish } from "./useFinishOptions";
  */
 export function appearanceKey(appearance: LayerAppearance): string | null {
   if (appearance.mode === "part") return null;
+  const sourcedFinish = !appearance.finish_id && appearance.custom && appearance.source_finish_mode === appearance.mode
+    ? appearance.source_finish_id
+    : undefined;
+  const finishId = appearance.finish_id ?? sourcedFinish;
+  if (finishId) return `${appearance.mode === "plated" ? "plated" : "paint"}:${finishId}`;
   if (appearance.custom) return `custom:${appearance.custom.hex}`;
-  return appearance.finish_id ? `${appearance.mode === "plated" ? "plated" : "paint"}:${appearance.finish_id}` : null;
+  return null;
 }
 
 export function useLayerMaterials(layers: Layer[], finishes: PickerFinish[] | undefined): Record<string, THREE.MeshPhysicalMaterial> {
@@ -28,14 +33,15 @@ export function useLayerMaterials(layers: Layer[], finishes: PickerFinish[] | un
       const appearance = layerAppearance(layer);
       const key = appearanceKey(appearance);
       if (!key || materials.has(key)) continue;
-      if (appearance.custom) {
-        materials.set(key, customPaintMaterial(appearance.custom.hex));
+      const sourceId = !appearance.finish_id && appearance.custom && appearance.source_finish_mode === appearance.mode ? appearance.source_finish_id : undefined;
+      const finish = byId.get(appearance.finish_id ?? sourceId ?? "");
+      if (finish) {
+        materials.set(key, finishMaterial(finish));
         continue;
       }
-      const finish = appearance.finish_id ? byId.get(appearance.finish_id) : undefined;
+      if (appearance.custom) materials.set(key, customPaintMaterial(appearance.custom.hex));
       // A finish the catalogue no longer offers renders as the part until the
       // buyer picks again — never as a guessed colour.
-      if (finish) materials.set(key, finishMaterial(finish));
     }
     return materials;
   }, [layers, byId]);

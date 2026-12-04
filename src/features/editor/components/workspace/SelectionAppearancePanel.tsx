@@ -122,7 +122,7 @@ function SelectedAppearance({ selection, originalHex, sourceAppearance }: Props 
           <SheetHeader><SheetTitle>{t("editor.quickAppearance.pickMaterial", { name })}</SheetTitle></SheetHeader>
           <div className="mt-4 min-h-0 flex-1" data-testid="selection-material-picker">
             <FinishSelectionPicker finishes={finishes} selectedId={appearance.finish_id} onSelect={finish => {
-              changeAppearance({ mode: finish.process?.code === "PAINT" ? layer && layer.relief?.type === "printed" ? "printed" : "paint" : "plated", finish_id: finish.id, custom: null });
+              changeAppearance({ mode: finish.process?.code === "PAINT" ? layer && layer.relief?.type === "printed" ? "printed" : "paint" : "plated", finish_id: finish.id, custom: null, source_finish_id: undefined, source_finish_mode: undefined, colour_hex: undefined, gradient: undefined });
               setPickerOpen(false);
             }} />
           </div>

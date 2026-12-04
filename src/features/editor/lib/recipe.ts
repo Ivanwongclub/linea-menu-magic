@@ -99,9 +99,10 @@ export interface LayerRelief {
 /**
  * What the layer is made of (Phase 6a R1): the part's own finish, a plated
  * finish of its own, a paint colour (the fill of axis-design §3), or printed
- * ink. `finish_id` is a `finishes` row — plated for `plated`, a PAINT-process
- * row for `paint` and `printed`; `custom` is a colour WIN-CYC has to confirm
- * (R3), and plating never accepts one.
+ * ink. `finish_id` is the active official finishes row. A customized colour
+ * may instead keep `source_finish_id` as provenance; that source BRDF is only
+ * reused while `source_finish_mode` matches the edited assignment's mode.
+ * `custom` is the buyer's colour, not an official finish identity.
  */
 export type AppearanceMode = "part" | "plated" | "paint" | "printed";
 
@@ -115,6 +116,10 @@ export interface LayerAppearance {
   mode: AppearanceMode;
   finish_id: string | null;
   custom: CustomColour | null;
+  /** Source material provenance for a customized assignment; never an active CYC identity. */
+  source_finish_id?: string;
+  /** Only reuse the source finish's BRDF while the custom assignment keeps this material family. */
+  source_finish_mode?: Exclude<AppearanceMode, "part">;
   /** Colour tint independent of the layer/zone's material. */
   colour_hex?: string;
   gradient?: ColourGradient;
@@ -343,8 +348,19 @@ export function upgradeLayer(layer: Layer): Layer {
 }
 
 function normalizeAppearanceColour(appearance: LayerAppearance): LayerAppearance {
-  if (!("colour_hex" in appearance) && !("gradient" in appearance)) return appearance;
   const next = { ...appearance };
+  const sourceId = typeof appearance.source_finish_id === "string" && appearance.source_finish_id.trim().length > 0 && appearance.source_finish_id.length <= 200
+    ? appearance.source_finish_id.trim()
+    : null;
+  const sourceMode = appearance.source_finish_mode;
+  if (!appearance.finish_id && sourceId && (sourceMode === "plated" || sourceMode === "paint" || sourceMode === "printed")) {
+    next.source_finish_id = sourceId;
+    next.source_finish_mode = sourceMode;
+  } else {
+    delete next.source_finish_id;
+    delete next.source_finish_mode;
+  }
+  if (!("colour_hex" in appearance) && !("gradient" in appearance)) return next;
   const colour = typeof appearance.colour_hex === "string" ? normalizeHex(appearance.colour_hex) : null;
   if (colour) next.colour_hex = colour;
   else delete next.colour_hex;
@@ -461,6 +477,8 @@ function cloneAppearance(appearance: LayerAppearance): LayerAppearance {
     mode: appearance.mode,
     finish_id: appearance.finish_id,
     custom: appearance.custom ? { ...appearance.custom } : null,
+    ...(appearance.source_finish_id ? { source_finish_id: appearance.source_finish_id } : {}),
+    ...(appearance.source_finish_mode ? { source_finish_mode: appearance.source_finish_mode } : {}),
     ...(appearance.colour_hex ? { colour_hex: appearance.colour_hex } : {}),
     ...(appearance.gradient ? { gradient: { ...appearance.gradient, ...(appearance.gradient.brightness ? { brightness: { ...appearance.gradient.brightness } } : {}) } } : {}),
   };

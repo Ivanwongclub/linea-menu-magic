@@ -11,7 +11,7 @@ import type { ColourGradient } from "../lib/gradient.ts";
 import { putPaintGroup, removePaintGroup as deletePaintGroup, pruneGroupLayer, moveGroupMember, type PaintGroup, type PaintGroupMember } from "../lib/paintGroups.ts";
 import { normalizeHex } from "../lib/pantone.ts";
 import { randomUUID } from "../../../lib/uuid.ts";
-import { applyBulkCustomColour, applyBulkLayerAppearanceGradient, applyBulkLayerColours, applyBulkLayerOpacity, applyBulkOfficialFinish, planLayerColourGradient, planLayerOpacityGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets, type BulkFinish } from "../lib/bulkAppearance.ts";
+import { applyBulkCustomColour, applyBulkLayerAppearanceGradient, applyBulkLayerOpacity, applyBulkOfficialFinish, planLayerOpacityGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets, type BulkFinish, type LayerColourAssignment } from "../lib/bulkAppearance.ts";
 
 export type WireframeLineStyle = "solid" | "dashed" | "dotted";
 
@@ -241,8 +241,7 @@ interface EditorState {
   applyCustomColourToSelection: (custom: CustomColour, rasterLayerIds: string[]) => void;
   applyLayerOpacityToSelection: (opacity: number) => void;
   applyLayerOpacityGradientToSelection: (from: number, to: number, reverse?: boolean) => void;
-  applyLayerColourGradientToSelection: (from: string, to: string, reverse?: boolean) => void;
-  applyLayerAppearanceGradientToSelection: (colourFrom: string, colourTo: string, reverseColour: boolean, opacityFrom?: number, opacityTo?: number, reverseOpacity?: boolean) => void;
+  applyLayerAppearanceAssignmentsToSelection: (colours: readonly LayerColourAssignment[], opacityFrom?: number, opacityTo?: number, reverseOpacity?: boolean) => void;
   /** Forget the copied look. Parts already pasted stay as they are. */
   clearCopiedPartStyle: () => void;
   /** View-only. Does not touch the recipe. */
@@ -607,20 +606,13 @@ export const useEditorStore = create<EditorState>((set) => ({
     const assignments = planLayerOpacityGradient(targets, from, to, reverse);
     return discrete(s, recipe => applyBulkLayerOpacity(recipe, assignments));
   }),
-  applyLayerColourGradientToSelection: (from, to, reverse = false) => set(s => {
+  applyLayerAppearanceAssignmentsToSelection: (colours, opacityFrom, opacityTo, reverseOpacity = false) => set(s => {
     const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
     const targets = resolveBulkLayerOpacityTargets(selection, s.recipe).eligibleLayerIds;
-    if (targets.length < 2) return s;
-    const assignments = planLayerColourGradient(targets, from, to, reverse);
-    if (assignments.length !== targets.length) return s;
-    return discrete(s, recipe => applyBulkLayerColours(recipe, assignments));
-  }),
-  applyLayerAppearanceGradientToSelection: (colourFrom, colourTo, reverseColour, opacityFrom, opacityTo, reverseOpacity = false) => set(s => {
-    const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
-    const targets = resolveBulkLayerOpacityTargets(selection, s.recipe).eligibleLayerIds;
-    if (targets.length < 2) return s;
-    const colours = planLayerColourGradient(targets, colourFrom, colourTo, reverseColour);
-    if (colours.length !== targets.length) return s;
+    if (targets.length < 2 || colours.length !== targets.length) return s;
+    const targetSet = new Set(targets);
+    const assignmentIds = new Set(colours.map(item => item.id));
+    if (assignmentIds.size !== colours.length || [...assignmentIds].some(id => !targetSet.has(id))) return s;
     const opacities = opacityFrom !== undefined && opacityTo !== undefined
       ? planLayerOpacityGradient(targets, opacityFrom, opacityTo, reverseOpacity)
       : [];

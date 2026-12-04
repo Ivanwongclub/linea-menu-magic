@@ -4,6 +4,7 @@ import { newZone, type AppearanceMode, type CustomColour, type DraftRecipe, type
 import { MAX_ZONES } from "./shaderPatch.ts";
 import { memberGradientColourAt, type ColourGradient } from "./gradient.ts";
 import { normalizeHex } from "./pantone.ts";
+import { clamp, gamutMapOklab, hexToLinear, linearToHex, linearToOklab } from "./materials/colour.ts";
 
 export interface BulkPartTarget {
   kind: string;
@@ -78,6 +79,33 @@ export function planLayerColourGradient(layerIds: readonly string[], from: strin
   return ordered.map((id, index) => ({ id, hex: memberGradientColourAt(gradient, ordered.length < 2 ? 0 : index / (ordered.length - 1)) }));
 }
 
+/** Generate a fixed tint from OKLab lightness and chroma multipliers. */
+export function planLayerToneSaturationGradient(
+  layerIds: readonly string[],
+  baseHex: string,
+  lightnessFrom: number,
+  lightnessTo: number,
+  saturationFrom: number,
+  saturationTo: number,
+  reverseLightness = false,
+  reverseSaturation = false,
+): LayerColourAssignment[] {
+  const base = normalizeHex(baseHex);
+  if (!base || ![lightnessFrom, lightnessTo, saturationFrom, saturationTo].every(Number.isFinite)) return [];
+  const [, a, b] = linearToOklab(hexToLinear(base));
+  const assign = (id: string, index: number, count: number): LayerColourAssignment => {
+    const fraction = count < 2 ? 0 : index / (count - 1);
+    const lightFraction = reverseLightness ? 1 - fraction : fraction;
+    const saturationFraction = reverseSaturation ? 1 - fraction : fraction;
+    const lightness = count < 2 ? lightnessFrom : lightnessFrom + (lightnessTo - lightnessFrom) * lightFraction;
+    const saturation = count < 2 ? saturationFrom : saturationFrom + (saturationTo - saturationFrom) * saturationFraction;
+    const rgb = gamutMapOklab([clamp(lightness / 100), a * saturation / 100, b * saturation / 100]);
+    return { id, hex: linearToHex(rgb).toUpperCase() };
+  };
+  // Preserve tree order in the returned review list; each scalar reverses independently.
+  return layerIds.map((id, index) => assign(id, index, layerIds.length));
+}
+
 export function applyBulkLayerOpacity(recipe: DraftRecipe, assignments: readonly LayerOpacityAssignment[]): DraftRecipe {
   const targets = new Map(assignments.filter(item => Number.isFinite(item.opacity)).map(item => [item.id, Math.max(0, Math.min(1, item.opacity))]));
   if (!targets.size) return recipe;
@@ -101,8 +129,16 @@ export function applyBulkLayerColours(recipe: DraftRecipe, assignments: readonly
   let changed = false;
   const layers = recipe.layers.map(layer => {
     const hex = targets.get(layer.id);
-    if (!hex || !layer.visible || isColourLocked(recipe, { kind: "layer", id: layer.id }) || layer.appearance?.colour_hex === hex && !layer.appearance?.gradient) return layer;
-    const appearance: LayerAppearance = { mode: "part", finish_id: null, custom: null, ...layer.appearance, colour_hex: hex };
+    const alreadyCustom = layer.appearance?.finish_id == null && layer.appearance?.custom?.hex === hex && layer.appearance?.colour_hex === hex && !layer.appearance?.gradient;
+    if (!hex || !layer.visible || isColourLocked(recipe, { kind: "layer", id: layer.id }) || alreadyCustom) return layer;
+    const prior = layer.appearance ?? { mode: "part" as const, finish_id: null, custom: null };
+    const appearance: LayerAppearance = {
+      ...prior,
+      finish_id: null,
+      custom: { hex, pantone: null },
+      ...(prior.source_finish_id ? {} : prior.finish_id && prior.mode !== "part" ? { source_finish_id: prior.finish_id, source_finish_mode: prior.mode } : {}),
+      colour_hex: hex,
+    };
     delete appearance.gradient;
     changed = true;
     return { ...layer, appearance };
@@ -188,7 +224,12 @@ export function resolveBulkFinishTargets(
 }
 
 function withOfficialFinish(appearance: LayerAppearance, finish: BulkFinish, mode: AppearanceMode): LayerAppearance {
-  return { ...appearance, mode, finish_id: finish.id, custom: null };
+  const next = { ...appearance, mode, finish_id: finish.id, custom: null };
+  delete next.source_finish_id;
+  delete next.source_finish_mode;
+  delete next.colour_hex;
+  delete next.gradient;
+  return next;
 }
 
 /** Applies one official finish to validated targets in one immutable recipe update. */
@@ -239,12 +280,21 @@ export function applyBulkCustomColour(
   for (const target of targets) {
     const mode = modeForFinish("PAINT", target, recipe);
     if (!mode) continue;
-    const assignment = (appearance: LayerAppearance): LayerAppearance => ({
-      ...appearance,
-      mode,
-      finish_id: null,
-      custom: { ...custom },
-    });
+    const assignment = (appearance: LayerAppearance): LayerAppearance => {
+      const next: LayerAppearance = {
+        ...appearance,
+        mode,
+        finish_id: null,
+        custom: { ...custom },
+        colour_hex: custom.hex,
+        ...(appearance.source_finish_id ? {} : appearance.finish_id ? {
+          source_finish_id: appearance.finish_id,
+          ...(appearance.mode !== "part" ? { source_finish_mode: appearance.mode } : {}),
+        } : {}),
+      };
+      delete next.gradient;
+      return next;
+    };
     if (target.kind === "layer") {
       layers = layers.map(layer => layer.id === target.id
         ? { ...layer, appearance: assignment(layer.appearance ?? { mode: "part", finish_id: null, custom: null }) }

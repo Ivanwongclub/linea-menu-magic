@@ -56,13 +56,14 @@ export function zoneStyleFor(appearance: LayerAppearance, finishById: Map<string
     ...(appearance.gradient ? { gradient: appearance.gradient } : {}),
     ...(baseGradient && !appearance.colour_hex && !appearance.gradient ? { preserveColour: true } : {}),
   };
-  if (appearance.custom) {
+  const sourceFinishId = appearance.custom && appearance.source_finish_mode === appearance.mode ? appearance.source_finish_id : undefined;
+  const finish = appearance.finish_id ? finishById.get(appearance.finish_id) : sourceFinishId ? finishById.get(sourceFinishId) : undefined;
+  if (appearance.custom && !finish) {
     return { colorHex: colourHex ?? appearance.custom.hex, metalness: CUSTOM_PAINT.metalness, roughness: CUSTOM_PAINT.roughness, ...paint };
   }
-  const finish = appearance.finish_id ? finishById.get(appearance.finish_id) : undefined;
   if (!finish) return colourHex || appearance.gradient || baseGradient ? { colorHex: colourHex ?? appearance.gradient?.from ?? "#FFFFFF", metalness: 0, roughness: 0, preserveMaterial: true, ...paint } : null;
   return {
-    colorHex: colourHex ?? finish.base_color_hex ?? finish.hex_approx ?? "#9a9a9a",
+    colorHex: colourHex ?? appearance.custom?.hex ?? finish.base_color_hex ?? finish.hex_approx ?? "#9a9a9a",
     metalness: finish.metalness,
     roughness: finish.roughness,
     ...paint,

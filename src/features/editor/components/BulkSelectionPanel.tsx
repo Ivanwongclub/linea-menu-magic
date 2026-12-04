@@ -6,7 +6,7 @@ import { useI18n } from "@/features/i18n/I18nProvider";
 import { usePublicFinishes, finishesForGroup } from "../hooks/usePublicFinishes";
 import { useLogoSources } from "../hooks/useLogoAssets";
 import type { PickerFinish } from "../hooks/useFinishOptions";
-import { planLayerColourGradient, planLayerOpacityGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../lib/bulkAppearance";
+import { planLayerColourGradient, planLayerOpacityGradient, planLayerToneSaturationGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../lib/bulkAppearance";
 import { CustomColourPanel } from "./branding/CustomColourPanel";
 import { partDisplayName } from "../lib/partNames";
 import { colourOverride, gradientOverride } from "../lib/scopedColour";
@@ -35,6 +35,13 @@ export function BulkSelectionPanel() {
   const [reviewingOpacity, setReviewingOpacity] = useState(false);
   const [layerColourFrom, setLayerColourFrom] = useState("#1F2937");
   const [layerColourTo, setLayerColourTo] = useState("#E11D48");
+  const [layerColourMode, setLayerColourMode] = useState<"endpoints" | "tone-saturation">("endpoints");
+  const [lightnessFrom, setLightnessFrom] = useState(30);
+  const [lightnessTo, setLightnessTo] = useState(75);
+  const [saturationFrom, setSaturationFrom] = useState(100);
+  const [saturationTo, setSaturationTo] = useState(100);
+  const [reverseLightness, setReverseLightness] = useState(false);
+  const [reverseSaturation, setReverseSaturation] = useState(false);
   const [reverseLayerColour, setReverseLayerColour] = useState(false);
   const [reviewingLayerColour, setReviewingLayerColour] = useState(false);
   const [includeOpacityGradient, setIncludeOpacityGradient] = useState(false);
@@ -49,7 +56,7 @@ export function BulkSelectionPanel() {
   const applyCustom = useEditorStore(s => s.applyCustomColourToSelection);
   const applyOpacity = useEditorStore(s => s.applyLayerOpacityToSelection);
   const applyOpacityGradient = useEditorStore(s => s.applyLayerOpacityGradientToSelection);
-  const applyLayerAppearanceGradient = useEditorStore(s => s.applyLayerAppearanceGradientToSelection);
+  const applyLayerAppearanceAssignments = useEditorStore(s => s.applyLayerAppearanceAssignmentsToSelection);
   const clear = useEditorStore(s => s.clearSelection);
   const select = useEditorStore(s => s.select);
   const layers = recipe.layers;
@@ -84,7 +91,9 @@ export function BulkSelectionPanel() {
   const opacityAssignments = opacityMode === "gradient"
     ? planLayerOpacityGradient(opacityResolution.eligibleLayerIds, opacityFrom / 100, opacityTo / 100, reverseOpacity)
     : planLayerOpacityGradient(opacityResolution.eligibleLayerIds, opacity / 100, opacity / 100);
-  const layerColourAssignments = planLayerColourGradient(opacityResolution.eligibleLayerIds, layerColourFrom, layerColourTo, reverseLayerColour);
+  const layerColourAssignments = layerColourMode === "endpoints"
+    ? planLayerColourGradient(opacityResolution.eligibleLayerIds, layerColourFrom, layerColourTo, reverseLayerColour)
+    : planLayerToneSaturationGradient(opacityResolution.eligibleLayerIds, layerColourFrom, lightnessFrom, lightnessTo, saturationFrom, saturationTo, reverseLightness, reverseSaturation);
   const appearanceOpacityAssignments = includeOpacityGradient
     ? planLayerOpacityGradient(opacityResolution.eligibleLayerIds, opacityFrom / 100, opacityTo / 100, reverseOpacity)
     : [];
@@ -198,14 +207,38 @@ export function BulkSelectionPanel() {
 
       <div className="space-y-2 border-t border-border pt-3" data-testid="bulk-layer-colour-gradient">
         <p className="text-xs font-medium">{t("editor.bulk.layerColourGradientTitle")}</p>
-        {([ ["from", layerColourFrom, setLayerColourFrom], ["to", layerColourTo, setLayerColourTo] ] as const).map(([endpoint, value, setValue]) => <div key={endpoint} className="space-y-1">
-          <label className="block text-[11px] text-muted-foreground">{t(`editor.bulk.layerColour.${endpoint}`)}</label>
-          <div className="flex items-center gap-2">
-            <input data-testid={`bulk-layer-colour-${endpoint}-picker`} aria-label={t(`editor.bulk.layerColour.${endpoint}`)} type="color" value={normalizeHex(value) ?? (endpoint === "from" ? "#1F2937" : "#E11D48")} onChange={event => { setValue(event.currentTarget.value.toUpperCase()); setReviewingLayerColour(false); }} className="h-8 w-10 shrink-0 cursor-pointer border border-border bg-transparent p-0.5" />
-            <input data-testid={`bulk-layer-colour-${endpoint}-hex`} aria-label={t(`editor.bulk.layerColour.${endpoint}Hex`)} type="text" value={value} maxLength={7} autoComplete="off" spellCheck={false} onChange={event => { setValue(event.currentTarget.value); setReviewingLayerColour(false); }} className="min-w-0 flex-1 border border-border bg-background px-2 py-1.5 font-mono text-xs uppercase text-foreground outline-none focus:border-foreground" />
+        <div role="group" aria-label={t("editor.bulk.layerColourMode")} className="flex border border-border">
+          <button type="button" data-testid="bulk-colour-mode-endpoints" aria-pressed={layerColourMode === "endpoints"} onClick={() => { setLayerColourMode("endpoints"); setReviewingLayerColour(false); }} className={`flex-1 px-2 py-1.5 text-xs ${layerColourMode === "endpoints" ? "bg-foreground text-background" : "text-muted-foreground"}`}>{t("editor.bulk.layerColourModeEndpoints")}</button>
+          <button type="button" data-testid="bulk-colour-mode-tone-saturation" aria-pressed={layerColourMode === "tone-saturation"} onClick={() => { setLayerColourMode("tone-saturation"); setReviewingLayerColour(false); }} className={`flex-1 px-2 py-1.5 text-xs ${layerColourMode === "tone-saturation" ? "bg-foreground text-background" : "text-muted-foreground"}`}>{t("editor.bulk.layerColourModeToneSaturation")}</button>
+        </div>
+        {layerColourMode === "endpoints" ? <>
+          {([ ["from", layerColourFrom, setLayerColourFrom], ["to", layerColourTo, setLayerColourTo] ] as const).map(([endpoint, value, setValue]) => <div key={endpoint} className="space-y-1">
+            <label className="block text-[11px] text-muted-foreground">{t(`editor.bulk.layerColour.${endpoint}`)}</label>
+            <div className="flex items-center gap-2">
+              <input data-testid={`bulk-layer-colour-${endpoint}-picker`} aria-label={t(`editor.bulk.layerColour.${endpoint}`)} type="color" value={normalizeHex(value) ?? (endpoint === "from" ? "#1F2937" : "#E11D48")} onChange={event => { setValue(event.currentTarget.value.toUpperCase()); setReviewingLayerColour(false); }} className="h-8 w-10 shrink-0 cursor-pointer border border-border bg-transparent p-0.5" />
+              <input data-testid={`bulk-layer-colour-${endpoint}-hex`} aria-label={t(`editor.bulk.layerColour.${endpoint}Hex`)} type="text" value={value} maxLength={7} autoComplete="off" spellCheck={false} onChange={event => { setValue(event.currentTarget.value); setReviewingLayerColour(false); }} className="min-w-0 flex-1 border border-border bg-background px-2 py-1.5 font-mono text-xs uppercase text-foreground outline-none focus:border-foreground" />
+            </div>
+          </div>)}
+          <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-colour-reverse" type="checkbox" checked={reverseLayerColour} onChange={event => { setReverseLayerColour(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.reverseLayerOrder")}</label>
+        </> : <>
+          <div className="space-y-1">
+            <label className="block text-[11px] text-muted-foreground">{t("editor.bulk.layerColour.base")}</label>
+            <div className="flex items-center gap-2">
+              <input data-testid="bulk-layer-tone-base-picker" aria-label={t("editor.bulk.layerColour.base")} type="color" value={normalizeHex(layerColourFrom) ?? "#1F2937"} onChange={event => { setLayerColourFrom(event.currentTarget.value.toUpperCase()); setReviewingLayerColour(false); }} className="h-8 w-10 shrink-0 cursor-pointer border border-border bg-transparent p-0.5" />
+              <input data-testid="bulk-layer-tone-base-hex" aria-label={t("editor.bulk.layerColour.baseHex")} type="text" value={layerColourFrom} maxLength={7} autoComplete="off" spellCheck={false} onChange={event => { setLayerColourFrom(event.currentTarget.value); setReviewingLayerColour(false); }} className="min-w-0 flex-1 border border-border bg-background px-2 py-1.5 font-mono text-xs uppercase text-foreground outline-none focus:border-foreground" />
+            </div>
           </div>
-        </div>)}
-        <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-colour-reverse" type="checkbox" checked={reverseLayerColour} onChange={event => { setReverseLayerColour(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.reverseLayerOrder")}</label>
+          {([ ["lightness", lightnessFrom, setLightnessFrom, lightnessTo, setLightnessTo, reverseLightness, setReverseLightness, 0, 100], ["saturation", saturationFrom, setSaturationFrom, saturationTo, setSaturationTo, reverseSaturation, setReverseSaturation, 0, 200] ] as const).map(([parameter, from, setFrom, to, setTo, reverse, setReverse, min, max]) => <div key={parameter} className="space-y-1 border-l-2 border-border pl-2">
+            <p className="text-[11px] text-muted-foreground">{t(`editor.bulk.layerColour.${parameter}`)}</p>
+            <div className="grid grid-cols-2 gap-2">
+              {([ ["from", from, setFrom], ["to", to, setTo] ] as const).map(([endpoint, value, setValue]) => <label key={endpoint} className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                <span>{t(`editor.gradient.${endpoint}`)}</span>
+                <input data-testid={`bulk-tone-${parameter}-${endpoint}`} aria-label={`${t(`editor.bulk.layerColour.${parameter}`)} ${t(`editor.gradient.${endpoint}`)}`} type="number" min={min} max={max} step="1" value={value} onChange={event => { const next = Number(event.currentTarget.value); if (Number.isFinite(next)) { setValue(Math.max(min, Math.min(max, next))); setReviewingLayerColour(false); } }} className="w-14 min-w-0 border border-border bg-background px-1 py-1 text-right text-foreground" />%
+              </label>)}
+            </div>
+            <label className="flex items-center gap-2 text-[11px] text-muted-foreground"><input data-testid={`bulk-tone-${parameter}-reverse`} type="checkbox" checked={reverse} onChange={event => { setReverse(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t(`editor.bulk.reverse${parameter === "lightness" ? "Lightness" : "Saturation"}`)}</label>
+          </div>)}
+        </>}
         <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-gradient-include-opacity" type="checkbox" checked={includeOpacityGradient} onChange={event => { setIncludeOpacityGradient(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.includeOpacityGradient")}</label>
         {includeOpacityGradient && <div className="space-y-2 border-l-2 border-border pl-2">
           {([ ["from", opacityFrom, setOpacityFrom], ["to", opacityTo, setOpacityTo] ] as const).map(([endpoint, value, setValue]) => <label key={endpoint} className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -223,7 +256,7 @@ export function BulkSelectionPanel() {
           </div>
           <div className="flex gap-2">
             <button type="button" data-testid="bulk-cancel-layer-colour-gradient" onClick={() => setReviewingLayerColour(false)} className="flex-1 border border-border px-2 py-2 text-xs">{t("editor.bulk.cancel")}</button>
-            <button type="button" data-testid="bulk-apply-layer-colour-gradient" disabled={opacityResolution.eligibleLayerIds.length < 2 || layerColourAssignments.length !== opacityResolution.eligibleLayerIds.length || includeOpacityGradient && appearanceOpacityAssignments.length !== opacityResolution.eligibleLayerIds.length} onClick={() => { applyLayerAppearanceGradient(layerColourFrom, layerColourTo, reverseLayerColour, includeOpacityGradient ? opacityFrom / 100 : undefined, includeOpacityGradient ? opacityTo / 100 : undefined, reverseOpacity); setAppliedType("gradient-colour"); setAppliedCount(layerColourAssignments.length); setReviewingLayerColour(false); }} className="flex-1 border border-foreground bg-foreground px-2 py-2 text-xs text-background disabled:opacity-40">{t("editor.bulk.applyLayerColourGradient", { count: layerColourAssignments.length })}</button>
+            <button type="button" data-testid="bulk-apply-layer-colour-gradient" disabled={opacityResolution.eligibleLayerIds.length < 2 || layerColourAssignments.length !== opacityResolution.eligibleLayerIds.length || includeOpacityGradient && appearanceOpacityAssignments.length !== opacityResolution.eligibleLayerIds.length} onClick={() => { applyLayerAppearanceAssignments(layerColourAssignments, includeOpacityGradient ? opacityFrom / 100 : undefined, includeOpacityGradient ? opacityTo / 100 : undefined, reverseOpacity); setAppliedType("gradient-colour"); setAppliedCount(layerColourAssignments.length); setReviewingLayerColour(false); }} className="flex-1 border border-foreground bg-foreground px-2 py-2 text-xs text-background disabled:opacity-40">{t("editor.bulk.applyLayerColourGradient", { count: layerColourAssignments.length })}</button>
           </div>
         </div>}
       </div>

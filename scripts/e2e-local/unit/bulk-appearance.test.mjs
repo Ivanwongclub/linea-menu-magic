@@ -1,10 +1,11 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { planLayerColourGradient, planLayerOpacityGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
+import { planLayerColourGradient, planLayerOpacityGradient, planLayerToneSaturationGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
 import { emptyRecipe, newZone, normalizeRecipe } from "../../../src/features/editor/lib/recipe.ts";
 import { MAX_ZONES } from "../../../src/features/editor/lib/shaderPatch.ts";
 import { useEditorStore } from "../../../src/features/editor/store/useEditorStore.ts";
 import { interpolateColour } from "../../../src/features/editor/lib/materials/colour.ts";
+import { appearanceKey } from "../../../src/features/editor/hooks/useLayerMaterials.ts";
 
 const target = (kind, id) => ({ kind, id });
 const state = () => useEditorStore.getState();
@@ -97,7 +98,7 @@ test("bulk discrete colour gradient uses OKLab, persists per-layer tints, and pr
   assert.equal(assignments[2].hex, "#0000FF");
   assert.equal(assignments[1].hex, interpolateColour("#FF0000", "#0000FF", 0.5).toUpperCase());
   assert.deepEqual(planLayerColourGradient(ordered, "#ff0000", "#0000ff", true).map(item => item.id), ["third", "middle", "text"]);
-  state().applyLayerColourGradientToSelection("#FF0000", "#0000FF");
+  state().applyLayerAppearanceAssignmentsToSelection(assignments);
   const valuesById = Object.fromEntries(state().recipe.layers.map(layer => [layer.id, layer.appearance?.colour_hex]));
   assert.equal(valuesById.text, "#FF0000");
   assert.equal(valuesById.middle, assignments[1].hex);
@@ -106,12 +107,17 @@ test("bulk discrete colour gradient uses OKLab, persists per-layer tints, and pr
   assert.equal(valuesById.locked, undefined);
   const textLayer = state().recipe.layers.find(layer => layer.id === "text");
   assert.equal(textLayer.appearance.mode, "plated");
-  assert.equal(textLayer.appearance.finish_id, "official-finish");
+  assert.equal(textLayer.appearance.finish_id, null);
+  assert.deepEqual(textLayer.appearance.custom, { hex: "#FF0000", pantone: null });
+  assert.equal(textLayer.appearance.source_finish_id, "official-finish");
+  assert.equal(textLayer.appearance.source_finish_mode, "plated");
   assert.equal(textLayer.appearance.gradient, undefined);
   state().moveLayer(0, 2);
   assert.equal(state().recipe.layers.find(layer => layer.id === "text").appearance.colour_hex, "#FF0000");
   const restored = normalizeRecipe(JSON.parse(JSON.stringify(state().recipe)));
   assert.equal(restored.layers.find(layer => layer.id === "text").appearance.colour_hex, "#FF0000");
+  assert.equal(restored.layers.find(layer => layer.id === "text").appearance.finish_id, null);
+  assert.equal(restored.layers.find(layer => layer.id === "text").appearance.source_finish_id, "official-finish");
   state().undo();
   assert.equal(state().recipe.layers.find(layer => layer.id === "text").appearance.colour_hex, "#FF0000");
   state().undo();
@@ -131,20 +137,55 @@ test("combined cross-layer colour and opacity gradients apply and undo as one tr
   state().initialize(recipe, "bulk-combined-gradient-test");
   for (const id of ["first", "middle", "last"]) state().select(target("layer", id), true);
 
-  state().applyLayerAppearanceGradientToSelection("#FF0000", "#0000FF", false, 0.2, 0.8, false);
+  state().applyLayerAppearanceAssignmentsToSelection(planLayerColourGradient(["first", "middle", "last"], "#FF0000", "#0000FF"), 0.2, 0.8, false);
   const applied = state().recipe.layers;
   assert.deepEqual(applied.map(layer => layer.appearance.colour_hex), [
     "#FF0000", interpolateColour("#FF0000", "#0000FF", 0.5).toUpperCase(), "#0000FF",
   ]);
   assert.deepEqual(applied.map(layer => layer.opacity), [0.2, 0.5, 0.8]);
-  assert.deepEqual(applied.map(layer => layer.appearance.finish_id), ["finish-0", "finish-1", "finish-2"]);
+  assert.deepEqual(applied.map(layer => layer.appearance.finish_id), [null, null, null]);
+  assert.deepEqual(applied.map(layer => layer.appearance.source_finish_id), ["finish-0", "finish-1", "finish-2"]);
+  assert.deepEqual(applied.map(layer => layer.appearance.source_finish_mode), ["plated", "plated", "plated"]);
+  assert.deepEqual(applied.map(layer => layer.appearance.custom?.hex), applied.map(layer => layer.appearance.colour_hex));
 
   state().undo();
   assert.deepEqual(state().recipe.layers.map(layer => layer.opacity), [1, 1, 1]);
   assert.deepEqual(state().recipe.layers.map(layer => layer.appearance.colour_hex), [undefined, undefined, undefined]);
+  assert.deepEqual(state().recipe.layers.map(layer => layer.appearance.finish_id), ["finish-0", "finish-1", "finish-2"]);
   state().redo();
   assert.deepEqual(state().recipe.layers.map(layer => layer.opacity), [0.2, 0.5, 0.8]);
   assert.deepEqual(state().recipe.layers.map(layer => layer.appearance.colour_hex), applied.map(layer => layer.appearance.colour_hex));
+});
+
+test("tone and saturation gradients use OKLab, gamut-map outputs, and reverse independently", () => {
+  const ids = ["first", "middle", "last"];
+  const forward = planLayerToneSaturationGradient(ids, "#FF0000", 30, 70, 50, 150);
+  assert.deepEqual(forward, [
+    { id: "first", hex: "#5D0000" },
+    { id: "middle", hex: "#BC0000" },
+    { id: "last", hex: "#FF6553" },
+  ]);
+  assert.deepEqual(planLayerToneSaturationGradient(ids, "#FF0000", 30, 70, 50, 150, true, false), [
+    { id: "first", hex: "#E37D6F" },
+    { id: "middle", hex: "#BC0000" },
+    { id: "last", hex: "#5D0000" },
+  ]);
+  assert.deepEqual(planLayerToneSaturationGradient(ids, "#FF0000", 30, 70, 50, 150, false, true), [
+    { id: "first", hex: "#5D0000" },
+    { id: "middle", hex: "#BC0000" },
+    { id: "last", hex: "#E37D6F" },
+  ]);
+  assert.deepEqual(planLayerToneSaturationGradient(ids, "#FF0000", 30, 70, 50, 150).map(item => item.id), ids);
+  assert.deepEqual(planLayerToneSaturationGradient(ids, "invalid", 30, 70, 50, 150), []);
+});
+
+test("custom layer assignments have no active CYC identity but render through the retained source", () => {
+  const custom = { mode: "plated", finish_id: null, custom: { hex: "#B05134", pantone: null }, source_finish_id: "gold", source_finish_mode: "plated" };
+  const official = { mode: "plated", finish_id: "gold", custom: null };
+  assert.equal(appearanceKey(custom), appearanceKey(official));
+  assert.equal(appearanceKey({ ...custom, mode: "paint" }), "custom:#B05134");
+  assert.equal(appearanceKey({ ...custom, mode: "part", source_finish_id: undefined, source_finish_mode: undefined }), null, "inherited layers keep the part material");
+  assert.equal(appearanceKey({ mode: "plated", finish_id: "gold", custom: null, source_finish_id: "stale", source_finish_mode: "plated" }), "plated:gold");
 });
 
 test("applying copied style to selected parts is one undoable recipe transaction", () => {
@@ -182,7 +223,7 @@ test("paint appearance preview accepts parts, printed text and zones but exclude
 test("official finish assignment preserves catalogue identity and is one undoable mixed-target transaction", () => {
   const recipe = {
     ...emptyRecipe(),
-    layers: [{ id: "text", kind: "text", relief: { type: "emboss", depth_mm: 0.3, bevel_mm: 0.05 }, appearance: { mode: "paint", finish_id: null, custom: { hex: "#FF0000", pantone: null } } }],
+    layers: [{ id: "text", kind: "text", relief: { type: "emboss", depth_mm: 0.3, bevel_mm: 0.05 }, appearance: { mode: "paint", finish_id: null, custom: { hex: "#FF0000", pantone: null }, source_finish_id: "old-source", source_finish_mode: "paint", colour_hex: "#FF0000" } }],
     zones: [{ ...newZone("existing", "Existing", "groups"), groups: [2], appearance: { mode: "paint", finish_id: null, custom: { hex: "#FF0000", pantone: null } } }],
   };
   state().initialize(recipe, "bulk-official-finish-test");
@@ -194,6 +235,10 @@ test("official finish assignment preserves catalogue identity and is one undoabl
   const applied = state().recipe;
   assert.equal(applied.layers[0].appearance.finish_id, "official-gold-id");
   assert.equal(applied.layers[0].appearance.custom, null);
+  assert.equal(applied.layers[0].appearance.source_finish_id, undefined);
+  assert.equal(applied.layers[0].appearance.source_finish_mode, undefined);
+  assert.equal(applied.layers[0].appearance.colour_hex, undefined);
+  assert.equal(applied.layers[0].appearance.custom, null, "choosing an official preset replaces the custom tint");
   assert.equal(applied.layers[0].appearance.mode, "plated");
   assert.equal(applied.zones.find(zone => zone.id === "existing").appearance.finish_id, "official-gold-id");
   assert.equal(applied.zones.find(zone => zone.groups?.[0] === 1).appearance.finish_id, "official-gold-id");
@@ -222,11 +267,14 @@ test("custom colour batch clears official finish identity and undoes as one mixe
   const applied = state().recipe;
   assert.equal(applied.layers[0].appearance.finish_id, null);
   assert.deepEqual(applied.layers[0].appearance.custom, { hex: "#CC2233", pantone: "185 C" });
+  assert.equal(applied.layers[0].appearance.source_finish_id, "official-id");
+  assert.equal(applied.layers[0].appearance.source_finish_mode, "plated");
   assert.equal(applied.zones.find(zone => zone.id === "zone").appearance.finish_id, null);
   assert.equal(applied.zones.find(zone => zone.groups?.[0] === 1).appearance.finish_id, null);
   const restored = normalizeRecipe(JSON.parse(JSON.stringify(applied)));
   assert.deepEqual(restored.layers[0].appearance.custom, { hex: "#CC2233", pantone: "185 C" });
   assert.equal(restored.layers[0].appearance.finish_id, null);
+  assert.equal(restored.layers[0].appearance.source_finish_id, "official-id");
   state().undo();
   assert.equal(state().recipe.layers[0].appearance.finish_id, "official-id");
   assert.equal(state().recipe.zones.some(zone => zone.groups?.[0] === 1), false);

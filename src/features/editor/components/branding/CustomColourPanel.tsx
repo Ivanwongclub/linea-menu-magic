@@ -77,7 +77,15 @@ export function CustomColourPanel({
           disabled={!resolved}
           onClick={() => {
             if (!resolved) return;
-            onChange({ custom: resolved, finish_id: null });
+            onChange({
+              custom: resolved,
+              finish_id: null,
+              colour_hex: resolved.hex,
+              gradient: undefined,
+              ...(!appearance.source_finish_id && appearance.finish_id && appearance.mode !== "part"
+                ? { source_finish_id: appearance.finish_id, source_finish_mode: appearance.mode }
+                : {}),
+            });
             onDone();
           }}
           className="border border-foreground px-2 py-0.5 text-[11px] tracking-[0.05em] text-foreground disabled:border-border disabled:text-muted-foreground"

@@ -134,3 +134,25 @@ test("zones can inherit the global gradient or override it, retaining their phys
     assert.equal(shader.uniforms.wincycZoneGradient1Midpoint.value, 0.5);
   } finally { material.dispose(); source.dispose(); }
 });
+
+test("a customized gradient drops active CYC identity while retaining its source BRDF", () => {
+  const source = { mode: "plated", finish_id: "gold", custom: null };
+  const customized = {
+    mode: "plated", finish_id: null,
+    custom: { hex: "#B05134", pantone: null },
+    colour_hex: "#B05134",
+    source_finish_id: "gold",
+    source_finish_mode: "plated",
+  };
+  const finishes = new Map([[
+    "gold",
+    { metalness: 1, roughness: 0.21, anisotropy: 0.4, clearcoat: 0.2, base_color_hex: "#D5AA47" },
+  ]]);
+  const originalStyle = zoneStyleFor(source, finishes);
+  const customizedStyle = zoneStyleFor(customized, finishes);
+  assert.equal(customized.finish_id, null, "the customized assignment has no active official identity");
+  assert.equal(customized.source_finish_id, "gold", "the original finish remains provenance only");
+  assert.equal(customizedStyle.colorHex, "#B05134");
+  for (const key of ["metalness", "roughness", "clearcoat"]) assert.equal(customizedStyle[key], originalStyle[key], key);
+  assert.equal(zoneStyleFor({ ...customized, mode: "paint" }, finishes).metalness, 0, "switching material family stops reusing the plated BRDF");
+});
