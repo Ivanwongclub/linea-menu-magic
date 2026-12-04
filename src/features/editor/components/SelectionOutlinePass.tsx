@@ -44,10 +44,10 @@ export function SelectionOutlinePass({ selectedObjects, enabled }: SelectionOutl
 
     const outlinePass = new OutlinePass(drawingBufferSize, scene, camera, []);
     outlinePass.renderToScreen = false;
-    outlinePass.visibleEdgeColor.set("#2563eb");
+    outlinePass.visibleEdgeColor.set("#ffffff");
     outlinePass.hiddenEdgeColor.set("#000000");
-    outlinePass.edgeStrength = 5;
-    outlinePass.edgeThickness = 2;
+    outlinePass.edgeStrength = 0.25;
+    outlinePass.edgeThickness = 1;
     outlinePass.edgeGlow = 0;
     outlinePass.downSampleRatio = 2;
     // OutlinePass normally draws occluded edges in a second colour. For the
