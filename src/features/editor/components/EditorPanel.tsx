@@ -16,6 +16,7 @@ import { ManufacturingLines } from "./ManufacturingStrip";
 import { showsTab, useWorkspace } from "./workspace/WorkspaceContext";
 import { OutputDock, type OutputSection } from "./workspace/OutputDock";
 import { VersionsSection } from "./workspace/VersionsSection";
+import { SavedDesignsSection } from "./workspace/SavedDesignsSection";
 import type { PickerFinish } from "../hooks/useFinishOptions";
 import type { EditorColour, EditorProduct, EditorSizeVariant } from "../hooks/useEditorProduct";
 import { ModelColourControl } from "./ModelColourControl";
@@ -107,6 +108,11 @@ export function EditorPanel({
   // anonymous design has nothing to version, so no dock is drawn.
   const outputSections: OutputSection[] = designId && !local
     ? [
+        {
+          id: "saved-designs",
+          title: t("editor.savedDesigns.title"),
+          body: <SavedDesignsSection />,
+        },
         {
           id: "versions",
           title: t("editor.versions.title"),
