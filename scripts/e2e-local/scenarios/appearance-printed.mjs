@@ -2,6 +2,7 @@
 // depth), ink in a paint colour, raster artwork accepted for printing, and the
 // strip checking the print line's own minimum feature.
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { REPO_ROOT } from "../lib/stack.mjs";
 import {
@@ -133,7 +134,44 @@ export default async function ({ page, base, admin, editor, h }) {
     assert.equal(await rasterRelief.locator('[data-value="printed"]').getAttribute("aria-disabled"), "false");
     const reason = (await rasterRelief.getByTestId("relief-raster-reason").innerText()).trim();
     assert.match(reason, /vector/i, reason);
-    out.raster = { kind: assets[0].kind, widthMm: +logos[0].widthMm.toFixed(2), reason };
+    out.raster = {
+      kind: assets[0].kind,
+      widthMm: +logos[0].widthMm.toFixed(2),
+      placementCentreMm: withRaster.layers[1].placement.centre_mm,
+      renderedPlacement: { x: logos[0].x, y: logos[0].y, z: logos[0].z, conformed: logos[0].conformed },
+      reason,
+    };
+
+    /* ---- 7. selected artwork remains legible with editing guides on/off ---- */
+    const evidenceDir = process.env.WINCYC_EVIDENCE_DIR || path.join(process.cwd(), ".codex-evidence", "layer-guide-acceptance");
+    mkdirSync(evidenceDir, { recursive: true });
+    const rasterRow = page.locator(`[data-testid="text-layer-row"][data-layer-id="${withRaster.layers[1].id}"]`);
+    const rasterSelect = rasterRow.getByTestId("text-layer-select").locator("button");
+    await rasterSelect.click();
+    assert.equal(await rasterSelect.getAttribute("aria-pressed"), "true", "the raster layer remains identifiable as selected");
+    const guideToggle = page.getByTestId("view-editing-guides");
+    assert.equal(await guideToggle.getAttribute("aria-pressed"), "true", "editing guides start visible");
+    assert.equal(await page.locator("[data-radix-dialog-overlay]").count(), 0, "ordinary layer selection does not install a modal backdrop");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: path.join(evidenceDir, "raster-layer-guides-on-desktop-1440x900.png") });
+    await guideToggle.click();
+    assert.equal(await guideToggle.getAttribute("aria-pressed"), "false", "clean preview hides editing guides");
+    assert.equal(await rasterSelect.getAttribute("aria-pressed"), "true", "hiding guides does not clear layer selection");
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: path.join(evidenceDir, "raster-layer-clean-preview-desktop-1440x900.png") });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: path.join(evidenceDir, "raster-layer-clean-preview-mobile-390x844.png") });
+    assert.equal(await guideToggle.getAttribute("aria-pressed"), "false");
+    await guideToggle.click();
+    assert.equal(await guideToggle.getAttribute("aria-pressed"), "true", "mobile can restore editing guides");
+    assert.equal(await rasterSelect.getAttribute("aria-pressed"), "true");
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: path.join(evidenceDir, "raster-layer-guides-on-mobile-390x844.png") });
+    out.layerGuides = { selectedLayerRetained: true, modalBackdropCount: 0, screenshots: evidenceDir };
 
     return out;
   } finally {
