@@ -225,6 +225,8 @@ export function EditorNewPage({ productSlug }: { productSlug: string | null }) {
           isMetal={isMetal}
           finish={selectedFinish}
           colour={selectedColour}
+          colours={colours}
+          onSelectColour={onSelectColour}
           productId={product.id}
           exportName={product.item_code}
           isCatalogueEditor={isCatalogueEditor}

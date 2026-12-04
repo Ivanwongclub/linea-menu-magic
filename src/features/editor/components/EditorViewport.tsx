@@ -58,6 +58,8 @@ interface EditorViewportProps {
   isMetal: boolean;
   finish: PickerFinish | null;
   colour: EditorColour | null;
+  colours: EditorColour[];
+  onSelectColour: (colour: EditorColour) => void;
   productId: string;
   exportName?: string;
   isCatalogueEditor: boolean;
@@ -168,6 +170,8 @@ export function EditorViewport({
   isMetal,
   finish,
   colour,
+  colours,
+  onSelectColour,
   productId,
   exportName,
   isCatalogueEditor,
@@ -321,10 +325,6 @@ export function EditorViewport({
   const selectedRelief = textReport?.reliefs.find((r) => r.layerId === selectedLayerId) ?? null;
   const selectedPartIndex = useEditorStore(selectSelectedPartIndex);
   const selectedPartBounds = selectedPartIndex == null ? null : partsReport?.groups.find((group) => group.index === selectedPartIndex)?.bounds ?? null;
-  const setRuler = useEditorStore((s) => s.setRuler);
-  useEffect(() => {
-    if (selectedPartIndex != null || selectedLayerId != null) setRuler(true);
-  }, [selectedPartIndex, selectedLayerId, setRuler]);
   // Calibration screenshots composite any DOM over the canvas; `?calibration=1` hides the viewport chrome.
   const calibration = useSearchParams()[0].get("calibration") === "1";
 
@@ -469,6 +469,10 @@ export function EditorViewport({
       onOpenFile={openLocalFile}
       showEditingGuides={showEditingGuides}
       onEditingGuidesToggle={() => setShowEditingGuides((show) => !show)}
+      showQuickColour={!sourceAppearance && !!url}
+      colours={colours}
+      selectedColour={colour}
+      onSelectColour={onSelectColour}
     />
   );
 

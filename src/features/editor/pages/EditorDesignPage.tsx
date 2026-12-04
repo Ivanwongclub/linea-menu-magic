@@ -141,6 +141,8 @@ export function EditorDesignPage({ designId }: { designId: string }) {
           isMetal={isMetal}
           finish={selectedFinish}
           colour={selectedColour}
+          colours={colours}
+          onSelectColour={onSelectColour}
           productId={product.id}
           exportName={product.item_code}
           isCatalogueEditor={isCatalogueEditor}

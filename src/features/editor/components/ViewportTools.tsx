@@ -1,12 +1,16 @@
-import { useRef } from "react";
-import { Eye, EyeOff, FolderInput, FolderOpen, Maximize2, RotateCcw } from "lucide-react";
+import { useRef, useState } from "react";
+import { Eye, EyeOff, FolderInput, FolderOpen, Maximize2, Palette, RotateCcw } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEditorStore } from "../store/useEditorStore";
 import { RulerToggle } from "./RulerToggle";
+import { ColourPalette } from "./ColourPalette";
+import type { EditorColour } from "../hooks/useEditorProduct";
 
 /**
- * The floating view tools (E2 U9), bottom-right over the viewport.
+ * The floating view tools (E2 U9), bottom-right over the viewport, with a
+ * separate appearance shortcut adjacent on narrow screens.
  *
  * **This retires Phase 3 R2, "no floating toolbar over the viewport."** R2 was
  * written when there were no view tools to put in one and a toolbar would have
@@ -16,8 +20,9 @@ import { RulerToggle } from "./RulerToggle";
  * change nothing about what gets made. Undo and redo are document verbs and
  * stayed in the document bar in U7.
  *
- * Outline (外框) lives in the side panel as its own module — not here. Colour
- * and finish stay with appearance; this cluster is camera and file only.
+ * Outline (外框) lives in the side panel. A narrow-screen quick colour
+ * popover reuses the same appearance state as the detailed panel and remains
+ * outside the view-only tool group.
  *
  * The brush size joins the cluster only while a paint zone is armed, because
  * that is the one moment the pointer is on the model and the control is a
@@ -37,6 +42,10 @@ export function ViewportTools({
   onOpenFile,
   showEditingGuides,
   onEditingGuidesToggle,
+  showQuickColour,
+  colours,
+  selectedColour,
+  onSelectColour,
 }: {
   ruler: boolean;
   onRulerToggle: () => void;
@@ -47,6 +56,10 @@ export function ViewportTools({
   onOpenFile: (files: File[]) => void;
   showEditingGuides: boolean;
   onEditingGuidesToggle: () => void;
+  showQuickColour: boolean;
+  colours: EditorColour[];
+  selectedColour: EditorColour | null;
+  onSelectColour: (colour: EditorColour) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
@@ -54,6 +67,10 @@ export function ViewportTools({
   const paintZoneId = useEditorStore((s) => s.paintZoneId);
   const brushRadiusMm = useEditorStore((s) => s.brushRadiusMm);
   const setBrushRadius = useEditorStore((s) => s.setBrushRadius);
+  const [quickColourOpen, setQuickColourOpen] = useState(false);
+  const baseColour = useEditorStore((s) => s.recipe.base_colour);
+  const baseColourHex = useEditorStore((s) => s.recipe.base_colour_hex);
+  const setBaseColour = useEditorStore((s) => s.setBaseColour);
 
   return (
     <div className="absolute bottom-3 right-3 z-10 flex items-center gap-2" data-testid="viewport-toolbar">
@@ -112,6 +129,40 @@ export function ViewportTools({
         />
       </div>
 
+      {showQuickColour && (
+        <Popover open={quickColourOpen} onOpenChange={setQuickColourOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              data-testid="viewport-quick-colour"
+              aria-label={t("editor.panel.colour")}
+              title={t("editor.panel.colour")}
+              className="flex h-[30px] w-[30px] items-center justify-center border border-border bg-background/90 text-foreground transition-colors hover:bg-secondary lg:hidden"
+            >
+              <Palette className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            data-testid="viewport-quick-colour-popover"
+            side="top"
+            align="start"
+            sideOffset={8}
+            collisionPadding={8}
+            className="max-h-[min(70dvh,32rem)] w-[min(14rem,calc(100vw-1rem))] overflow-y-auto bg-background p-3 text-foreground shadow-xl"
+            style={{ backgroundColor: "hsl(var(--background))" }}
+          >
+            <ColourPalette
+              colours={colours}
+              selectedId={selectedColour?.id ?? null}
+              custom={baseColour ?? (baseColourHex ? { hex: baseColourHex, pantone: null } : null)}
+              onSelect={onSelectColour}
+              onCustom={setBaseColour}
+              inlineCustom
+              compact
+            />
+          </PopoverContent>
+        </Popover>
+      )}
       <RulerToggle active={ruler} onToggle={onRulerToggle} />
     </div>
   );

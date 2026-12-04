@@ -13,24 +13,25 @@ const PRESETS = [
   ["Sand", "#BBA17A"], ["Slate", "#647485"], ["Plum", "#774862"], ["Amber", "#D59B34"],
 ] as const;
 
-function Swatch({ name, hex, selected, testId, onClick }: {
+function Swatch({ name, hex, selected, testId, onClick, compact = false }: {
   name: string;
   hex: string;
   selected: boolean;
   testId: string;
   onClick: () => void;
+  compact?: boolean;
 }) {
   return (
     <button type="button" data-testid={testId} title={name} aria-label={name} aria-pressed={selected}
       onClick={onClick}
-      className="relative grid h-10 min-w-0 place-items-center rounded-md border border-foreground/10 transition-shadow hover:ring-1 hover:ring-foreground/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:ring-1 aria-pressed:ring-foreground aria-pressed:ring-offset-2"
+      className={`relative grid ${compact ? "h-7" : "h-10"} min-w-0 place-items-center rounded-md border border-foreground/10 transition-shadow hover:ring-1 hover:ring-foreground/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:ring-1 aria-pressed:ring-foreground aria-pressed:ring-offset-2`}
       style={{ backgroundColor: hex }}>
-      {selected && <Check aria-hidden="true" className="size-5 rounded-full bg-black/70 p-0.5 text-white" />}
+      {selected && <Check aria-hidden="true" className={`${compact ? "size-4" : "size-5"} rounded-full bg-black/70 p-0.5 text-white`} />}
     </button>
   );
 }
 
-export function ColourPalette({ colours, selectedId, custom, onSelect, onCustom, inlineCustom = false, onInlineOpenChange }: {
+export function ColourPalette({ colours, selectedId, custom, onSelect, onCustom, inlineCustom = false, onInlineOpenChange, compact = false }: {
   colours: EditorColour[];
   selectedId: string | null;
   custom: BaseColour | null;
@@ -38,6 +39,7 @@ export function ColourPalette({ colours, selectedId, custom, onSelect, onCustom,
   onCustom: (colour: BaseColour | null) => void;
   inlineCustom?: boolean;
   onInlineOpenChange?: (open: boolean) => void;
+  compact?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -55,29 +57,29 @@ export function ColourPalette({ colours, selectedId, custom, onSelect, onCustom,
   const currentLabel = custom?.pantone ?? named;
 
   return (
-    <div className="space-y-3" data-testid="model-colour-palette">
-      {current && (
+    <div className={compact ? "space-y-2" : "space-y-3"} data-testid="model-colour-palette">
+      {current && !compact && (
         <div className="flex items-center gap-2.5" data-testid="selected-model-colour">
-          <span aria-hidden="true" className="size-8 shrink-0 rounded-md border border-border" style={{ backgroundColor: current.hex }} />
+          <span aria-hidden="true" className={`${compact ? "size-6" : "size-8"} shrink-0 rounded-md border border-border`} style={{ backgroundColor: current.hex }} />
           <div className="min-w-0">
-            {currentLabel && <p className="truncate text-sm font-medium">{currentLabel}</p>}
+            {currentLabel && <p className={`truncate ${compact ? "text-xs" : "text-sm"} font-medium`}>{currentLabel}</p>}
             <p className="font-mono text-xs text-muted-foreground">{current.hex}</p>
           </div>
         </div>
       )}
-      <div className="grid grid-cols-5 gap-2">
+      <div className={`grid grid-cols-5 ${compact ? "gap-1" : "gap-2"}`}>
         {available.map((colour) => (
           <Swatch key={colour.id} name={colour.name} hex={colour.hex} selected={!custom && colour.id === selectedId}
-            testId="colour-swatch" onClick={() => { setInlineOpen(false); onInlineOpenChange?.(false); onSelect(colour); }} />
+            testId="colour-swatch" compact={compact} onClick={() => { setInlineOpen(false); onInlineOpenChange?.(false); onSelect(colour); }} />
         ))}
         {presets.map(([name, hex]) => (
           <Swatch key={hex} name={name} hex={hex} selected={custom?.hex === hex && !custom.pantone}
-            testId="colour-preset" onClick={() => { setInlineOpen(false); onInlineOpenChange?.(false); onCustom({ hex, pantone: null }); }} />
+            testId="colour-preset" compact={compact} onClick={() => { setInlineOpen(false); onInlineOpenChange?.(false); onCustom({ hex, pantone: null }); }} />
         ))}
       </div>
       <div className="flex flex-wrap gap-2">
         {inlineCustom ? (
-          <Button type="button" size="sm" variant="outline" className="min-h-10 flex-1 gap-2" onClick={() => {
+          <Button type="button" size="sm" variant="outline" className={`${compact ? "min-h-8" : "min-h-10"} flex-1 gap-2`} onClick={() => {
             if (inlineOpen) {
               onCustom(initialCustom.current);
               setInlineOpen(false);
@@ -94,7 +96,7 @@ export function ColourPalette({ colours, selectedId, custom, onSelect, onCustom,
         ) : (
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button type="button" size="sm" variant="outline" className="min-h-10 flex-1 gap-2">
+              <Button type="button" size="sm" variant="outline" className={`${compact ? "min-h-8" : "min-h-10"} flex-1 gap-2`}>
                 <Pipette aria-hidden="true" className="size-4" />
                 {t("editor.palette.custom")}
               </Button>

@@ -176,6 +176,8 @@ export default async function ({ page, base, admin, editor, h }) {
     const rasterSelect = rasterRow.getByTestId("text-layer-select").locator("button");
     await rasterSelect.click();
     assert.equal(await rasterSelect.getAttribute("aria-pressed"), "true", "the raster layer remains identifiable as selected");
+    assert.equal(await page.getByTestId("ruler-toggle").getAttribute("aria-pressed"), "false", "selecting a layer does not enable measurement overlays");
+    assert.equal(await page.getByTestId("ruler-diameter-label").count(), 0, "selection alone keeps ruler labels out of the preview");
     const guideToggle = page.getByTestId("view-editing-guides");
     assert.equal(await guideToggle.getAttribute("aria-pressed"), "true", "editing guides start visible");
     assert.equal(await page.locator("[data-radix-dialog-overlay]").count(), 0, "ordinary layer selection does not install a modal backdrop");

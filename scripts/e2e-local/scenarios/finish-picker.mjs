@@ -11,6 +11,8 @@
 // carries zero public finishes, zero product_finishes attachments and no
 // non-metal product with colours, so this scenario seeds all three itself.
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 
 const TINY_OBJ = "o cube\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n";
 
@@ -187,6 +189,59 @@ export default async function ({ page, base, admin, editor, h }) {
     assert.equal(await page.getByTestId("model-colour-picker").count(), 1, "arbitrary colour picker renders");
     assert.equal(await page.getByTestId("ruler-toggle").count(), 1, "ruler toggle is present (collision 18)");
 
+    // Mobile quick colour is anchored to the viewport; it must leave the live
+    // model visible, avoid a modal backdrop and drive the same render state.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const quickColour = page.getByTestId("viewport-quick-colour");
+    await quickColour.waitFor({ state: "visible", timeout: 10000 });
+    const canvas = page.getByTestId("editor-viewport").locator("canvas").first();
+    const canvasBox = await canvas.boundingBox();
+    assert.ok(canvasBox && canvasBox.width > 80 && canvasBox.height > 80, "mobile WebGL canvas has a usable touch area");
+    await page.mouse.click(canvasBox.x + 72, canvasBox.y + Math.min(140, canvasBox.height - 12));
+    await page.waitForTimeout(250);
+    const beforeColour = await canvas.screenshot();
+    await quickColour.click();
+    const quickPalette = page.getByTestId("viewport-quick-colour-popover");
+    await quickPalette.waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForFunction(() => {
+      const element = document.querySelector('[data-testid="viewport-quick-colour-popover"]');
+      return !!element && getComputedStyle(element).opacity === "1";
+    }, null, { timeout: 2000 });
+    assert.equal(await page.locator("[data-radix-dialog-overlay]").count(), 0, "mobile quick colour does not dim the viewport");
+    const palettePresentation = await quickPalette.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      const topElement = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      const channels = style.backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [];
+      return {
+        background: style.backgroundColor,
+        opaque: channels.length === 3 || channels[3] === 1,
+        opacityDuringOpen: style.opacity,
+        zIndex: style.zIndex,
+        topElement: topElement?.getAttribute("data-testid") ?? topElement?.tagName,
+      };
+    });
+    assert.equal(palettePresentation.opaque, true, `quick palette has a solid background above the model: ${JSON.stringify(palettePresentation)}`);
+    const liveViewport = await page.getByTestId("editor-viewport").boundingBox();
+    assert.ok(liveViewport?.height >= 200, "the live model remains visible above the mobile sheet");
+    const charcoal = quickPalette.locator('[data-testid="colour-preset"][aria-label="Charcoal"]');
+    await charcoal.click();
+    await page.waitForTimeout(150);
+    const afterColour = await canvas.screenshot();
+    assert.notDeepEqual(afterColour, beforeColour, "choosing a quick swatch changes the rendered 3D canvas");
+    await quickPalette.locator('[data-testid="colour-preset"][aria-label="Charcoal"][aria-pressed="true"]').waitFor({ timeout: 10000 });
+    if (process.env.WINCYC_EVIDENCE_DIR) {
+      const evidenceDir = process.env.WINCYC_EVIDENCE_DIR;
+      mkdirSync(evidenceDir, { recursive: true });
+      await page.screenshot({ path: path.join(evidenceDir, "editor-quick-colour-picker-mobile-390x844.png") });
+    }
+    await quickColour.click();
+    await quickPalette.waitFor({ state: "detached", timeout: 3000 });
+    if (process.env.WINCYC_EVIDENCE_DIR) {
+      await page.screenshot({ path: path.join(process.env.WINCYC_EVIDENCE_DIR, "editor-quick-colour-preview-mobile-390x844.png") });
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+
     /* ---- signed in: selecting a finish updates draft_recipe.finish_id ---- */
     await admin.from("designs").delete().eq("product_id", metalProduct.id).eq("owner_id", editor.userId);
     await h.login(editor);
@@ -228,6 +283,7 @@ export default async function ({ page, base, admin, editor, h }) {
 
     return {
       metal: { attachedShown: shownCodes.length },
+      mobileQuickColour: { changedCanvas: !afterColour.equals(beforeColour), palettePresentation },
       colour: "Free colour control inside the material frame",
       autosave: { designId, finishId: design.draft_recipe?.finish_id },
       savedDesigns: { searchedBy: metalItemCode, openedInNewTab: true },
