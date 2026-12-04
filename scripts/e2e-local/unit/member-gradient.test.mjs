@@ -23,7 +23,7 @@ test("green to white produces green, pale green and white with exact endpoints",
 
 test("each member gets one solid colour by row order, with empty and single-member folders supported", () => {
   const value = { ...group, gradient: ramp, gradient_mode: "members" };
-  assert.deepEqual(group.members.map(member => memberGradientColour(value, member, [])), ["#00FF00", "#80FF80", "#FFFFFF"]);
+  assert.deepEqual(group.members.map(member => memberGradientColour(value, member, [])), ["#00FF00", "#B7FFB0", "#FFFFFF"]);
   assert.equal(memberGradientColour({ ...value, members: [part("0")] }, part("0"), []), "#00FF00");
   assert.equal(memberGradientColour({ ...value, members: [] }, part("0"), []), undefined);
   assert.equal(memberGradientColour({ ...value, gradient_mode: undefined }, part("0"), []), undefined);
@@ -33,7 +33,7 @@ test("mixed groups follow the visible folder order and include hidden members wi
   const layers = recipe().layers.map(layer => ({ ...layer, visible: layer.id !== "a" }));
   const value = { ...group, members: [layer("c"), part("2"), layer("a"), part("0")], gradient: ramp, gradient_mode: "members" };
   assert.deepEqual(orderedGroupMembers(value, layers), [part("2"), part("0"), layer("a"), layer("c")]);
-  assert.deepEqual(orderedGroupMembers(value, layers).map(member => memberGradientColour(value, member, layers)), ["#00FF00", "#55FF55", "#AAFFAA", "#FFFFFF"]);
+  assert.deepEqual(orderedGroupMembers(value, layers).map(member => memberGradientColour(value, member, layers)), ["#00FF00", "#97FF8F", "#D2FFCD", "#FFFFFF"]);
 });
 
 test("new distribution survives recipe JSON; old continuous gradients retain their original shape", () => {
@@ -63,7 +63,7 @@ test("membership and branding sorting dynamically redistribute colours without w
   const added = moveGroupMember(before, layer("b"), "gp", "c");
   const value = added.paint_groups[0];
   assert.deepEqual(orderedGroupMembers(value, added.layers), [layer("a"), layer("b"), layer("c")]);
-  assert.equal(memberGradientColour(value, layer("b"), added.layers), "#80FF80");
+  assert.equal(memberGradientColour(value, layer("b"), added.layers), "#B7FFB0");
   const reordered = moveGroupMember(added, layer("c"), "gp", "a");
   assert.equal(memberGradientColour(reordered.paint_groups[0], layer("c"), reordered.layers), "#00FF00");
   assert.equal(memberGradientColour(reordered.paint_groups[0], layer("b"), reordered.layers), "#FFFFFF");

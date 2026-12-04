@@ -1,5 +1,5 @@
 import type { DraftRecipe, Layer } from "./recipe.ts";
-import { gradientColourAt, normalizeGradient, type ColourGradient, type GradientBounds } from "./gradient.ts";
+import { memberGradientColourAt, normalizeGradient, type ColourGradient, type GradientBounds } from "./gradient.ts";
 import { normalizeHex } from "./pantone.ts";
 
 export interface PaintGroupMember { kind: "part" | "layer"; id: string }
@@ -32,7 +32,7 @@ export function memberGradientColour(group: PaintGroup | undefined, member: { ki
   if (!group?.gradient || group.gradient_mode !== "members" || !member) return undefined;
   const members = orderedGroupMembers(group, layers);
   const index = members.findIndex(item => item.kind === member.kind && item.id === member.id);
-  return index < 0 ? undefined : gradientColourAt(group.gradient, members.length < 2 ? 0 : index / (members.length - 1));
+  return index < 0 ? undefined : memberGradientColourAt(group.gradient, members.length < 2 ? 0 : index / (members.length - 1));
 }
 
 /** Read older recipes unchanged; reject duplicate, dangling and nested members. */

@@ -1,4 +1,5 @@
 import { normalizeHex } from "./pantone.ts";
+import { interpolateColour } from "./materials/colour.ts";
 
 export interface GradientBrightness {
   colour: string;
@@ -94,6 +95,17 @@ export function gradientColourAt(gradient: ColourGradient, position: number): st
     return Math.round(from + (to - from) * amount).toString(16).padStart(2, "0");
   });
   return `#${channels.join("")}`.toUpperCase();
+}
+
+/** A discrete per-member assignment uses the approved perceptual colour path. */
+export function memberGradientColourAt(gradient: ColourGradient, position: number): string {
+  const t = Math.max(0, Math.min(1, position));
+  const amount = t <= gradient.midpoint ? 0.5 * t / gradient.midpoint : 0.5 + 0.5 * (t - gradient.midpoint) / (1 - gradient.midpoint);
+  if (gradient.brightness) {
+    const { colour, from, to } = gradient.brightness;
+    return brightnessColour(colour, from + (to - from) * amount);
+  }
+  return interpolateColour(gradient.from, gradient.to, amount).toUpperCase();
 }
 
 /** The same projection used by the GPU, also useful for endpoint/angle checks. */
