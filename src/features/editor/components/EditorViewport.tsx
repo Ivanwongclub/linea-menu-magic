@@ -186,6 +186,7 @@ export function EditorViewport({
   const [reportedUrl, setReportedUrl] = useState(url);
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const [autoRotate, setAutoRotate] = useState(true);
+  const [showEditingGuides, setShowEditingGuides] = useState(true);
   const [rulerMeasurements, setRulerMeasurements] = useState<RulerMeasurements | null>(null);
   const [textReport, setTextReport] = useState<TextSceneReport | null>(null);
   const rulerLabels = useRef(newRulerLabelElements());
@@ -428,6 +429,8 @@ export function EditorViewport({
       onZoomToFit={onZoomToFit}
       canFit={!!url && partsReport != null}
       onOpenFile={openLocalFile}
+      showEditingGuides={showEditingGuides}
+      onEditingGuidesToggle={() => setShowEditingGuides((show) => !show)}
     />
   );
 
@@ -585,8 +588,9 @@ export function EditorViewport({
             logoSources={logoSources}
             layerMaterials={layerMaterials}
             onTextReport={setTextReport}
+              showEditingGuides={showEditingGuides}
           />
-          {ruler && rulerMeasurements && (
+          {showEditingGuides && ruler && rulerMeasurements && (
             <RulerOverlay
               measurements={rulerMeasurements}
               labels={rulerLabels}
@@ -597,7 +601,7 @@ export function EditorViewport({
               relief={selectedRelief}
             />
           )}
-          {!calibration && faceZ != null && (
+          {showEditingGuides && !calibration && faceZ != null && (
             <HandleProjector layer={selectedLayer} faceZ={faceZ} bridge={handleBridge} elements={handleElements} />
           )}
           <OrbitControls
@@ -618,10 +622,10 @@ export function EditorViewport({
           <ViewportFallback />
         </div>
       )}
-      {!calibration && faceZ != null && selectedLayer && (
+      {showEditingGuides && !calibration && faceZ != null && selectedLayer && (
         <HandlesOverlay key={selectedLayer.id} layer={selectedLayer} bridge={handleBridge} elements={handleElements} />
       )}
-      {ruler && rulerMeasurements && (
+      {showEditingGuides && ruler && rulerMeasurements && (
         <RulerLabels measurements={rulerMeasurements} sizeLigne={sizeLigne} sizeLabel={sizeLabel} labels={rulerLabels} layer={selectedLayer} partBounds={selectedPartBounds} relief={selectedRelief} />
       )}
       {!calibration && !alternate && <EditorToolbox />}
@@ -657,7 +661,7 @@ export function EditorViewport({
         </div>
       )}
       {viewportTools}
-      {!alternate && (zoneDraft ? <ZoneCreationPanel key={zoneDraft.id} /> : !calibration && <SelectionAppearancePanel originalHex={originalHex} sourceAppearance={sourceAppearance} />)}
+      {!alternate && showEditingGuides && (zoneDraft ? <ZoneCreationPanel key={zoneDraft.id} /> : !calibration && <SelectionAppearancePanel originalHex={originalHex} sourceAppearance={sourceAppearance} />)}
       {!calibration && canShowSourceMaterials && (
         <button
           type="button"

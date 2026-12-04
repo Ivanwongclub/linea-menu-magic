@@ -173,11 +173,18 @@ export default function ProductDetail() {
   const isStudioContext = location.pathname.startsWith('/designer-studio');
   const { product, loading, error } = useProduct(slug ?? '');
   const [media, setMedia] = useState<{ path: string; model: boolean }>();
+  const [mobileCustomExpanded, setMobileCustomExpanded] = useState(false);
   const galleryRef = useRef<HTMLDivElement>(null);
   const hasModel = !!(product?.model_storage_path || product?.model_url);
   const show3D = hasModel && (media?.path === location.pathname ? media.model : isStudioContext);
   const preview = useProductPreview(hasModel ? slug ?? null : null, product?.model_url ?? null, product?.model_storage_path);
   const showModel = () => setMedia({ path: location.pathname, model: true });
+  useEffect(() => setMobileCustomExpanded(false), [slug]);
+  const onMobileCustomExpandedChange = useCallback((open: boolean) => {
+    const wasOpen = mobileCustomExpanded;
+    setMobileCustomExpanded(open);
+    if (wasOpen && !open) requestAnimationFrame(() => galleryRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  }, [mobileCustomExpanded]);
   const openModel = () => {
     showModel();
     galleryRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -327,10 +334,13 @@ export default function ProductDetail() {
               onOpen3D={showModel}
               onOpenPhoto={() => setMedia({ path: location.pathname, model: false })}
               modelPreview={show3D && preview.url ? (
-                <Suspense fallback={<Skeleton className="aspect-square" />}>
-                  <ProductModelStage url={preview.url} finish={preview.finish} hex={preview.custom?.hex ?? preview.selectedColour?.hex}
-                    roughness={preview.surface ? PREVIEW_FINISHES[preview.surface] : null} />
-                </Suspense>
+                <div className={`space-y-3 ${mobileCustomExpanded ? "min-h-[calc(100dvh_-_var(--site-header-height)_+_14rem)]" : ""} lg:contents`}>
+                  <Suspense fallback={<Skeleton className="aspect-square" />}>
+                    <ProductModelStage compactMobile url={preview.url} finish={preview.finish} hex={preview.custom?.hex ?? preview.selectedColour?.hex}
+                      roughness={preview.surface ? PREVIEW_FINISHES[preview.surface] : null} />
+                  </Suspense>
+                  <ProductPreviewControls preview={preview} placement="mobile" onCustomExpandedChange={onMobileCustomExpandedChange} />
+                </div>
               ) : undefined}
             />
             </div>
@@ -381,7 +391,7 @@ export default function ProductDetail() {
                 </p>
               )}
 
-              {show3D && preview.url && <ProductPreviewControls preview={preview} />}
+              {show3D && preview.url && <ProductPreviewControls preview={preview} placement="desktop" />}
 
               {/* Compact key specs — 2-column grid tiles */}
               {/* Above-fold scan. Size and finish are omitted: they get their

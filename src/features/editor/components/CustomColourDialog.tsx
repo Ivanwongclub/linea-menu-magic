@@ -76,7 +76,13 @@ function Spectrum({ colour, onChange }: { colour: PickerColour; onChange: (colou
   );
 }
 
-export function CustomColourDialog({ initial, onApply }: { initial: BaseColour; onApply: (colour: BaseColour) => void }) {
+export function CustomColourDialog({ initial, onApply, onPreview, onCancel, presentation = "dialog" }: {
+  initial: BaseColour;
+  onApply: (colour: BaseColour) => void;
+  onPreview?: (colour: BaseColour) => void;
+  onCancel?: () => void;
+  presentation?: "dialog" | "inline";
+}) {
   const { t } = useI18n();
   const inputId = useId();
   const [format, setFormat] = useState<ColourFormat>(initial.pantone ? "pantone" : "hex");
@@ -95,7 +101,10 @@ export function CustomColourDialog({ initial, onApply }: { initial: BaseColour; 
     setFallback(nextFallback);
     setInvalid(false);
     const next = resolvePaletteColour(nextFormat, nextEntry, nextFallback);
-    if (next) setColour(hexToPickerColour(next.hex, colour.hue));
+    if (next) {
+      setColour(hexToPickerColour(next.hex, colour.hue));
+      onPreview?.(next);
+    }
   };
   const chooseFormat = (next: ColourFormat) => {
     if (next === format) return;
@@ -115,18 +124,23 @@ export function CustomColourDialog({ initial, onApply }: { initial: BaseColour; 
     const hex = pickerColourToHex(next);
     if (needsFallback) {
       setFallback(hex);
+      const resolvedPreview = resolvePaletteColour(format, entry, hex);
+      if (resolvedPreview) onPreview?.(resolvedPreview);
     } else {
       const nextFormat = format === "pantone" ? "hex" : format;
+      const nextEntry = nextFormat === "rgb" ? rgbText(hex) : hex;
       setFormat(nextFormat);
-      setEntry(nextFormat === "rgb" ? rgbText(hex) : hex);
+      setEntry(nextEntry);
       setFallback("");
+      const resolvedPreview = resolvePaletteColour(nextFormat, nextEntry);
+      if (resolvedPreview) onPreview?.(resolvedPreview);
     }
   };
 
-  return (
-    <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[28rem] overflow-y-auto rounded-xl p-5 sm:p-6">
-      <DialogTitle>{t("editor.palette.custom")}</DialogTitle>
-      <DialogDescription className="sr-only">{t("editor.palette.input")}</DialogDescription>
+  const content = (
+    <>
+      {presentation === "inline" ? <h3 className="text-lg font-semibold leading-none tracking-tight">{t("editor.palette.custom")}</h3> : <DialogTitle>{t("editor.palette.custom")}</DialogTitle>}
+      {presentation !== "inline" && <DialogDescription className="sr-only">{t("editor.palette.input")}</DialogDescription>}
       <form className="space-y-4" onSubmit={(event) => {
         event.preventDefault();
         if (!resolved) { setInvalid(true); return; }
@@ -164,11 +178,17 @@ export function CustomColourDialog({ initial, onApply }: { initial: BaseColour; 
             <span className="font-mono">{previewHex}</span>
           </output>
           <div className="flex gap-2">
-            <DialogClose asChild><Button type="button" variant="ghost">{t("editor.common.cancel")}</Button></DialogClose>
+            {presentation === "inline"
+              ? <Button type="button" variant="ghost" onClick={onCancel}>{t("editor.common.cancel")}</Button>
+              : <DialogClose asChild><Button type="button" variant="ghost">{t("editor.common.cancel")}</Button></DialogClose>}
             <Button type="submit">{t("editor.palette.apply")}</Button>
           </div>
         </div>
       </form>
-    </DialogContent>
+    </>
   );
+
+  return presentation === "inline"
+    ? <section role="region" aria-label={t("editor.palette.custom")} data-testid="inline-custom-colour" className="space-y-4 border border-border bg-background p-4">{content}</section>
+    : <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[28rem] overflow-y-auto rounded-xl p-5 sm:p-6">{content}</DialogContent>;
 }

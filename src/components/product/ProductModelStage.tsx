@@ -2,6 +2,7 @@ import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type 
 import { Canvas, useLoader, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { Box3, Mesh, MeshPhongMaterial, MeshStandardMaterial, Vector3, type Material, type PerspectiveCamera } from "three";
+import { cn } from "@/lib/utils";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { CatalogueModelLoader, hasSourceMaterials } from "@/features/editor/lib/catalogueModel";
@@ -17,6 +18,7 @@ interface SceneProps {
   hex?: string | null;
   finish: PickerFinish | null;
   roughness: number | null;
+  compactMobile?: boolean;
 }
 
 class StageBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
@@ -108,7 +110,10 @@ export default function ProductModelStage(props: SceneProps) {
   const { t } = useI18n();
   const fallback = <p role="status" className="p-4 text-center text-sm text-muted-foreground">{t("editor.preview.loadError")}</p>;
   return (
-    <div className="relative grid aspect-square place-items-center overflow-hidden border border-border bg-secondary" data-testid="product-model-stage">
+    <div className={cn(
+      "relative grid place-items-center overflow-hidden border border-border bg-secondary",
+      props.compactMobile ? "aspect-[5/4] sticky top-[calc(var(--site-header-height)_+_0.5rem)] z-20 sm:static sm:aspect-square lg:aspect-square" : "aspect-square",
+    )} data-testid="product-model-stage">
       <StageBoundary key={props.url} fallback={fallback}>
         <Canvas camera={{ fov: 37 }} gl={GL_SETTINGS} frameloop="demand" dpr={[1, 1.5]} fallback={fallback}>
           <ProceduralStudio />

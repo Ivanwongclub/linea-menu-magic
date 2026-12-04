@@ -65,6 +65,8 @@ interface EditorModelProps {
   zones?: Zone[];
   zoneStyles?: ZoneStyle[];
   showRegionTools?: boolean;
+  /** Hides view-only selection, wireframe and zone guides without changing selection state. */
+  showEditingGuides?: boolean;
   primaryParts?: boolean;
   /** Phase 6b R1/R2: what the model is made of, and what the zones cover. */
   onPartsReport?: (report: PartsReport) => void;
@@ -161,6 +163,7 @@ export function EditorModelScene({
   zones,
   zoneStyles,
   showRegionTools = true,
+  showEditingGuides = true,
   primaryParts = true,
   onPartsReport,
   onOcclusionState,
@@ -860,15 +863,15 @@ export function EditorModelScene({
           select(group ? { kind: "group", id: group.id } : { kind: "part", id: String(index) });
         }}
       />
-      {outlineItems.length > 0 && <WireframeOverlay items={outlineItems} />}
+      {showEditingGuides && outlineItems.length > 0 && <WireframeOverlay items={outlineItems} />}
       {/* Each part owns its line buffers; switching to a smaller part must drop the old segments. */}
-      {!editingZone && highlightedMesh && <PartSelectionOutline key={highlightedMesh.uuid} mesh={highlightedMesh} />}
-      {!editingZone && selectedMeshes.map((mesh) => <PartSelectionOutline key={`selected-${mesh.uuid}`} mesh={mesh} />)}
-      {hoveredPartIndex == null && selection?.kind === "group" && paintGroups?.find(group => group.id === selection.id)?.members.filter(member => member.kind === "part" && !hiddenIndices.includes(Number(member.id))).map(member => {
+      {showEditingGuides && !editingZone && highlightedMesh && <PartSelectionOutline key={highlightedMesh.uuid} mesh={highlightedMesh} />}
+      {showEditingGuides && !editingZone && selectedMeshes.map((mesh) => <PartSelectionOutline key={`selected-${mesh.uuid}`} mesh={mesh} />)}
+      {showEditingGuides && hoveredPartIndex == null && selection?.kind === "group" && paintGroups?.find(group => group.id === selection.id)?.members.filter(member => member.kind === "part" && !hiddenIndices.includes(Number(member.id))).map(member => {
         const mesh = model.children.filter(child => (child as THREE.Mesh).isMesh)[Number(member.id)] as THREE.Mesh | undefined;
         return mesh ? <PartSelectionOutline key={mesh.uuid} mesh={mesh} /> : null;
       })}
-      {editingZone && (showRegionTools || zoneDraft) && <ZoneSelectionPreview zone={editingZone} meshes={faceData.meshes} counts={faceData.counts} centroids={faceData.centroids} bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
+      {editingZone && ((showEditingGuides && showRegionTools) || zoneDraft) && <ZoneSelectionPreview zone={editingZone} meshes={faceData.meshes} counts={faceData.counts} centroids={faceData.centroids} bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
       <BrandingMeshes
         layers={layers}
         logoSources={logoSources}

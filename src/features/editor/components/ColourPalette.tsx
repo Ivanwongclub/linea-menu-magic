@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check, Pipette } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
@@ -30,15 +30,19 @@ function Swatch({ name, hex, selected, testId, onClick }: {
   );
 }
 
-export function ColourPalette({ colours, selectedId, custom, onSelect, onCustom }: {
+export function ColourPalette({ colours, selectedId, custom, onSelect, onCustom, inlineCustom = false, onInlineOpenChange }: {
   colours: EditorColour[];
   selectedId: string | null;
   custom: BaseColour | null;
   onSelect: (colour: EditorColour) => void;
   onCustom: (colour: BaseColour | null) => void;
+  inlineCustom?: boolean;
+  onInlineOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const [inlineOpen, setInlineOpen] = useState(false);
+  const initialCustom = useRef<BaseColour | null>(null);
   const available = colours.flatMap((colour) => {
     const hex = normalizeHex(colour.hex ?? "");
     return hex ? [{ ...colour, hex }] : [];
@@ -64,33 +68,59 @@ export function ColourPalette({ colours, selectedId, custom, onSelect, onCustom 
       <div className="grid grid-cols-5 gap-2">
         {available.map((colour) => (
           <Swatch key={colour.id} name={colour.name} hex={colour.hex} selected={!custom && colour.id === selectedId}
-            testId="colour-swatch" onClick={() => onSelect(colour)} />
+            testId="colour-swatch" onClick={() => { setInlineOpen(false); onInlineOpenChange?.(false); onSelect(colour); }} />
         ))}
         {presets.map(([name, hex]) => (
           <Swatch key={hex} name={name} hex={hex} selected={custom?.hex === hex && !custom.pantone}
-            testId="colour-preset" onClick={() => onCustom({ hex, pantone: null })} />
+            testId="colour-preset" onClick={() => { setInlineOpen(false); onInlineOpenChange?.(false); onCustom({ hex, pantone: null }); }} />
         ))}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button type="button" size="sm" variant="outline" className="min-h-10 flex-1 gap-2">
-              <Pipette aria-hidden="true" className="size-4" />
-              {t("editor.palette.custom")}
-            </Button>
-          </DialogTrigger>
-          {open && (
-            <CustomColourDialog
-              initial={current ?? { hex: "#808080", pantone: null }}
-              onApply={(colour) => {
-                onCustom(colour);
-                setOpen(false);
-              }}
-            />
-          )}
-        </Dialog>
-        {custom && <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => onCustom(null)}>{t("editor.palette.reset")}</Button>}
+        {inlineCustom ? (
+          <Button type="button" size="sm" variant="outline" className="min-h-10 flex-1 gap-2" onClick={() => {
+            if (inlineOpen) {
+              onCustom(initialCustom.current);
+              setInlineOpen(false);
+              onInlineOpenChange?.(false);
+            } else {
+              initialCustom.current = custom;
+              setInlineOpen(true);
+              onInlineOpenChange?.(true);
+            }
+          }}>
+            <Pipette aria-hidden="true" className="size-4" />
+            {inlineOpen ? t("editor.common.cancel") : t("editor.palette.custom")}
+          </Button>
+        ) : (
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+              <Button type="button" size="sm" variant="outline" className="min-h-10 flex-1 gap-2">
+                <Pipette aria-hidden="true" className="size-4" />
+                {t("editor.palette.custom")}
+              </Button>
+            </DialogTrigger>
+            {open && (
+              <CustomColourDialog
+                initial={current ?? { hex: "#808080", pantone: null }}
+                onApply={(colour) => {
+                  onCustom(colour);
+                  setOpen(false);
+                }}
+              />
+            )}
+          </Dialog>
+        )}
+        {custom && <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => { setInlineOpen(false); onInlineOpenChange?.(false); onCustom(null); }}>{t("editor.palette.reset")}</Button>}
       </div>
+      {inlineCustom && inlineOpen && (
+        <CustomColourDialog
+          presentation="inline"
+          initial={current ?? { hex: "#808080", pantone: null }}
+          onPreview={onCustom}
+          onApply={(colour) => { onCustom(colour); setInlineOpen(false); onInlineOpenChange?.(false); }}
+          onCancel={() => { onCustom(initialCustom.current); setInlineOpen(false); onInlineOpenChange?.(false); }}
+        />
+      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { FolderInput, FolderOpen, Maximize2, RotateCcw } from "lucide-react";
+import { Eye, EyeOff, FolderInput, FolderOpen, Maximize2, RotateCcw } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { useEditorStore } from "../store/useEditorStore";
@@ -35,6 +35,8 @@ export function ViewportTools({
   onZoomToFit,
   canFit,
   onOpenFile,
+  showEditingGuides,
+  onEditingGuidesToggle,
 }: {
   ruler: boolean;
   onRulerToggle: () => void;
@@ -43,6 +45,8 @@ export function ViewportTools({
   /** False until the model has reported its bounds — there is nothing to fit to yet. */
   canFit: boolean;
   onOpenFile: (files: File[]) => void;
+  showEditingGuides: boolean;
+  onEditingGuidesToggle: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
@@ -82,6 +86,9 @@ export function ViewportTools({
         <ToolButton testId="view-fit" label={t("editor.viewport.zoomToFit")} onClick={onZoomToFit} disabled={!canFit}>
           <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.5} />
         </ToolButton>
+        <ToolButton testId="view-editing-guides" label={t(showEditingGuides ? "editor.viewport.hideGuides" : "editor.viewport.showGuides")} pressed={showEditingGuides} onClick={onEditingGuidesToggle}>
+          {showEditingGuides ? <Eye className="h-3.5 w-3.5" strokeWidth={1.5} /> : <EyeOff className="h-3.5 w-3.5" strokeWidth={1.5} />}
+        </ToolButton>
         <ToolButton testId="view-open-model" label={t("editor.viewport.openModel")} onClick={() => fileRef.current?.click()}>
           <FolderOpen className="h-3.5 w-3.5" strokeWidth={1.5} />
         </ToolButton>
@@ -114,12 +121,14 @@ function ToolButton({
   testId,
   label,
   disabled,
+  pressed,
   onClick,
   children,
 }: {
   testId: string;
   label: string;
   disabled?: boolean;
+  pressed?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -129,6 +138,7 @@ function ToolButton({
       data-testid={testId}
       aria-label={label}
       title={label}
+      aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
       className={cn(

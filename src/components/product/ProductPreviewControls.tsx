@@ -5,15 +5,19 @@ import { ModelFormatSelect } from "@/features/editor/components/ModelFormatSelec
 import { finishMarketingName } from "@/features/finishes/finishAxisLine";
 import { PREVIEW_FINISHES, type PreviewFinish, type useProductPreview } from "./useProductPreview";
 
-export function ProductPreviewControls({ preview }: { preview: ReturnType<typeof useProductPreview> }) {
+export function ProductPreviewControls({ preview, placement = "desktop", onCustomExpandedChange }: {
+  preview: ReturnType<typeof useProductPreview>;
+  placement?: "desktop" | "mobile";
+  onCustomExpandedChange?: (open: boolean) => void;
+}) {
   const { t, language } = useI18n();
   const finishLabel = useId();
   return (
-    <section className="mb-5 space-y-4 border border-border bg-background p-4" data-testid="product-preview-controls">
+    <section className={`space-y-4 border border-border bg-background ${placement === "mobile" ? "mb-0 p-3 lg:hidden" : "mb-5 hidden p-4 lg:block"}`} data-testid={`product-preview-controls-${placement}`}>
       <div className="space-y-2">
         <h2 className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{t("editor.panel.colour")}</h2>
         <ColourPalette colours={preview.colours} selectedId={preview.selectedColour?.id ?? null} custom={preview.custom}
-          onSelect={(colour) => preview.selectColour(colour.id)} onCustom={preview.setCustom} />
+          onSelect={(colour) => preview.selectColour(colour.id)} onCustom={preview.setCustom} inlineCustom onInlineOpenChange={onCustomExpandedChange} />
       </div>
       <div className="space-y-2">
         <label htmlFor={finishLabel} className="block text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
