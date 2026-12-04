@@ -1,7 +1,7 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { resolveBulkFinishTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
-import { emptyRecipe, newZone } from "../../../src/features/editor/lib/recipe.ts";
+import { emptyRecipe, newZone, normalizeRecipe } from "../../../src/features/editor/lib/recipe.ts";
 import { MAX_ZONES } from "../../../src/features/editor/lib/shaderPatch.ts";
 import { useEditorStore } from "../../../src/features/editor/store/useEditorStore.ts";
 
@@ -78,6 +78,9 @@ test("official finish assignment preserves catalogue identity and is one undoabl
   assert.equal(applied.layers[0].appearance.mode, "plated");
   assert.equal(applied.zones.find(zone => zone.id === "existing").appearance.finish_id, "official-gold-id");
   assert.equal(applied.zones.find(zone => zone.groups?.[0] === 1).appearance.finish_id, "official-gold-id");
+  const restored = normalizeRecipe(JSON.parse(JSON.stringify(applied)));
+  assert.equal(restored.layers[0].appearance.finish_id, "official-gold-id");
+  assert.equal(restored.zones.find(zone => zone.groups?.[0] === 1).appearance.finish_id, "official-gold-id");
   state().undo();
   assert.equal(state().recipe.layers[0].appearance.finish_id, null);
   assert.equal(state().recipe.zones.some(zone => zone.groups?.[0] === 1), false);
@@ -102,6 +105,9 @@ test("custom colour batch clears official finish identity and undoes as one mixe
   assert.deepEqual(applied.layers[0].appearance.custom, { hex: "#CC2233", pantone: "185 C" });
   assert.equal(applied.zones.find(zone => zone.id === "zone").appearance.finish_id, null);
   assert.equal(applied.zones.find(zone => zone.groups?.[0] === 1).appearance.finish_id, null);
+  const restored = normalizeRecipe(JSON.parse(JSON.stringify(applied)));
+  assert.deepEqual(restored.layers[0].appearance.custom, { hex: "#CC2233", pantone: "185 C" });
+  assert.equal(restored.layers[0].appearance.finish_id, null);
   state().undo();
   assert.equal(state().recipe.layers[0].appearance.finish_id, "official-id");
   assert.equal(state().recipe.zones.some(zone => zone.groups?.[0] === 1), false);
