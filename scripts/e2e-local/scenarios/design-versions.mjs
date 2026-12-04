@@ -145,6 +145,37 @@ export default async function ({ page, base, admin, editor, status, h }) {
     assert.equal(rows[1].current, false);
     out.numbering = rows.map((r) => r.number);
 
+    /* E02: the rendered review excludes hidden and colour-locked layers. */
+    const firstLayerId = gradientRecipe.layers[0].id;
+    const secondLayerId = gradientRecipe.layers[1].id;
+    await page.locator('[data-testid="text-layer-row"]').last().getByTestId("text-layer-select").click();
+    await page.getByTestId("model-colour-lock").click();
+    await waitForRecipe(page, admin, designId, (r) => r.colour_locks?.includes(`layer:${secondLayerId}`), "the locked layer");
+    const hiddenDraft = await readRecipe(admin, designId);
+    hiddenDraft.layers[0].visible = false;
+    const hiddenWrite = await admin.from("designs").update({ draft_recipe: hiddenDraft }).eq("id", designId).select("id").single();
+    if (hiddenWrite.error) throw new Error(hiddenWrite.error.message);
+    await page.reload({ waitUntil: "networkidle" });
+    await page.getByTestId("editor-viewport").locator("canvas").first().waitFor({ timeout: 40000 });
+    await openVersions(page);
+    const hiddenRow = page.locator(`[data-testid="text-layer-row"][data-layer-id="${firstLayerId}"]`);
+    const lockedRow = page.locator(`[data-testid="text-layer-row"][data-layer-id="${secondLayerId}"]`);
+    await hiddenRow.getByTestId("text-layer-select").click();
+    await lockedRow.getByTestId("text-layer-select").click({ modifiers: ["Shift"] });
+    await page.getByTestId("bulk-preview-opacity").click();
+    const opacityReview = page.getByTestId("bulk-opacity-review");
+    assert.equal(await opacityReview.getAttribute("data-eligible"), "0");
+    assert.equal(await opacityReview.getAttribute("data-excluded"), "2");
+    const exclusionText = await opacityReview.innerText();
+    assert.match(exclusionText, /layer is hidden/i);
+    assert.match(exclusionText, /layer is locked/i);
+    assert.equal(await page.getByTestId("bulk-apply-opacity").isDisabled(), true, "an all-excluded batch cannot apply");
+    await page.getByTestId("bulk-cancel-opacity").click();
+    await page.getByTestId("bulk-preview-opacity").click();
+    await page.getByTestId("bulk-remove-selected-item").first().click();
+    await page.getByTestId("bulk-opacity-review").waitFor({ state: "detached", timeout: 10000 });
+    out.exclusions = { hidden: true, locked: true, eligible: 0, applyDisabled: true, changedSelectionClosesReview: true };
+
     /* ---- 4. reload is an edit: the draft goes back, and undo returns ---- */
     // Asserted through the recipe, never through the layer editor: reloading
     // clears the selection by design, so there is no field on screen to read.

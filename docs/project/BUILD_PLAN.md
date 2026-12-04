@@ -426,3 +426,7 @@ The actual Editor now downloads the selected GLB, OBJ+MTL, or STL family and dis
 ### Master Goal continuation — signed-in exact layer-gradient version replay
 
 The signed-in Editor E2E flow now applies and saves exact two-layer colour/opacity assignments in `designs.draft_recipe`, creates two named revisions, reloads the first revision with the exact per-layer values, and uses Undo to return to the second. The scenario passed in a new isolated Supabase stack with a unique project ID and ports; it did not reset the existing local Supabase project. See [Master Plan §25.25](WIN-CYC-MASTER-ENHANCEMENT-PLAN.md#2525-e02e03-continuation--signed-in-exact-assignment-version-replay). This qualifies the local migration schema only; hosted policy and immutable product/material revision pinning remain behind A02/A02-B evidence.
+
+### Master Goal continuation — hidden/locked batch exclusion and stale review safety
+
+The signed-in Chromium scenario verifies hidden and colour-locked layers are explicitly excluded from bulk opacity, an all-excluded batch cannot apply, and changing the selected targets closes the old review. The same run reconfirmed named-version exact gradient replay and Undo in a uniquely isolated local Supabase project, with no browser console errors. See [Master Plan §25.26](WIN-CYC-MASTER-ENHANCEMENT-PLAN.md#2526-e02-continuation--hiddenlocked-target-exclusion-and-stale-review-safety--2026-12-04). Hosted RLS and revision pinning remain unverified and gated on A02/A02-B evidence.

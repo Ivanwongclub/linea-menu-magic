@@ -920,3 +920,15 @@ The export action was also verified while the text layer appearance panel was op
 **Changed file:** `scripts/e2e-local/scenarios/design-versions.mjs`; this plan and `docs/project/BUILD_PLAN.md` record the result. No application code, schema, official finish, catalogue record, push or deployment changed in this checkpoint.
 
 **Exact next action:** continue targeted E02 browser qualification for hidden/locked/stale mixed targets and model/format transitions; preserve E01 topology-stable IDs and durable revision replay behind the A02/A02-B hosted schema/security evidence gate. Continue E03 only for renderer-bound material parameters and precise assignments that can be tested locally; do not add unbound controls. The Master Goal remains ACTIVE and incomplete.
+
+### 25.26 E02 continuation — hidden/locked target exclusion and stale review safety — 2026-12-04
+
+**Baseline:** repository `linea-menu-magic`, branch `dev`, HEAD `0b4a2d77c89ef6daa2768ff0150b388e5964b2c9`; `origin/dev` remains `a728b213e5e226911b3625e218845b3da8afa49f`. One uncommitted change at test start extended `scripts/e2e-local/scenarios/design-versions.mjs`; it was preserved. No push or deployment occurred.
+
+**Verification:** reran the signed-in Chromium scenario against the separately named local Supabase project `wincyc-goal-isolated-e02`. It confirmed that a hidden layer and a colour-locked layer both appear as excluded in the opacity review, the all-excluded operation is disabled, and changing selection while a review is open closes that stale review. The same run reconfirmed exact two-layer colour/opacity save and reload, immutable version behavior, numbering, and Undo after restoring version 1. Result: `ok: true`, `consoleErrors: []`. `node --check`, targeted ESLint, and `git diff --check` pass. This is local migration-stack evidence only and does not qualify hosted RLS, model/material revision pinning, or every bulk parameter.
+
+**Changed files:** `scripts/e2e-local/scenarios/design-versions.mjs`, this plan, and the corresponding build checkpoint.
+
+**Cleanup and safety:** the isolated stack was created with a unique project identity and did not touch the pre-existing local Supabase project `otkuqwpsgxzlaxbclbfi`. Stop and remove only the isolated stack and temporary alias loader/log/source after verification. Preserve the source scenario and project documentation.
+
+**Exact next action:** continue E02 by inventorying appearance values that the active layer/part/zone renderers actually consume, then add a reviewed bulk operation only where the shared batch resolver defines eligibility, explicit exclusions, cancellation, atomic apply, Undo/Redo, official/custom identity, and format/model-change invalidation. Keep unsupported controls out of the batch UI. Continue E03/E04 acceptance separately; hosted persistence/security remains gated on A02/A02-B evidence. Master Goal remains ACTIVE and incomplete.
