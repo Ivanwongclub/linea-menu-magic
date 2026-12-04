@@ -675,9 +675,8 @@ export function EditorViewport({
             store.cancelZoneDraft();
             store.setEditorTool("select");
             store.setHoveredPart(null);
-            store.setPaintZone(null);
+            store.clearGeometrySelections();
             store.resetPreviewParts();
-            if (store.selection?.kind !== "layer") store.select(null);
             modelChoice.select(format);
           }} />
         </div>

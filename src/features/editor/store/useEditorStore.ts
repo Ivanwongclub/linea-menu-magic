@@ -269,6 +269,8 @@ interface EditorState {
   select: (selection: Selection | null, additive?: boolean) => void;
   /** Add a contiguous same-kind range while keeping the current mixed selection. */
   selectRange: (range: Selection[]) => void;
+  /** Preserve artwork layer selection while clearing targets bound to model geometry. */
+  clearGeometrySelections: () => void;
   clearSelection: () => void;
   setHoveredPart: (index: number | null) => void;
   commit: () => void;
@@ -732,6 +734,26 @@ export const useEditorStore = create<EditorState>((set) => ({
     for (const item of range) if (!merged.some(existing => key(existing) === key(item))) merged.push(item);
     const active = range[range.length - 1];
     return { selection: active, multiSelection: merged, matchedPartIndices: [], hoveredPartIndex: null, zoneDraft: null, zonePicking: false, zonePreviewVisible: true, paintZoneId: active.kind === "zone" && active.id === s.paintZoneId ? s.paintZoneId : null };
+  }),
+  clearGeometrySelections: () => set(s => {
+    const layers = s.multiSelection.filter(item => item.kind === "layer");
+    const current = s.selection;
+    const active = current?.kind === "layer" && layers.some(item => item.id === current.id)
+      ? current
+      : layers.at(-1) ?? null;
+    return {
+      selection: active,
+      multiSelection: layers,
+      matchedPartIndices: [],
+      hoveredPartIndex: null,
+      zoneDraft: null,
+      zonePicking: false,
+      paintZoneId: null,
+      zonePreviewVisible: true,
+      copiedPartStyle: null,
+      partStylePastedOn: null,
+      partStylePastedCount: null,
+    };
   }),
   clearSelection: () => set({ selection: null, multiSelection: [], matchedPartIndices: [], hoveredPartIndex: null }),
   setHoveredPart: (index) => set((s) => s.hoveredPartIndex === index ? s : { hoveredPartIndex: index }),

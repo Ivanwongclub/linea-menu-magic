@@ -93,6 +93,33 @@ test("bulk opacity review excludes unavailable selected layers and ignores stale
   assert.deepEqual(applied.layers.map(layer => [layer.id, layer.opacity]), [["live", 0.75]]);
 });
 
+test("changing model format retains artwork layer selection and clears geometry-bound state", () => {
+  const recipe = {
+    ...emptyRecipe(),
+    layers: ["text-a", "text-b"].map(id => ({ id, kind: "text", visible: true })),
+    zones: [newZone("zone-a", "Face zone", "groups")],
+  };
+  state().initialize(recipe, "format-selection-test");
+  state().setPartsReport({
+    groups: groups.map(group => ({ ...group })), totalFaces: 40, hasSourceAppearance: false,
+    bounds: { minX: 0, maxX: 1, minY: 0, maxY: 1, minZ: 0, maxZ: 1 }, zoneFaces: [], overlaps: [],
+  });
+  state().copyPartStyle(0);
+  state().select(target("part", "1"));
+  state().select(target("layer", "text-a"), true);
+  state().select(target("zone", "zone-a"), true);
+  state().select(target("layer", "text-b"), true);
+  assert.ok(state().copiedPartStyle);
+
+  state().clearGeometrySelections();
+  assert.deepEqual(state().multiSelection, [target("layer", "text-a"), target("layer", "text-b")]);
+  assert.deepEqual(state().selection, target("layer", "text-b"));
+  assert.equal(state().copiedPartStyle, null);
+  assert.equal(state().partStylePastedOn, null);
+  assert.equal(state().partStylePastedCount, null);
+  assert.equal(state().paintZoneId, null);
+});
+
 test("bulk discrete colour gradient uses OKLab, persists per-layer tints, and preserves finish materials", () => {
   const recipe = {
     ...emptyRecipe(),
