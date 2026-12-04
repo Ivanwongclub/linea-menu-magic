@@ -207,6 +207,20 @@ function rasterTexture(url: string, onLoad: () => void): THREE.Texture | null {
 const Z = new THREE.Vector3(0, 0, 1);
 const DEG = Math.PI / 180;
 
+function projectedBounds(box: THREE.Box3, camera: THREE.Camera, width: number, height: number) {
+  const screen = new THREE.Vector3();
+  const points: { x: number; y: number }[] = [];
+  for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+    screen.set(x, y, z).project(camera);
+    points.push({ x: (screen.x + 1) * width / 2, y: (1 - screen.y) * height / 2 });
+  }
+  const left = Math.min(...points.map((point) => point.x));
+  const right = Math.max(...points.map((point) => point.x));
+  const top = Math.min(...points.map((point) => point.y));
+  const bottom = Math.max(...points.map((point) => point.y));
+  return { left, top, right, bottom, center: { x: (left + right) / 2, y: (top + bottom) / 2 } };
+}
+
 /** Samples across a logo's rectangle, in the face frame — dense enough to catch a raised ring crossing it. */
 const FOOTPRINT_SAMPLES = 7;
 
@@ -371,8 +385,11 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
   const [textureVersion, setTextureVersion] = useState(0);
   const group = useMemo(() => new THREE.Group(), []);
   const lastCamera = useRef(new THREE.Matrix4());
+  const lastProjection = useRef(new THREE.Matrix4());
+  const lastSize = useRef({ width: -1, height: -1 });
   const layoutVersion = useRef(0);
   const projectedVersion = useRef(-1);
+  const modelBounds = useMemo(() => new THREE.Box3().setFromObject(model, true), [model]);
 
   // Derived materials (recess interiors, printed ink) are rebuilt when the
   // part's material is — one set for the part and every layer appearance.
@@ -571,8 +588,11 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
           holder = new THREE.Group();
           const entry = report(layer, relief);
           entry.pieces++;
-          const geometry = cached(`raster|${logoKey(source.url)}|${layer.content.width_mm}|${heightMm}`, () => new THREE.PlaneGeometry(layer.content.width_mm, heightMm));
-          geometry.translate(0, 0, OPENING_LIFT_MM);
+          const geometry = cached(`raster|${logoKey(source.url)}|${layer.content.width_mm}|${heightMm}`, () => {
+            const plane = new THREE.PlaneGeometry(layer.content.width_mm, heightMm);
+            plane.translate(0, 0, OPENING_LIFT_MM);
+            return plane;
+          });
           const colourGroup = findMemberGroup(paintGroups, { kind: "layer", id: layer.id });
           const ownHex = layer.appearance?.colour_hex;
           const memberHex = memberGradientColour(colourGroup, { kind: "layer", id: layer.id }, layers);
@@ -733,10 +753,17 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
 
   // Screen x of each glyph centre, in canvas CSS px, kept on the canvas
   // element whenever the camera or the layout changes — the e2e reading-
-  // direction check (4g) needs the projection the buyer actually sees.
+  // direction check (4g) and surface-frame acceptance need the projection
+  // the buyer actually sees.
   useFrame(({ camera, size, gl }) => {
-    if (camera.matrixWorld.equals(lastCamera.current) && projectedVersion.current === layoutVersion.current) return;
+    if (camera.matrixWorld.equals(lastCamera.current)
+      && camera.projectionMatrix.equals(lastProjection.current)
+      && size.width === lastSize.current.width
+      && size.height === lastSize.current.height
+      && projectedVersion.current === layoutVersion.current) return;
     lastCamera.current.copy(camera.matrixWorld);
+    lastProjection.current.copy(camera.projectionMatrix);
+    lastSize.current = { width: size.width, height: size.height };
     projectedVersion.current = layoutVersion.current;
     const p = new THREE.Vector3();
     const xs = group.children.map((child) => {
@@ -744,6 +771,30 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
       return ((p.x + 1) / 2) * size.width;
     });
     gl.domElement.dataset.glyphScreenX = JSON.stringify(xs);
+    if (import.meta.env.DEV) {
+      gl.domElement.dataset.modelScreenBounds = JSON.stringify(projectedBounds(modelBounds, camera, size.width, size.height));
+      const frontBoundsCenter = modelBounds.getCenter(p);
+      frontBoundsCenter.z = modelBounds.max.z;
+      const frontBoundsCenterWorld = { x: frontBoundsCenter.x, y: frontBoundsCenter.y, z: frontBoundsCenter.z };
+      frontBoundsCenter.project(camera);
+      gl.domElement.dataset.modelFrontBoundsCenter = JSON.stringify({
+        world: frontBoundsCenterWorld,
+        screen: { x: (frontBoundsCenter.x + 1) * size.width / 2, y: (1 - frontBoundsCenter.y) * size.height / 2 },
+      });
+      gl.domElement.dataset.logoScreenBounds = JSON.stringify(group.children
+        .filter((child) => typeof child.userData.logo === "string")
+        .map((child) => {
+          const world = child.getWorldPosition(new THREE.Vector3());
+          const projectedCenter = world.clone().project(camera);
+          return {
+            id: child.userData.logo,
+            localPosition: { x: child.position.x, y: child.position.y, z: child.position.z },
+            worldPosition: { x: world.x, y: world.y, z: world.z },
+            centerScreen: { x: (projectedCenter.x + 1) * size.width / 2, y: (1 - projectedCenter.y) * size.height / 2 },
+            ...projectedBounds(new THREE.Box3().setFromObject(child, true), camera, size.width, size.height),
+          };
+        }));
+    }
   });
 
   return <primitive object={group} />;

@@ -125,6 +125,33 @@ export default async function ({ page, base, admin, editor, h }) {
     const logos = JSON.parse(await page.getByTestId("editor-viewport").getAttribute("data-logos"));
     assert.equal(logos.length, 1, "and it is on the face");
     assert.ok(Math.abs(logos[0].measuredWidthMm - logos[0].widthMm) < 0.01, "the decal is the width the recipe asks for");
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('[data-testid="editor-viewport"] canvas');
+      return !!canvas?.dataset.modelScreenBounds && !!canvas.dataset.modelFrontBoundsCenter && !!canvas.dataset.logoScreenBounds;
+    }, null, { timeout: 10000 });
+    const projection = await canvas.evaluate((element) => ({
+      model: JSON.parse(element.dataset.modelScreenBounds),
+      frontBoundsCenter: JSON.parse(element.dataset.modelFrontBoundsCenter),
+      logos: JSON.parse(element.dataset.logoScreenBounds),
+      canvasRect: (() => { const rect = element.getBoundingClientRect(); return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }; })(),
+    }));
+    assert.equal(projection.logos.length, 1, "the raster plane has a projected screen bound");
+    out.rasterScreenProjection = {
+      model: projection.model,
+      frontBoundsCenterWorldMm: projection.frontBoundsCenter.world,
+      frontBoundsCenter: projection.frontBoundsCenter.screen,
+      logo: projection.logos[0],
+      canvasRect: projection.canvasRect,
+      logoOffsetFromFrontBoundsCenterPx: {
+        x: +(projection.logos[0].center.x - projection.frontBoundsCenter.screen.x).toFixed(2),
+        y: +(projection.logos[0].center.y - projection.frontBoundsCenter.screen.y).toFixed(2),
+      },
+    };
+    const projectedOffset = out.rasterScreenProjection.logoOffsetFromFrontBoundsCenterPx;
+    assert.ok(
+      Math.hypot(projectedOffset.x, projectedOffset.y) < 10,
+      `the selected raster stays on its face in projection: ${JSON.stringify(out.rasterScreenProjection)}`,
+    );
     // 6b R9: the two relief choices a bitmap has no outline for are offered but
     // disabled, with the reason beside them — not silently missing.
     const rasterRelief = page.locator('[data-testid="layer-relief"][data-layer-id="' + withRaster.layers[1].id + '"]');
