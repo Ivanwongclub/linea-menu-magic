@@ -15,7 +15,7 @@
 //   6. The design list shows the design, its version count, and opens it.
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
-import { addSampleText, openEditorFor, readRecipe, stageAppearance, waitForRecipe } from "../lib/appearance.mjs";
+import { addSampleText, LAYER_PAINT, openEditorFor, pickLayerFinish, readRecipe, setMode, stageAppearance, waitForRecipe } from "../lib/appearance.mjs";
 
 /** Opens the Versions body inside the Output dock. */
 async function openVersions(page) {
@@ -67,6 +67,24 @@ export default async function ({ page, base, admin, editor, status, h }) {
     await addSampleText(page, "V1");
     await addSampleText(page, "V1b");
 
+    /* E03: custom colour removes active CYC identity but keeps its paint BRDF source. */
+    const firstTextRow = page.locator('[data-testid="text-layer-row"]').first();
+    await firstTextRow.getByTestId("text-layer-select").click();
+    await setMode(page, "Paint colour");
+    await pickLayerFinish(page, LAYER_PAINT);
+    const sourceFinish = await admin.from("finishes").select("id").eq("cyc_code", LAYER_PAINT).single();
+    if (sourceFinish.error) throw new Error(sourceFinish.error.message);
+    await waitForRecipe(page, admin, designId, (r) => r.layers?.[0]?.appearance?.finish_id === sourceFinish.data.id, "the official source paint finish");
+    await page.getByTestId("appearance-custom-open").click();
+    await page.getByTestId("custom-pantone").fill("185 C");
+    await page.getByTestId("custom-apply").click();
+    await waitForRecipe(page, admin, designId, (r) =>
+      r.layers?.[0]?.appearance?.finish_id === null &&
+      r.layers[0].appearance.source_finish_id === sourceFinish.data.id &&
+      r.layers[0].appearance.source_finish_mode === "paint" &&
+      r.layers[0].appearance.custom?.pantone === "185 C",
+    "the custom paint identity and source provenance");
+
     /* E03: save exact discrete member colours and opacity with the revision. */
     const layerRows = page.getByTestId("text-layer-row");
     await layerRows.first().getByTestId("text-layer-select").click();
@@ -92,6 +110,8 @@ export default async function ({ page, base, admin, editor, status, h }) {
     const gradientRecipe = await readRecipe(admin, designId);
     assert.deepEqual(gradientRecipe.layers.map((layer) => ({ colour: layer.appearance.colour_hex, opacity: layer.opacity })), exactAssignments);
     assert.deepEqual(gradientRecipe.layers.map((layer) => layer.appearance.finish_id), [null, null], "custom layer tints have no active official finish");
+    assert.equal(gradientRecipe.layers[0].appearance.source_finish_id, sourceFinish.data.id, "the edited layer keeps the source material identity as provenance");
+    assert.equal(gradientRecipe.layers[0].appearance.source_finish_mode, "paint");
 
     await openVersions(page);
     assert.equal(await page.getByTestId("version-empty").count(), 1, "a design with no versions says so");
@@ -113,6 +133,9 @@ export default async function ({ page, base, admin, editor, status, h }) {
     assert.equal(v1.recipe.layers[1].content.value, "V1b");
     assert.deepEqual(v1.recipe.layers.map((layer) => ({ colour: layer.appearance.colour_hex, opacity: layer.opacity })), exactAssignments,
       "the named version freezes exact per-layer colours and opacity");
+    assert.equal(v1.recipe.layers[0].appearance.finish_id, null, "custom appearance does not retain an active CYC code");
+    assert.equal(v1.recipe.layers[0].appearance.source_finish_id, sourceFinish.data.id, "the source finish provenance is frozen with the version");
+    assert.equal(v1.recipe.layers[0].appearance.source_finish_mode, "paint");
     // The snapshot is the version's own copy of every entity it points at.
     assert.equal(v1.snapshot.product.id, product.id);
     assert.equal(v1.snapshot.product.item_code, product.item_code ?? v1.snapshot.product.item_code);
@@ -183,7 +206,8 @@ export default async function ({ page, base, admin, editor, status, h }) {
     await page.locator('[data-testid="version-row"][data-version-number="1"]').getByTestId("version-reload").click();
     await waitForRecipe(page, admin, designId, (r) =>
       r.layers?.[0]?.content?.value === "V1" && r.layers?.[1]?.content?.value === "V1b" &&
-      r.layers.every((layer, index) => layer.appearance?.colour_hex === exactAssignments[index].colour && layer.opacity === exactAssignments[index].opacity),
+      r.layers.every((layer, index) => layer.appearance?.colour_hex === exactAssignments[index].colour && layer.opacity === exactAssignments[index].opacity) &&
+      r.layers[0].appearance.finish_id === null && r.layers[0].appearance.source_finish_id === sourceFinish.data.id && r.layers[0].appearance.source_finish_mode === "paint",
     "the reloaded draft and exact gradient values");
     const reloaded = await rowsOf(page);
     assert.equal(reloaded.find((r) => r.number === 1).loaded, true, "the list says which version the draft came from");
@@ -195,7 +219,8 @@ export default async function ({ page, base, admin, editor, status, h }) {
     assert.equal(undone.layers[1].content.value, "V2", "undo takes the reload back like any other edit");
     await page.locator('[data-testid="version-row"][data-version-number="1"]').getByTestId("version-reload").click();
     await waitForRecipe(page, admin, designId, (r) => r.layers?.[0]?.content?.value === "V1" && r.layers?.[1]?.content?.value === "V1b" &&
-      r.layers.every((layer, index) => layer.appearance?.colour_hex === exactAssignments[index].colour && layer.opacity === exactAssignments[index].opacity),
+      r.layers.every((layer, index) => layer.appearance?.colour_hex === exactAssignments[index].colour && layer.opacity === exactAssignments[index].opacity) &&
+      r.layers[0].appearance.finish_id === null && r.layers[0].appearance.source_finish_id === sourceFinish.data.id && r.layers[0].appearance.source_finish_mode === "paint",
     "reloaded again with exact gradients");
     out.reload = "version 1 restored exact two-layer colour/opacity assignments, undo returned to V2";
 
