@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { assertIsolatedStackEndpoints, configureIsolatedStack } from "./stack-config.mjs";
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 export const WORK_DIR = process.env.E2E_LOCAL_DIR || path.join(tmpdir(), "linea-e2e-local");
@@ -33,11 +34,25 @@ export function prepare() {
   for (const file of readdirSync(SEED_DIR).filter((f) => /^\d{14}_.+\.sql$/.test(f))) {
     copyFileSync(path.join(SEED_DIR, file), path.join(WORK_DIR, "supabase/migrations", file));
   }
+  const projectId = process.env.E2E_PROJECT_ID;
+  const portBaseText = process.env.E2E_PORT_BASE;
+  if ((projectId && !portBaseText) || (!projectId && portBaseText)) {
+    throw new Error("Set both E2E_PROJECT_ID and E2E_PORT_BASE for an isolated Supabase stack");
+  }
+  if (projectId) {
+    const configPath = path.join(WORK_DIR, "supabase/config.toml");
+    const portBase = Number(portBaseText);
+    writeFileSync(configPath, configureIsolatedStack(readFileSync(configPath, "utf8"), { projectId, portBase }));
+  }
 }
 
 /** Start the stack and force a full migration replay (plain `start` may restore a stale backup). */
 export function start() {
   sb(["start"]);
+  const current = status();
+  if (process.env.E2E_PROJECT_ID) {
+    assertIsolatedStackEndpoints(current, { projectId: process.env.E2E_PROJECT_ID, portBase: Number(process.env.E2E_PORT_BASE) });
+  }
   sb(["db", "reset"]);
 }
 
