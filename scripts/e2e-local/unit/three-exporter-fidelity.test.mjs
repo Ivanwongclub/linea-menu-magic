@@ -207,6 +207,15 @@ test("Editor OBJ export downloads an OBJ+MTL package with named material assignm
   assert.ok(result.warnings.some((warning) => warning.includes("metalness, roughness")));
 });
 
+test("OBJ export explicitly warns when raster material maps are omitted", async () => {
+  const texture = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+  texture.needsUpdate = true;
+  const scene = new THREE.Group();
+  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ map: texture })));
+  const result = await exportDesign(scene, "obj", "raster-logo");
+  assert.ok(result.warnings.some((warning) => warning.includes("Texture images are omitted")));
+});
+
 test("all Editor formats retain non-empty extruded text and vector artwork geometry", async () => {
   const scene = new THREE.Group();
   const glyphShape = new THREE.Shape();
