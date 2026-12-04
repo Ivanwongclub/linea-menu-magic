@@ -6,6 +6,11 @@ import { SphereGeometry } from "three";
 test("cylinder arc length and integer period", () => {
  for (const radius of [7.5,15,30]) {
   const s = cylinderFixture(radius,30); const a=s.geometry.getAttribute("g1SurfaceMm");
+  s.geometry.computeBoundingBox();
+  assert.equal(s.geometry.boundingBox.min.y, -15);
+  assert.equal(s.geometry.boundingBox.max.y, 15);
+  assert.equal(s.geometry.boundingBox.min.z, -radius);
+  assert.equal(s.geometry.boundingBox.max.z, radius);
   assert.ok(Math.abs(a.getX(256)-a.getX(0)-2*Math.PI*radius)<0.0001);
   const pitch=periodicPitch(radius,.08); assert.ok(Math.abs(2*Math.PI*radius/pitch-Math.round(2*Math.PI*radius/pitch))<1e-8);
   s.geometry.dispose();

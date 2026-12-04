@@ -1,11 +1,12 @@
 import { CylinderGeometry, Float32BufferAttribute, Vector2, type BufferGeometry } from "three";
 import { MATERIAL_PARAMETERS } from "./recipe.ts";
 
-// Explicit Z-axis cylinder, duplicated seam vertices from Three's cylinder.
-// Coordinates are circumferential arc length and axial millimetres.
+// Cylinder axis follows the editor's vertical Y axis so front and oblique
+// views inspect its side wall. Coordinates are circumferential arc length
+// and axial millimetres, independent of the world-space axis.
 export function cylinderFixture(radius: number, height: number) {
   if (!Number.isFinite(radius) || !Number.isFinite(height) || radius <= 0 || height <= 0) throw new Error("Invalid fixture dimensions");
-  const geometry = new CylinderGeometry(radius, radius, height, 256, 1, true).rotateX(Math.PI / 2);
+  const geometry = new CylinderGeometry(radius, radius, height, 256, 1, true);
   const uv = geometry.getAttribute("uv");
   const frame = new Float32Array(uv.count * 2);
   for (let i = 0; i < uv.count; i++) {
