@@ -207,13 +207,43 @@ test("Editor OBJ export downloads an OBJ+MTL package with named material assignm
   assert.ok(result.warnings.some((warning) => warning.includes("metalness, roughness")));
 });
 
-test("OBJ export explicitly warns when raster material maps are omitted", async () => {
+test("OBJ export packages raster material maps as MTL diffuse sidecars", async () => {
+  const texture = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+  texture.needsUpdate = true;
+  const scene = new THREE.Group();
+  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ map: texture })));
+  const originalDocument = globalThis.document;
+  const png = new Uint8Array([137, 80, 78, 71]);
+  globalThis.document = {
+    createElement: () => ({
+      set width(_value) {},
+      set height(_value) {},
+      getContext: () => ({ drawImage() {} }),
+      toBlob: (callback) => callback(new Blob([png], { type: "image/png" })),
+    }),
+  };
+  try {
+    const result = await exportDesign(scene, "obj", "raster-logo");
+    const entries = unzipSync(new Uint8Array(await result.blob.arrayBuffer()));
+    const mtl = new TextDecoder().decode(entries["design.mtl"]);
+    assert.deepEqual([...entries["textures/texture_1.png"]], [...png]);
+    assert.match(mtl, /^map_Kd textures\/texture_1\.png$/m);
+    assert.ok(!result.warnings.some((warning) => warning.includes("textures were omitted")));
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+    texture.dispose();
+  }
+});
+
+test("OBJ export warns when a raster material map cannot be encoded", async () => {
   const texture = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
   texture.needsUpdate = true;
   const scene = new THREE.Group();
   scene.add(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ map: texture })));
   const result = await exportDesign(scene, "obj", "raster-logo");
-  assert.ok(result.warnings.some((warning) => warning.includes("Texture images are omitted")));
+  assert.ok(result.warnings.some((warning) => warning.includes("textures could not be read as PNG")));
+  texture.dispose();
 });
 
 test("all Editor formats retain non-empty extruded text and vector artwork geometry", async () => {

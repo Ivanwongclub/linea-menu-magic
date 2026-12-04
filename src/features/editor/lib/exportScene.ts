@@ -1,4 +1,4 @@
-import { Color, Group, Matrix3, Vector3, type Material, type Mesh, type Object3D } from "three";
+import { Color, Group, Matrix3, Vector3, type Material, type Mesh, type Object3D, type Texture } from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { zipSync } from "fflate";
@@ -102,15 +102,58 @@ function materialEntries(material: Material | Material[], mesh: Mesh) {
   return { materials, groups };
 }
 
-/** Writes geometry plus an MTL approximation. OBJ/MTL cannot encode PBR or custom shader effects. */
-function createObjMtl(root: Group) {
+async function encodeTexturePng(texture: Texture): Promise<Uint8Array | null> {
+  const image = texture.image as CanvasImageSource & { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number } | undefined;
+  const width = image?.naturalWidth || image?.width || 0;
+  const height = image?.naturalHeight || image?.height || 0;
+  if (!image || !width || !height || typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  try {
+    context.drawImage(image, 0, 0, width, height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+  } catch {
+    // Cross-origin or otherwise non-serializable images must not break geometry export.
+    return null;
+  }
+}
+
+/** Writes geometry, MTL diffuse maps and image sidecars. PBR/custom shader effects remain approximations. */
+async function createObjMtl(root: Group) {
   const clone = cloneExportContent(root);
   const obj: string[] = ["# WIN-CYC design export; coordinates are millimetres", "mtllib design.mtl"];
   const mtl: string[] = ["# Diffuse approximation; metallic/roughness PBR is not representable in MTL"];
   const warnings = new Set<string>([
     "OBJ/MTL approximates colour and opacity only; metalness, roughness, clearcoat, anisotropy and custom shader appearance are not preserved.",
-    "Texture images are omitted. Generated logo/text may be flattened into mesh geometry and will not remain editable layers in the OBJ archive.",
+    "Generated logo/text may be flattened into mesh geometry and will not remain editable layers in the OBJ archive.",
   ]);
+  const files: Record<string, Uint8Array> = {};
+  const texturePaths = new Map<Texture, string | null>();
+  const maps = new Set<Texture>();
+  clone.traverse((candidate) => {
+    const mesh = candidate as Mesh;
+    if (!mesh.isMesh) return;
+    const { materials } = materialEntries(mesh.material, mesh);
+    for (const material of materials) {
+      const map = (material as Material & { map?: Texture }).map;
+      if (map) maps.add(map);
+    }
+  });
+  for (const map of maps) {
+    const imageBytes = await encodeTexturePng(map);
+    if (imageBytes) {
+      const path = `textures/texture_${texturePaths.size + 1}.png`;
+      files[path] = imageBytes;
+      texturePaths.set(map, path);
+    } else {
+      texturePaths.set(map, null);
+      warnings.add("One or more material textures could not be read as PNG and were omitted from the OBJ+MTL archive.");
+    }
+  }
   let vertexOffset = 0;
   let uvOffset = 0;
   let normalOffset = 0;
@@ -151,9 +194,20 @@ function createObjMtl(root: Group) {
       const srgb = base ? base.clone().convertLinearToSRGB() : new Color(1, 1, 1);
       mtl.push(`Kd ${srgb.r} ${srgb.g} ${srgb.b}`);
       const opacity = (material as Material & { opacity?: number })?.opacity ?? 1;
-      mtl.push(`d ${opacity}`, `Ns ${(1 - ((material as Material & { roughness?: number })?.roughness ?? 1)) * 1000}`, "illum 2", "");
-      if ((material as Material & { map?: unknown })?.map) warnings.add("One or more source material textures were omitted from the OBJ+MTL archive.");
+      mtl.push(`d ${opacity}`, `Ns ${(1 - ((material as Material & { roughness?: number })?.roughness ?? 1)) * 1000}`, "illum 2");
+      const map = (material as Material & { map?: Texture }).map;
+      if (map) {
+        const texturePath = texturePaths.get(map);
+        if (texturePath) {
+          mtl.push(`map_Kd ${texturePath}`);
+          warnings.add("PNG alpha interpretation varies between OBJ/MTL viewers; confirm transparency in the target application.");
+          if (map.rotation !== 0 || map.offset.x !== 0 || map.offset.y !== 0 || map.repeat.x !== 1 || map.repeat.y !== 1) {
+            warnings.add("OBJ/MTL diffuse map transforms are not retained; texture offset, repeat or rotation may differ.");
+          }
+        }
+      }
       if ((material as Material & { isShaderMaterial?: boolean })?.isShaderMaterial) warnings.add("Custom shader materials were reduced to their available diffuse colour.");
+      mtl.push("");
       const startFace = Math.max(0, Math.floor(group.start / 3));
       const endFace = Math.min(faceCount, Math.ceil((group.start + group.count) / 3));
       for (let face = startFace; face < endFace; face++) {
@@ -171,7 +225,9 @@ function createObjMtl(root: Group) {
     uvOffset += uvs?.count ?? 0;
     normalOffset += normals?.count ?? 0;
   });
-  const bundle = zipSync({ "design.obj": new TextEncoder().encode(obj.join("\n") + "\n"), "design.mtl": new TextEncoder().encode(mtl.join("\n") + "\n") }, { level: 6 });
+  files["design.obj"] = new TextEncoder().encode(obj.join("\n") + "\n");
+  files["design.mtl"] = new TextEncoder().encode(mtl.join("\n") + "\n");
+  const bundle = zipSync(files, { level: 6 });
   return { bytes: bundle, warnings: [...warnings] };
 }
 
@@ -180,7 +236,7 @@ export async function exportDesign(root: Group, format: DesignExportFormat, base
   const warnings = format === "stl" ? [] : report.unsupported.map((item) => item.message);
   const name = cleanName(baseName.replace(/\.(?:obj\.zip|glb|stl|obj)$/i, ""), "wincyc-design");
   if (format === "obj") {
-    const result = createObjMtl(root);
+    const result = await createObjMtl(root);
     return { blob: new Blob([result.bytes], { type: "application/zip" }), filename: `${name}.obj.zip`, warnings: [...new Set([...warnings, ...result.warnings])] };
   }
   if (format === "stl") {
