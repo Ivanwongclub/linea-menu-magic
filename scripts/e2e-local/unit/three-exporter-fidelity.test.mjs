@@ -207,6 +207,63 @@ test("Editor OBJ export downloads an OBJ+MTL package with named material assignm
   assert.ok(result.warnings.some((warning) => warning.includes("metalness, roughness")));
 });
 
+test("all Editor formats retain non-empty extruded text and vector artwork geometry", async () => {
+  const scene = new THREE.Group();
+  const glyphShape = new THREE.Shape();
+  glyphShape.moveTo(0, 0);
+  glyphShape.lineTo(2, 0);
+  glyphShape.lineTo(2, 4);
+  glyphShape.lineTo(0, 4);
+  glyphShape.closePath();
+  const glyph = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(glyphShape, { depth: 0.25, bevelEnabled: false }),
+    new THREE.MeshStandardMaterial({ color: "#b87333" }),
+  );
+  glyph.name = "text-glyph-0";
+  const logoShape = new THREE.Shape();
+  logoShape.moveTo(0, 0);
+  logoShape.lineTo(5, 0);
+  logoShape.lineTo(5, 3);
+  logoShape.lineTo(0, 3);
+  logoShape.closePath();
+  const logo = new THREE.Mesh(new THREE.ShapeGeometry(logoShape), new THREE.MeshStandardMaterial({ color: "#ffffff" }));
+  logo.name = "vector-logo";
+  logo.position.x = 3;
+  scene.add(glyph, logo);
+  scene.updateMatrixWorld(true);
+
+  const objResult = await exportDesign(scene, "obj", "artwork");
+  const objEntries = unzipSync(new Uint8Array(await objResult.blob.arrayBuffer()));
+  const obj = new TextDecoder().decode(objEntries["design.obj"]);
+  assert.match(obj, /^o text-glyph-0$/m);
+  assert.match(obj, /^o vector-logo$/m);
+  assert.ok((obj.match(/^f /gm) ?? []).length > 0, "OBJ includes artwork faces");
+
+  const restoreFileReader = installFileReader();
+  const originalProgressEvent = globalThis.ProgressEvent;
+  globalThis.ProgressEvent ??= class {
+    constructor(type, init = {}) { this.type = type; Object.assign(this, init); }
+  };
+  try {
+    const glbResult = await exportDesign(scene, "glb", "artwork");
+    const glb = new Uint8Array(await glbResult.blob.arrayBuffer());
+    const json = glbJson(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength));
+    const glbNames = (json.nodes ?? []).map((node) => node.name);
+    assert.ok(glbNames.includes("text-glyph-0"));
+    assert.ok(glbNames.includes("vector-logo"));
+
+    const stlResult = await exportDesign(scene, "stl", "artwork");
+    const stl = new Uint8Array(await stlResult.blob.arrayBuffer());
+    const facets = new DataView(stl.buffer, stl.byteOffset, stl.byteLength).getUint32(80, true);
+    assert.ok(facets > 0, "STL includes geometry triangles");
+    assert.equal(stl.byteLength, 84 + facets * 50, "STL is a complete binary triangle stream");
+  } finally {
+    restoreFileReader();
+    if (originalProgressEvent === undefined) delete globalThis.ProgressEvent;
+    else globalThis.ProgressEvent = originalProgressEvent;
+  }
+});
+
 test("OBJ export preserves outward face winding for mirrored meshes", async () => {
   const scene = new THREE.Group();
   const geometry = new THREE.BufferGeometry();

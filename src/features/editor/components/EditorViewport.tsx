@@ -712,7 +712,7 @@ export function EditorViewport({
         </button>
       )}
       {!calibration && (exportFormat || (!localModel && modelChoice.formats.length > 0)) && (
-        <div className="absolute right-3 top-3 z-10 flex flex-col items-end gap-2">
+        <div className="absolute right-3 top-3 z-30 flex flex-col items-end gap-2">
           <div className="flex items-center gap-2 border border-border bg-background/95 p-2">
             {!localModel && <ModelFormatSelect formats={modelChoice.formats} active={modelChoice.active} unavailable={modelChoice.formatsUnavailable} onChange={(format) => {
               const store = useEditorStore.getState();
