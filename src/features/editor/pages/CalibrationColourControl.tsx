@@ -1,0 +1,57 @@
+import { useEffect, useState } from "react";
+import { parseCalibrationColourInput } from "./calibrationColourInput";
+
+const FIELD_CLASS = "w-full min-w-0 rounded border border-input bg-background px-2 py-1.5 font-mono text-sm uppercase";
+
+export function CalibrationColourControl({ label, inputLabel = label, value, onChange }: {
+  label: string;
+  inputLabel?: string;
+  value: string;
+  onChange: (hex: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setDraft(value);
+    setError("");
+  }, [value]);
+
+  function edit(input: string) {
+    setDraft(input);
+    const parsed = parseCalibrationColourInput(input);
+    if (parsed.ok) {
+      setError("");
+      onChange(parsed.hex);
+    } else {
+      setError("");
+    }
+  }
+
+  function validationMessage(input: string) {
+    const parsed = parseCalibrationColourInput(input);
+    if (parsed.ok) return "";
+    return parsed.reason === "unsupported-pantone"
+      ? "That Pantone code is not in the supported coated-colour subset; paste its HEX or RGB approximation."
+      : "Enter a valid HEX, RGB value, or supported Pantone coated code.";
+  }
+
+  return <label className="block space-y-1 text-sm">
+    {label}
+    <div className="grid grid-cols-[42px_minmax(0,1fr)] gap-2">
+      <input type="color" aria-label={`${inputLabel} swatch`} value={value} onChange={event => edit(event.currentTarget.value)} className="h-9 w-[42px] cursor-pointer border border-border bg-transparent p-1" />
+      <input type="text" aria-label={inputLabel} data-testid="calibration-colour-value" value={draft} maxLength={40}
+        autoComplete="off" spellCheck={false} onChange={event => edit(event.currentTarget.value)}
+        onBlur={() => {
+          const parsed = parseCalibrationColourInput(draft);
+          if (parsed.ok) {
+            setDraft(parsed.hex);
+            setError("");
+          } else setError(validationMessage(draft));
+        }}
+        onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur(); }}
+        className={FIELD_CLASS} />
+    </div>
+    <span className="block text-xs text-muted-foreground">Paste HEX or RGB, or a supported Pantone coated code. Pantone values are screen approximations.</span>
+    {error && <span role="alert" className="block text-xs text-amber-300">{error}</span>}
+  </label>;
+}

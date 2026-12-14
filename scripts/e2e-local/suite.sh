@@ -20,6 +20,32 @@ SCENARIO_DIR="scripts/e2e-local/scenarios"
 LOG_DIR="${E2E_SUITE_LOG_DIR:-${TMPDIR:-/tmp}/linea-e2e-suite}"
 rm -rf "$LOG_DIR" && mkdir -p "$LOG_DIR"
 
+# A suite must never reuse the repository's default Supabase project. If the
+# caller did not supply an isolated identity, allocate one for this invocation.
+if [ "${E2E_SUITE_SKIP_UP:-}" = "1" ]; then
+  if [ -z "${E2E_PROJECT_ID:-}" ] || [ -z "${E2E_PORT_BASE:-}" ]; then
+    echo "suite: E2E_SUITE_SKIP_UP=1 requires E2E_PROJECT_ID and E2E_PORT_BASE for the already-running isolated stack." >&2
+    exit 2
+  fi
+elif [ -z "${E2E_PROJECT_ID:-}" ] && [ -z "${E2E_PORT_BASE:-}" ]; then
+  E2E_PROJECT_ID="wincyc-e2e-suite-$$"
+  E2E_PORT_BASE=$((44000 + ($$ % 1400) * 10))
+  while :; do
+    busy=0
+    for offset in 1 2 3 4 7 9; do
+      if lsof -nP -iTCP:$((E2E_PORT_BASE + offset)) -sTCP:LISTEN >/dev/null 2>&1; then busy=1; break; fi
+    done
+    [ "$busy" -eq 0 ] && break
+    E2E_PORT_BASE=$((E2E_PORT_BASE + 10))
+    if [ "$E2E_PORT_BASE" -gt 60000 ]; then E2E_PORT_BASE=44000; fi
+  done
+  export E2E_PROJECT_ID E2E_PORT_BASE
+elif [ -z "${E2E_PROJECT_ID:-}" ] || [ -z "${E2E_PORT_BASE:-}" ]; then
+  echo "suite: set both E2E_PROJECT_ID and E2E_PORT_BASE, or neither." >&2
+  exit 2
+fi
+export E2E_LOCAL_DIR="${E2E_LOCAL_DIR:-${TMPDIR:-/tmp}/linea-e2e-local-${E2E_PROJECT_ID}}"
+
 # Sorted so a run is reproducible and two runs are comparable line for line.
 scenarios=()
 while IFS= read -r f; do
@@ -60,6 +86,8 @@ else
 fi
 
 echo "suite: $total scenarios, action timeout ${E2E_ACTION_TIMEOUT:-30000}ms, logs in $LOG_DIR"
+echo "suite: isolated Supabase project $E2E_PROJECT_ID on port base $E2E_PORT_BASE"
+echo "suite: stop this stack with E2E_PROJECT_ID=$E2E_PROJECT_ID E2E_PORT_BASE=$E2E_PORT_BASE E2E_LOCAL_DIR=$E2E_LOCAL_DIR npm run e2e:down"
 echo
 
 started=$(date +%s)

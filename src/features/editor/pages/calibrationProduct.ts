@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box3, Matrix4, Mesh, Vector3, type BufferGeometry } from "three";
 import { supabase } from "@/integrations/supabase/client";
-import { useEditorProductBySlug } from "../hooks/useEditorProduct";
+import type { EditorProduct } from "../hooks/useEditorProduct";
 import { loadCatalogueModel } from "../lib/catalogueModel";
 import { disposePreviewScene } from "../lib/localModelPreview";
 import { decoratedFaceRotation } from "../lib/prepareModel";
@@ -11,13 +11,12 @@ interface ProductSample {
   sizeMm: number;
 }
 
-export function useCalibrationProduct(enabled: boolean): { sample?: ProductSample; error?: string } {
-  const query = useEditorProductBySlug(enabled ? "20mm-shank-button-stl" : null);
-  const storagePath = query.data?.model_storage_path;
-  const scale = query.data?.model_scale_status === "confirmed" ? query.data.model_scale_factor : null;
-  const [loaded, setLoaded] = useState<{ path: string; scale: number; sample?: ProductSample; error?: string }>();
+export function useCalibrationProduct(enabled: boolean, product?: EditorProduct): { sample?: ProductSample; error?: string } {
+  const storagePath = product?.model_storage_path;
+  const scale = product?.model_scale_status === "confirmed" ? product.model_scale_factor : null;
+  const [loaded, setLoaded] = useState<{ productId: string; path: string; scale: number; sample?: ProductSample; error?: string }>();
   useEffect(() => {
-    if (!enabled || !storagePath || !scale || scale <= 0) return;
+    if (!enabled || !product?.id || !storagePath || !scale || scale <= 0) return;
     const controller = new AbortController();
     const parts: BufferGeometry[] = [];
     const load = async () => {
@@ -35,24 +34,25 @@ export function useCalibrationProduct(enabled: boolean): { sample?: ProductSampl
         });
         if (!parts.length) throw new Error("The product model has no renderable meshes.");
         const size = bounds.getSize(new Vector3());
-        setLoaded({ path: storagePath, scale, sample: { parts, sizeMm: Math.max(size.x, size.y, size.z) } });
+        setLoaded({ productId: product.id, path: storagePath, scale, sample: { parts, sizeMm: Math.max(size.x, size.y, size.z) } });
       } finally {
         disposePreviewScene(root);
       }
     };
     void load().catch((error: unknown) => {
-      if (!controller.signal.aborted) setLoaded({ path: storagePath, scale, error: error instanceof Error ? error.message : "Product model could not load." });
+      if (!controller.signal.aborted) setLoaded({ productId: product.id, path: storagePath, scale, error: error instanceof Error ? error.message : "Product model could not load." });
     });
     return () => {
       controller.abort();
       parts.forEach((geometry) => geometry.dispose());
-      setLoaded((current) => current?.path === storagePath && current.scale === scale ? undefined : current);
+      setLoaded((current) => current?.productId === product.id && current.path === storagePath && current.scale === scale ? undefined : current);
     };
-  }, [enabled, storagePath, scale]);
+  }, [enabled, product?.id, storagePath, scale]);
 
-  const current = enabled && loaded && loaded.path === storagePath && loaded.scale === scale ? loaded : undefined;
+  const current = enabled && product && loaded && loaded.productId === product.id && loaded.path === storagePath && loaded.scale === scale ? loaded : undefined;
   if (!enabled) return {};
-  if (query.error) return { error: "The 20 mm Shank Button catalogue record could not load." };
-  if (!query.isPending && (!storagePath || !scale)) return { error: "The 20 mm Shank Button requires a model with confirmed scale." };
+  if (!product) return { error: "Choose an active public catalogue product with a stored 3D model." };
+  if (!storagePath) return { error: `${product.name} has no stored 3D model.` };
+  if (!scale || !Number.isFinite(scale) || scale <= 0) return { error: `${product.name} requires confirmed physical scale before it can render here.` };
   return current ?? {};
 }

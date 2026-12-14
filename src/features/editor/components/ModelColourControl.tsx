@@ -8,6 +8,7 @@ import { colourOverride, gradientOverride, hasColourOverride, isColourLocked } f
 import { isLogoLayer } from "../lib/recipe";
 import { usePublicFinishes } from "../hooks/usePublicFinishes";
 import { GradientColourControl } from "./GradientColourControl";
+import { ValueSlider } from "./controls/ValueSlider";
 import { groupForMember, memberGradientColour, orderedGroupMembers } from "../lib/paintGroups";
 
 /** The model's colour changes independently of its material and surface finish. */
@@ -42,6 +43,10 @@ export function ModelColourControl({ originalHex, sourceAppearance, global = fal
   const inherited = recipe.base_colour_hex ?? appearance?.custom?.hex ?? ownFinish?.base_color_hex ?? ownFinish?.hex_approx ?? (sourceAppearance && part ? part.materials?.[0]?.colour : originalHex);
   const name = group?.name ?? part?.name ?? zone?.name ?? (layer ? isLogoLayer(layer) ? t("editor.branding.logoLayer") : layer.content.value || t("editor.branding.emptyLayer") : "");
   const commit = useEditorStore((s) => s.commit);
+  const beginDrag = useEditorStore((s) => s.beginDrag);
+  const endDrag = useEditorStore((s) => s.endDrag);
+  const setBaseOpacity = useEditorStore((s) => s.setBaseOpacity);
+  const baseOpacity = useEditorStore((s) => s.recipe.base_opacity ?? 1);
   const [draft, setDraft] = useState<string | null>(null);
   const hex = gradient?.from ?? override ?? parentMemberHex ?? parentGroup?.colour_hex ?? normalizeHex(inherited ?? "") ?? "#9A9A9A";
   const hsb = hexToHsb(hex);
@@ -127,6 +132,16 @@ export function ModelColourControl({ originalHex, sourceAppearance, global = fal
         );
       })}
       </>}
+      {global && <ValueSlider
+        id="model-opacity"
+        testId="model-opacity"
+        label={t("editor.model.opacity")}
+        unit="pct"
+        value={Math.round(baseOpacity * 100)}
+        min={0} max={100} hardMin={0} hardMax={100} step={1}
+        onChange={value => setBaseOpacity(value / 100)}
+        onCommit={commit} onDragStart={beginDrag} onDragEnd={endDrag}
+      />}
       <div className="flex justify-end">
         <button
           type="button"

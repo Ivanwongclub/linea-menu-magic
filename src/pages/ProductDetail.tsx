@@ -24,7 +24,7 @@ import ProductColourFinish from '@/components/product/ProductColourFinish';
 import { ProductPreviewControls } from '@/components/product/ProductPreviewControls';
 import { PREVIEW_FINISHES, useProductPreview } from '@/components/product/useProductPreview';
 import { ThreeDBadge } from '@/components/products/ThreeDBadge';
-import { editorUrlForProduct, is3DReady } from '@/features/products/utils/model3d';
+import { canPreview3D, editorUrlForProduct, is3DReady } from '@/features/products/utils/model3d';
 import { useProduct } from '@/features/products/hooks/useProduct';
 import { useProducts } from '@/features/products/hooks/useProducts';
 import { getProductImageUrl } from '@/lib/productImage';
@@ -175,7 +175,7 @@ export default function ProductDetail() {
   const [media, setMedia] = useState<{ path: string; model: boolean }>();
   const [mobileCustomExpanded, setMobileCustomExpanded] = useState(false);
   const galleryRef = useRef<HTMLDivElement>(null);
-  const hasModel = !!(product?.model_storage_path || product?.model_url);
+  const hasModel = canPreview3D(product);
   const show3D = hasModel && (media?.path === location.pathname ? media.model : isStudioContext);
   const preview = useProductPreview(hasModel ? slug ?? null : null, product?.model_url ?? null, product?.model_storage_path);
   const showModel = () => setMedia({ path: location.pathname, model: true });

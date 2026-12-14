@@ -60,7 +60,7 @@ export function LayerDragProvider({ children }: { children: ReactNode }) {
     useEditorStore.getState().beginDrag();
   }} onDragOver={({ over, active }) => setDestination(destinationFor(over, (active.data.current as MemberDragData).member))} onDragEnd={drop} onDragCancel={done}>
     <LayerDragContext.Provider value={{ member: active?.member ?? null, destination }}>{children}</LayerDragContext.Provider>
-    <DragOverlay dropAnimation={null}>{active && <div className="pointer-events-none max-w-64 border border-blue-600 bg-background px-3 py-2 text-xs shadow-lg" data-testid="layer-drag-overlay"><div className="flex items-center gap-2"><GripVertical className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{active.name}</span></div><p className="mt-1 text-[11px] text-blue-600">{destination?.create ? t("editor.groups.dropNew") : name ? t("editor.groups.dropInto", { name }) : destination ? t("editor.groups.dropRoot") : t("editor.groups.dragHint")}</p></div>}</DragOverlay>
+    <DragOverlay dropAnimation={null}>{active && <div className="pointer-events-none max-w-64 border border-foreground/40 bg-background px-3 py-2 text-xs shadow-lg" data-testid="layer-drag-overlay"><div className="flex items-center gap-2"><GripVertical className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{active.name}</span></div><p className="mt-1 text-[11px] text-muted-foreground">{destination?.create ? t("editor.groups.dropNew") : name ? t("editor.groups.dropInto", { name }) : destination ? t("editor.groups.dropRoot") : t("editor.groups.dragHint")}</p></div>}</DragOverlay>
   </DndContext>;
 }
 
@@ -68,5 +68,5 @@ export function UngroupedDropTarget({ kind, children }: { kind: PaintGroupMember
   const { setNodeRef } = useDroppable({ id: `root:${kind}`, data: { kind: "root", memberKind: kind } });
   const drag = useLayerDrag();
   const over = drag.member?.kind === kind && drag.destination?.groupId === null && !drag.destination.create;
-  return <div ref={setNodeRef} data-testid={`ungrouped-drop-${kind}`} data-drop-over={over || undefined} className={over ? "bg-blue-50 ring-2 ring-inset ring-blue-600" : undefined}>{children}</div>;
+  return <div ref={setNodeRef} data-testid={`ungrouped-drop-${kind}`} data-drop-over={over || undefined} className={over ? "bg-secondary/70 ring-2 ring-inset ring-foreground/40" : undefined}>{children}</div>;
 }

@@ -4,9 +4,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
-import { POLO_OBJ, domeObj, pixels } from "./calibration.mjs";
+import { POLO_OBJ, domeObj, pixels, parseObjRawBounds } from "./calibration.mjs";
 import { linearToLab, rgb255ToLinear } from "./colour.mjs";
-import { parseObjRawBounds } from "../../../src/features/admin/lib/objBounds.ts";
 
 /** Nickel for the button, gold for a plated layer, blue ceramic for a painted one. */
 export const BUTTON_FINISH = "CYC-0001";
@@ -21,7 +20,7 @@ export const LAYER_MATT = "CYC-0112";
  * picker offers has to be public (R2), so the ones this staging uses are made
  * public and put back afterwards.
  */
-export async function stageAppearance(admin, slug, filename, { model = "polo" } = {}) {
+export async function stageAppearance(admin, slug, filename, { model = "polo", finishCode = BUTTON_FINISH } = {}) {
   const { data: product, error } = await admin
     .from("products")
     .select("id, slug, name, item_code, status, is_public, brand_id, material_id, default_finish_id, model_storage_path, model_scale_status, model_scale_factor, model_scale_method, model_scale_reference_variant_id")
@@ -33,10 +32,12 @@ export async function stageAppearance(admin, slug, filename, { model = "polo" } 
   const { data: finishRows, error: finishError } = await admin
     .from("finishes")
     .select("id, cyc_code, is_public, base_color_hex, metalness, roughness, clearcoat, two_tone")
-    .in("cyc_code", [BUTTON_FINISH, LAYER_PLATED, LAYER_PAINT, LAYER_MATT]);
+    .in("cyc_code", [BUTTON_FINISH, LAYER_PLATED, LAYER_PAINT, LAYER_MATT, "CYC-0004", "CYC-0106", "CYC-0108"]);
   if (finishError) throw new Error(finishError.message);
   const finishes = Object.fromEntries(finishRows.map((f) => [f.cyc_code, f]));
   assert.ok(finishes[BUTTON_FINISH] && finishes[LAYER_PLATED] && finishes[LAYER_PAINT] && finishes[LAYER_MATT], "the staged finishes exist");
+  const productFinish = finishes[finishCode];
+  assert.ok(productFinish, `the staged product finish ${finishCode} exists`);
 
   // The Polo for anything about a real part; the calibration dome where a test
   // has to read a colour off a surface without lettering or a hole in the way.
@@ -119,19 +120,19 @@ export async function stageAppearance(admin, slug, filename, { model = "polo" } 
   );
 
   // A sample product may already carry this finish; only what we attach is detached.
-  const { data: already } = await admin.from("product_finishes").select("finish_id").eq("product_id", product.id).eq("finish_id", finishes[BUTTON_FINISH].id).maybeSingle();
+  const { data: already } = await admin.from("product_finishes").select("finish_id").eq("product_id", product.id).eq("finish_id", productFinish.id).maybeSingle();
   const attached = !already;
   if (attached) {
-    const attach = await admin.from("product_finishes").insert({ product_id: product.id, finish_id: finishes[BUTTON_FINISH].id, sort_order: 900 });
+    const attach = await admin.from("product_finishes").insert({ product_id: product.id, finish_id: productFinish.id, sort_order: 900 });
     if (attach.error) throw new Error(attach.error.message);
-    undo.push(() => admin.from("product_finishes").delete().eq("product_id", product.id).eq("finish_id", finishes[BUTTON_FINISH].id));
+    undo.push(() => admin.from("product_finishes").delete().eq("product_id", product.id).eq("finish_id", productFinish.id));
   }
 
   // The scale reset trigger fires on the path change, so confirming is its own write.
   const confirm = await admin
     .from("products")
     .update({
-      default_finish_id: finishes[BUTTON_FINISH].id,
+      default_finish_id: productFinish.id,
       model_scale_status: "confirmed",
       model_scale_factor: factor,
       model_scale_method: "known_dimension",
@@ -148,8 +149,9 @@ export async function stageAppearance(admin, slug, filename, { model = "polo" } 
 }
 
 /** Opens the editor on a fresh design and returns its id (signed in). */
-export async function openEditorFor(page, base, product) {
-  await page.goto(`${base}/designer-studio/editor/new?product=${product.slug}`, { waitUntil: "networkidle" });
+export async function openEditorFor(page, base, product, extraQuery = "") {
+  const query = extraQuery ? `&${extraQuery.replace(/^\?/, "")}` : "";
+  await page.goto(`${base}/designer-studio/editor/new?product=${product.slug}${query}`, { waitUntil: "networkidle" });
   await page.waitForURL((u) => /^\/designer-studio\/editor\/[0-9a-f-]{36}$/.test(u.pathname), { timeout: 30000 });
   await page.getByTestId("editor-viewport").locator("canvas").first().waitFor({ timeout: 40000 });
   return page.url().split("/").pop();

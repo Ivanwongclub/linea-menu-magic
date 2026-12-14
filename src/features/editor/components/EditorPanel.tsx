@@ -39,6 +39,12 @@ interface EditorPanelProps {
   /** Phase 7: the design versions belong to. Null on the anonymous `/new` path, which has nothing to version yet. */
   designId?: string | null;
   alternateModel?: boolean;
+  /** Active catalogue model binding, including an alternate format, for version snapshots. */
+  modelStoragePath?: string | null;
+  modelScaleFactor?: number | null;
+  selectedSizeVariant?: EditorSizeVariant | null;
+  hasPinnedVersion?: boolean;
+  onUseCurrentBindings?: () => void;
 }
 
 /** `group` is what a scenario looks for: the heading is copy, and copy changes (E2 U3). */
@@ -79,6 +85,11 @@ export function EditorPanel({
   onAppearanceModeChange,
   designId = null,
   alternateModel = false,
+  modelStoragePath,
+  modelScaleFactor,
+  selectedSizeVariant,
+  hasPinnedVersion = false,
+  onUseCurrentBindings,
 }: EditorPanelProps) {
   const { t, language } = useI18n();
   const modelSizeMm = useEditorStore((s) => s.modelSizeMm);
@@ -91,7 +102,7 @@ export function EditorPanel({
   const baseColour = useEditorStore(s => s.recipe.base_colour);
   const baseHex = useEditorStore(s => s.recipe.base_colour_hex);
   const setBaseColour = useEditorStore((s) => s.setBaseColour);
-  const selectedVariant = product.size_variants.find((v) => v.id === sizeVariantId) ?? null;
+  const selectedVariant = selectedSizeVariant !== undefined ? selectedSizeVariant : product.size_variants.find((v) => v.id === sizeVariantId) ?? null;
   const local = !!localModelName;
   const isMetal = appearanceMode ? appearanceMode === "finish" : product.is_metal;
   const sourceAvailable = useEditorStore((s) => !!s.partsReport?.hasSourceAppearance);
@@ -121,8 +132,11 @@ export function EditorPanel({
               designId={designId}
               product={product}
               finish={selectedFinish}
+              finishOptions={finishOptions}
               sizeVariant={selectedVariant ?? product.size_variants[0] ?? null}
               colour={selectedColour}
+              modelStoragePath={modelStoragePath ?? product.model_storage_path}
+              modelScaleFactor={modelScaleFactor ?? product.model_scale_factor}
             />
           ),
         },
@@ -160,6 +174,11 @@ export function EditorPanel({
                 </div>
               ))}
             </RadioGroup>
+          )}
+          {hasPinnedVersion && onUseCurrentBindings && (
+            <Button type="button" variant="outline" size="sm" className="rounded-none text-xs" onClick={onUseCurrentBindings}>
+              {t("editor.versions.useCurrentBindings")}
+            </Button>
           )}
         </PanelGroup>
 
@@ -220,7 +239,7 @@ export function EditorPanel({
 
         {/* Outline is edge chrome, not fill: keep it out of finish/colour. */}
         <PanelGroup group="outline" title={t("editor.outline.title")}>
-          <OutlineModule />
+          <OutlineModule alternateModel={alternateModel} />
         </PanelGroup>
 
         {/* E2 U5: what is on the part — branding, zones and the model's own

@@ -1,21 +1,26 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useI18n } from "@/features/i18n/I18nProvider";
-import { useDesignVersions, useSaveVersion, fetchVersionRecipe, type DesignVersionRow } from "../../hooks/useDesignVersions";
-import { buildSnapshot } from "../../lib/versionSnapshot";
+import { useDesignVersions, useSaveVersion, fetchVersion, type DesignVersionRow } from "../../hooks/useDesignVersions";
+import { buildSnapshot, isVersionSnapshot, verifySnapshotModelBinding, type VersionSnapshot } from "../../lib/versionSnapshot";
+import { fingerprintStoredModel } from "../../lib/modelAssetFingerprint";
 import { useEditorStore } from "../../store/useEditorStore";
 import type { PickerFinish } from "../../hooks/useFinishOptions";
 import type { EditorColour, EditorProduct, EditorSizeVariant } from "../../hooks/useEditorProduct";
+import { supabase } from "@/integrations/supabase/client";
 
 interface VersionsSectionProps {
   designId: string;
   product: EditorProduct;
   finish: PickerFinish | null;
+  finishOptions: PickerFinish[];
   sizeVariant: EditorSizeVariant | null;
   colour: EditorColour | null;
+  modelStoragePath: string | null;
+  modelScaleFactor: number | null;
 }
 
 /**
@@ -28,11 +33,11 @@ interface VersionsSectionProps {
  * as one undoable edit. Versions are immutable — Phase 1 grants insert and
  * select only — so there is no rename and no delete here, by design.
  */
-export function VersionsSection({ designId, product, finish, sizeVariant, colour }: VersionsSectionProps) {
+export function VersionsSection({ designId, product, finish, finishOptions, sizeVariant, colour, modelStoragePath, modelScaleFactor }: VersionsSectionProps) {
   const { t } = useI18n();
   const { session } = useAuth();
   const recipe = useEditorStore((s) => s.recipe);
-  const loadRecipe = useEditorStore((s) => s.loadRecipe);
+  const loadVersion = useEditorStore((s) => s.loadVersion);
 
   const { data, isLoading } = useDesignVersions(designId);
   const saveVersion = useSaveVersion(designId, session?.user?.id ?? null);
@@ -42,21 +47,36 @@ export function VersionsSection({ designId, product, finish, sizeVariant, colour
   /** The version the working draft last came from — saved or reloaded. */
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [reloadingId, setReloadingId] = useState<string | null>(null);
+  const [preparingVersion, setPreparingVersion] = useState(false);
+  const preparingVersionRef = useRef(false);
 
   const versions = data?.versions ?? [];
 
   const onSave = async () => {
+    if (preparingVersionRef.current) return;
+    preparingVersionRef.current = true;
     setError(null);
+    setPreparingVersion(true);
     try {
+      const modelFingerprint = await fingerprintStoredModel(modelStoragePath, async (storagePath) => {
+        const { data, error } = await supabase.storage.from("product-models").download(storagePath);
+        if (error || !data) throw new Error(error?.message ?? `Could not verify model resource ${storagePath}.`);
+        return data;
+      });
+      const snapshot = buildSnapshot({ product, finish, sizeVariant, colour, modelBinding: { storage_path: modelStoragePath, scale_factor: modelScaleFactor, sha256: modelFingerprint.sha256, scale_reference_size_primary_mm: product.size_variants.find((variant) => variant.id === product.model_scale_reference_variant_id)?.size_primary_mm ?? sizeVariant?.size_primary_mm ?? null, dependencies: modelFingerprint.dependencies }, baseColour: recipe.base_colour, baseColourHex: recipe.base_colour_hex, partColours: recipe.part_colours, baseGradient: recipe.base_gradient, partGradients: recipe.part_gradients, paintGroups: recipe.paint_groups, savedAt: new Date().toISOString() });
       const row = await saveVersion.mutateAsync({
         label,
         recipe,
-        snapshot: buildSnapshot({ product, finish, sizeVariant, colour, baseColour: recipe.base_colour, baseColourHex: recipe.base_colour_hex, partColours: recipe.part_colours, baseGradient: recipe.base_gradient, partGradients: recipe.part_gradients, paintGroups: recipe.paint_groups, savedAt: new Date().toISOString() }),
+        snapshot,
       });
+      loadVersion(recipe, snapshot, row.id);
       setLabel("");
       setLoadedId(row.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      preparingVersionRef.current = false;
+      setPreparingVersion(false);
     }
   };
 
@@ -70,9 +90,49 @@ export function VersionsSection({ designId, product, finish, sizeVariant, colour
     setError(null);
     setReloadingId(version.id);
     try {
-      const versionRecipe = await fetchVersionRecipe(version.id);
+      const { recipe: versionRecipe, snapshot } = await fetchVersion(version.id, designId);
       if (!isCurrentContext()) return;
-      loadRecipe(versionRecipe);
+      if (!isVersionSnapshot(snapshot) || snapshot.product.id !== product.id) {
+        throw new Error("This version has an unsupported or mismatched snapshot; the editor was not changed.");
+      }
+      if (snapshot.product.is_metal !== product.is_metal) {
+        throw new Error("The product material category differs from this version; the editor was not changed.");
+      }
+      if ((snapshot.finish?.id ?? null) !== versionRecipe.finish_id) {
+        throw new Error("The saved finish identity is inconsistent; the editor was not changed.");
+      }
+      if (snapshot.finish) {
+        const currentFinish = finishOptions.find((item) => item.id === snapshot.finish?.id);
+        if (!currentFinish) throw new Error("The saved finish identity is no longer available; the editor was not changed.");
+      }
+      if ((snapshot.colour?.id ?? null) !== versionRecipe.colour_id) {
+        throw new Error("The saved colour identity is inconsistent; the editor was not changed.");
+      }
+      if (snapshot.colour) {
+        if (!snapshot.colour.hex) throw new Error("The saved colour has no renderable value; the editor was not changed.");
+      }
+      const savedSize = snapshot.size_variant;
+      if ((savedSize?.id ?? null) !== versionRecipe.size_variant_id) {
+        throw new Error("The saved size identity is inconsistent; the editor was not changed.");
+      }
+      if (snapshot.model.storage_path && (snapshot.model.scale_status !== "confirmed" || snapshot.model.scale_factor == null ||
+          snapshot.model.scale_reference_size_primary_mm == null || snapshot.model.scale_reference_size_primary_mm <= 0)) {
+        throw new Error("The saved model scale is incomplete; the editor was not changed.");
+      }
+      const pinnedPath = snapshot.model.storage_path;
+      const currentFingerprint = await fingerprintStoredModel(pinnedPath, async (storagePath) => {
+        const { data, error } = await supabase.storage.from("product-models").download(storagePath);
+        if (error || !data) throw new Error(`Could not retrieve saved model resource ${storagePath}; the editor was not changed.`);
+        return data;
+      });
+      const modelVerification = verifySnapshotModelBinding(snapshot, {
+        storage_path: pinnedPath,
+        scale_factor: snapshot.model.scale_factor,
+        sha256: currentFingerprint.sha256,
+        dependencies: currentFingerprint.dependencies,
+      });
+      if (!modelVerification.ok) throw new Error(modelVerification.reason);
+      loadVersion(versionRecipe, snapshot, version.id);
       setLoadedId(version.id);
     } catch (e) {
       if (isCurrentContext()) setError(e instanceof Error ? e.message : String(e));
@@ -100,18 +160,14 @@ export function VersionsSection({ designId, product, finish, sizeVariant, colour
           variant="outline"
           size="sm"
           className="h-8 shrink-0 rounded-none text-xs tracking-[0.05em]"
-          disabled={saveVersion.isPending}
+          disabled={preparingVersion || saveVersion.isPending}
           onClick={onSave}
         >
-          {saveVersion.isPending ? t("editor.versions.saving") : t("editor.versions.save")}
+          {preparingVersion || saveVersion.isPending ? t("editor.versions.saving") : t("editor.versions.save")}
         </Button>
       </div>
 
-      {error && (
-        <p className="text-xs text-destructive" data-testid="version-error">
-          {t("editor.versions.saveFailed")}
-        </p>
-      )}
+      {error && <p className="text-xs text-destructive" data-testid="version-error">{error}</p>}
 
       {isLoading ? null : versions.length === 0 ? (
         <p className="text-xs text-muted-foreground" data-testid="version-empty">

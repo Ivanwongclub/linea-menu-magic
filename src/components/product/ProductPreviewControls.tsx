@@ -13,7 +13,9 @@ export function ProductPreviewControls({ preview, placement = "desktop", onCusto
   const { t, language } = useI18n();
   const finishLabel = useId();
   return (
-    <section className={`space-y-4 border border-border bg-background ${placement === "mobile" ? "mb-0 p-3 lg:hidden" : "mb-5 hidden p-4 lg:block"}`} data-testid={`product-preview-controls-${placement}`}>
+    <section className={`space-y-4 border border-border bg-background ${placement === "mobile"
+      ? "sticky top-[calc(var(--site-header-height)_+_0.5rem_+_56.25vw_-_1.6875rem_+_0.75rem)] z-10 mb-0 max-h-[calc(100dvh_-_var(--site-header-height)_-_56.25vw_+_1.6875rem_-_3.25rem)] overflow-y-auto overscroll-contain p-3 lg:hidden"
+      : "mb-5 hidden p-4 lg:block"}`} data-testid={`product-preview-controls-${placement}`}>
       <div className="space-y-2">
         <h2 className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{t("editor.panel.colour")}</h2>
         <ColourPalette colours={preview.colours} selectedId={preview.selectedColour?.id ?? null} custom={preview.custom}

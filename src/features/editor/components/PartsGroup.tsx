@@ -59,10 +59,11 @@ export function PartsGroup({
   }, [open, setHoveredPart]);
 
   const paintGroups = useEditorStore(s => s.recipe.paint_groups);
-  const grouped = new Set((paintGroups ?? []).flatMap(group => group.members.filter(member => member.kind === "part").map(member => Number(member.id))));
+  const grouped = new Set(preview ? [] : (paintGroups ?? []).flatMap(group => group.members.filter(member => member.kind === "part").map(member => Number(member.id))));
   const marked = new Set(markedGroupIndices);
   const groups = (report?.groups ?? []).filter((group) => !marked.has(group.sourceIndex) && !grouped.has(group.index));
   const hiddenSet = new Set(hidden);
+  const visiblePreviewCount = preview ? groups.filter((group) => !matchesPart(group, hiddenSet)).length : 0;
   const hiddenCount = groups.filter((group) => matchesPart(group, hiddenSet)).length + (originalLettering ? 0 : marked.size > 0 ? 1 : 0);
 
   const list = useRef<HTMLUListElement>(null);
@@ -139,10 +140,10 @@ export function PartsGroup({
             key={group.index}
             testId="part-row"
             index={group.index}
-            name={partDisplayName(group.index, group.name, partNames)}
+            name={preview ? group.name : partDisplayName(group.index, group.name, partNames)}
             detail={t("editor.parts.faceCount", { count: group.faces })}
             visible={!matchesPart(group, hiddenSet)}
-            selected={multiSelection.some(item => item.kind === "part" && Number(item.id) === group.index) || matchedParts.includes(group.index)}
+            selected={multiSelection.some(item => item.kind === "part" && Number(item.id) === group.index) || (!preview && matchedParts.includes(group.index))}
             hovered={hoveredPart === group.index}
             onHover={() => setHoveredPart(!matchesPart(group, hiddenSet) ? group.index : null)}
             onHoverEnd={() => {
@@ -151,6 +152,12 @@ export function PartsGroup({
             onSelect={(event) => {
               const tool = useEditorStore.getState();
               const target = { kind: "part" as const, id: String(group.index) };
+              if (preview) {
+                tool.setEditorTool("select");
+                rangeAnchor.current = group.index;
+                select(target);
+                return;
+              }
               const additive = event.metaKey || event.ctrlKey;
               const toolActive = tool.eyedropperArmed || tool.paintBucketArmed || tool.eraserArmed || tool.sameColourArmed || tool.isolateToolArmed;
               if (event.shiftKey && !toolActive) {
@@ -164,9 +171,9 @@ export function PartsGroup({
               else if (tool.multiSelection.length > 1 || tool.selection?.kind !== "part" || tool.selection.id !== target.id) { rangeAnchor.current = group.index; select(target); }
               else select(null);
             }}
-            onDoubleSelect={() => select({ kind: "part", id: String(group.index) })}
+            onDoubleSelect={() => { if (preview) useEditorStore.getState().setEditorTool("select"); select({ kind: "part", id: String(group.index) }); }}
             onToggle={() => toggleHiddenGroup(group.index, preview)}
-            isolated={isolatedPart === group.index}
+            isolated={preview ? visiblePreviewCount === 1 && !matchesPart(group, hiddenSet) && hiddenSet.size > 0 : isolatedPart === group.index}
             onIsolate={() => preview ? useEditorStore.getState().isolatePart(group.index, true) : isolatePart(group.index)}
             onRename={preview ? undefined : (name) => renamePart(group.index, name)}
           />

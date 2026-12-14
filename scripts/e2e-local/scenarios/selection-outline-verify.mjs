@@ -82,12 +82,22 @@ async function sampleAnimationFrames(page) {
 export default async function ({ page, base, admin, editor, h }) {
   await mkdir(OUT, { recursive: true });
   const results = [];
-  for (const model of ["polo", "dome"]) {
-    const suffix = model === "polo" ? "flat-product" : "curved-dome";
-    const { product, restore } = await stageAppearance(admin, "sample-buckles-cord-locks", `e2e-outline-${suffix}.obj`, { model });
+  const allFixtures = [
+    { name: "dark-metal", model: "polo", finishCode: "CYC-0004" },
+    { name: "pale-enamel", model: "polo", finishCode: "CYC-0106" },
+    { name: "white-rubber", model: "polo", finishCode: "CYC-0108" },
+    { name: "curved-dome", model: "dome", finishCode: "CYC-0001" },
+  ];
+  const fixtures = process.env.SELECTION_FIXTURE
+    ? allFixtures.filter((fixture) => fixture.name === process.env.SELECTION_FIXTURE)
+    : allFixtures;
+  assert.ok(fixtures.length > 0, `unknown SELECTION_FIXTURE ${process.env.SELECTION_FIXTURE}`);
+  for (const fixture of fixtures) {
+    const { name: suffix, model, finishCode } = fixture;
+    const { product, restore } = await stageAppearance(admin, "sample-buckles-cord-locks", `e2e-outline-${suffix}.obj`, { model, finishCode });
     try {
       await page.setViewportSize({ width: 1440, height: 1000 });
-      await page.goto(`${base}/designer-studio/editor/new?product=${product.slug}`, { waitUntil: "networkidle" });
+      await page.goto(`${base}/designer-studio/editor/new?product=${product.slug}&freezeCamera=1`, { waitUntil: "networkidle" });
       await h.dismissCookies();
       const viewport = page.getByTestId("editor-viewport");
       await viewport.locator("canvas").first().waitFor({ timeout: 40000 });
@@ -102,6 +112,8 @@ export default async function ({ page, base, admin, editor, h }) {
       });
       const canvasBounds = await canvas.boundingBox();
       assert.ok(canvasBounds);
+      await page.waitForTimeout(300);
+      const desktopCameraDirection = await canvas.getAttribute("data-camera-direction");
       const desktopClip = { x: canvasBounds.x, y: canvasBounds.y, width: Math.min(700, canvasBounds.width), height: canvasBounds.height };
       const desktopModelClip = {
         x: canvasBounds.x + 120,
@@ -117,7 +129,13 @@ export default async function ({ page, base, admin, editor, h }) {
       let desktopOnModel;
       const candidateCount = model === "polo" ? Math.min(24, await rows.count()) : 1;
       const candidates = [];
-      for (let index = 0; index < candidateCount; index++) {
+      let selectedPartIndex = null;
+      let selectedPartDetail = null;
+      const requestedPartIndex = model === "polo" ? (process.env.SELECTION_PART_INDEX ?? "3") : undefined;
+      const candidateIndices = requestedPartIndex == null
+        ? Array.from({ length: candidateCount }, (_, index) => index)
+        : [Number(requestedPartIndex)];
+      for (const index of candidateIndices) {
         const row = rows.nth(index);
         await row.getByTestId("part-select").click();
         await page.waitForTimeout(180);
@@ -129,6 +147,8 @@ export default async function ({ page, base, admin, editor, h }) {
         if (contrast.changedPixels > 20) {
           on = candidate;
           desktopOnModel = candidateModel;
+          selectedPartIndex = Number(await row.getAttribute("data-index"));
+          selectedPartDetail = await row.innerText();
           break;
         }
       }
@@ -148,13 +168,18 @@ export default async function ({ page, base, admin, editor, h }) {
       assert.equal(await page.locator('[data-testid="part-row"][data-selected="true"]').count(), 1, "hiding guides preserves selected part state");
 
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(1400);
+      await page.waitForFunction(() => document.querySelector('[data-testid="sheet-tab"][data-tab="properties"]')?.getAttribute("aria-selected") === "true");
+      assert.equal(await page.getByTestId("selection-appearance-panel").count(), 0, "mobile guide-off state has no floating selection card over the model");
       await canvas.scrollIntoViewIfNeeded();
+      const mobileCameraDirection = await canvas.getAttribute("data-camera-direction");
+      assert.equal(mobileCameraDirection, desktopCameraDirection, "desktop and mobile captures retain the same home camera direction");
       assert.equal(await guideToggle.getAttribute("aria-pressed"), "false", "desktop guide toggle left guides disabled");
       await guideToggle.click();
       await page.waitForTimeout(300);
       const mobileBounds = await canvas.boundingBox();
       assert.ok(mobileBounds);
+      assert.ok(mobileBounds.height >= 200, `mobile viewport retains at least 200px above the Properties dock, got ${mobileBounds.height}`);
       const mobileClip = {
         x: Math.max(0, mobileBounds.x),
         y: Math.max(0, mobileBounds.y),
@@ -168,6 +193,7 @@ export default async function ({ page, base, admin, editor, h }) {
         height: Math.max(1, Math.min(200, 844 - Math.max(0, mobileBounds.y + 70))),
       };
       const screenshotMobileModel = async () => screenshotCanvasClip(page, mobileModelClip);
+      assert.equal(await page.getByTestId("selection-appearance-panel").isVisible(), false, "mobile guide-on state does not place a floating selection card over the model");
       const mobileOn = await screenshotCanvasClip(page, mobileClip);
       const mobileOnModel = await screenshotMobileModel();
       await writeFile(`${OUT}/${suffix}-mobile-canvas-guides-on.png`, mobileOn);
@@ -183,8 +209,21 @@ export default async function ({ page, base, admin, editor, h }) {
       await writeFile(`${OUT}/${suffix}-mobile-model-guides-on.png`, mobileOnModel);
       await writeFile(`${OUT}/${suffix}-mobile-model-guides-off.png`, mobileOffModel);
       const mobileOutline = await compareOutlinePixels(mobileOnModel, mobileOffModel);
-      assert.equal(await page.locator('[data-testid="part-row"][data-selected="true"]').count(), 1, "mobile guide toggle preserves selected part state");
-      results.push({ model, desktopOutline, materialPixelDelta, mobileOutline, mobileContourDetected: mobileOutline.changedPixels > 0, mobileFramesOn, mobileFramesOff, selectionPreserved: true });
+      assert.equal(await page.getByTestId("properties-panel").getAttribute("data-kind"), "part", "mobile Properties dock preserves selected part state when guides toggle");
+      results.push({ model, finishCode, fixture: suffix, selectedPartIndex, selectedPartDetail, desktopCameraDirection, mobileCameraDirection, desktopOutline, materialPixelDelta, mobileOutline, mobileContourDetected: mobileOutline.changedPixels > 0, mobileFramesOn, mobileFramesOff, selectionPreserved: true });
+      if (suffix === "dark-metal") {
+        await page.locator('[data-testid="sheet-tab"][data-tab="layers"]').click();
+        await page.waitForTimeout(150);
+        assert.equal(await page.locator('[data-testid="sheet-tab"][data-tab="layers"]').getAttribute("aria-selected"), "true", "manual Layers tab choice remains stable while the same part stays selected");
+        await page.getByTestId("add-text").click();
+        const textInput = page.getByTestId("text-layer-inline-content");
+        await textInput.waitFor();
+        await page.waitForTimeout(150);
+        assert.equal(await textInput.evaluate((element) => element === document.activeElement), true, "adding a text layer keeps the mobile inline editor focused");
+        assert.equal(await page.locator('[data-testid="sheet-tab"][data-tab="layers"]').getAttribute("aria-selected"), "true", "text entry does not auto-switch from the Layers dock");
+        await textInput.fill("QA");
+        await page.getByTestId("text-layer-delete").click();
+      }
     } finally {
       await restore();
     }

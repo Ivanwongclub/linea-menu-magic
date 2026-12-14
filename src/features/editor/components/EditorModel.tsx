@@ -15,7 +15,7 @@ import { decoratedFaceRotation, withSmoothNormals } from "../lib/prepareModel";
 import { MeshBVH } from "three-mesh-bvh";
 import { applyBakedOcclusion, bakeOcclusion, occlusionKey, type BakeStats } from "../lib/ambientOcclusion";
 import { DEFAULT_OUTLINE, EMPTY_ZONES, outlineForLayer, outlineForPart, selectSelectedPartIndex, useEditorStore } from "../store/useEditorStore";
-import { colourMaterial, finishMaterial, materialWithColour, materialWithGradient, applyMaterialGradient, type FinishMaterialInput } from "../lib/finishMaterial";
+import { applyModelOpacity, colourMaterial, finishMaterial, materialWithColour, materialWithGradient, applyMaterialGradient, type FinishMaterialInput } from "../lib/finishMaterial";
 import type { Layer, Zone } from "../lib/recipe";
 import { decodeRuns, encodeRuns, facesForGroups, facesForPlane, resolveZones, totalFaces } from "../lib/zones";
 import { applyShaderPatches, clonePatched, type ShaderPatchOptions, type ZoneStyle } from "../lib/shaderPatch";
@@ -32,7 +32,7 @@ import { boundedZonePlane } from "../lib/zones";
 import { defaultPartName } from "../lib/partNames";
 import type { MaterialRecipe } from "../lib/materials/recipe";
 import type { MaterialSurface } from "../lib/materials/surfaceFrame";
-import { DESIGN_EXPORT_ROOT_NAME, EXPORT_EXCLUDE_USER_DATA_KEY } from "../lib/exportScene";
+import { DESIGN_EXPORT_ROOT_NAME, EXPORT_EXCLUDE_USER_DATA_KEY, EXPORT_PART_ID_USER_DATA_KEY } from "../lib/exportScene";
 
 interface EditorModelProps {
   url: string;
@@ -48,6 +48,7 @@ interface EditorModelProps {
   finish: FinishMaterialInput | null;
   colour: EditorColour | null;
   baseColourHex?: string;
+  baseOpacity?: number;
   sourceMaterials: boolean;
   controlsRef: RefObject<OrbitControlsImpl>;
   /** The explicit model-plus-artwork subtree used by local export adapters. */
@@ -70,6 +71,7 @@ interface EditorModelProps {
   showRegionTools?: boolean;
   /** Hides view-only selection, wireframe and zone guides without changing selection state. */
   showEditingGuides?: boolean;
+  /** Only the primary format may read or write recipe part indices; alternate parts remain inspectable. */
   primaryParts?: boolean;
   /** Phase 6b R1/R2: what the model is made of, and what the zones cover. */
   onPartsReport?: (report: PartsReport) => void;
@@ -98,6 +100,7 @@ export function EditorModel(props: EditorModelProps) {
   const source = useLoader(ModelFileLoader, props.url, loader => {
     loader.formatHint = modelFormatFromName(props.sourceName) ?? "obj";
     loader.materialTextHint = local?.materialText ?? null;
+    loader.coalesceGlbPrimitiveMeshes = !!local;
   });
   useEffect(() => () => {
     if (!props.url.startsWith("blob:")) return;
@@ -118,8 +121,28 @@ export interface PartsReport {
   bounds: PartBoundsMm;
   /** Faces each zone actually covers, in zone order, and the pairs that overlap. */
   zoneFaces: number[];
+  /** True only when every current model mesh has a safe per-face mask export map. */
+  zoneExportSupported: boolean;
   overlaps: [number, number][];
   totalFaces: number;
+}
+
+function hasSafeZoneExportMap(meshes: THREE.Mesh[]) {
+  return meshes.every(mesh => {
+    const position = mesh.geometry.getAttribute("position");
+    const zoneIndex = mesh.geometry.getAttribute("zoneIndex");
+    const index = mesh.geometry.index;
+    const elementCount = index?.count ?? position?.count ?? 0;
+    if (!position || !zoneIndex || elementCount % 3 !== 0 || zoneIndex.count < position.count || mesh.geometry.getAttribute("skinIndex") || mesh.geometry.getAttribute("skinWeight") || Object.values(mesh.geometry.morphAttributes).some(attributes => attributes.length > 0)) return false;
+    for (let element = 0; element < elementCount; element += 3) {
+      const vertices = index
+        ? [index.getX(element), index.getX(element + 1), index.getX(element + 2)]
+        : [element, element + 1, element + 2];
+      const slot = Math.round(zoneIndex.getComponent(vertices[0], 0));
+      if (Math.round(zoneIndex.getComponent(vertices[1], 0)) !== slot || Math.round(zoneIndex.getComponent(vertices[2], 0)) !== slot) return false;
+    }
+    return true;
+  });
 }
 
 export interface RulerMeasurements {
@@ -151,6 +174,7 @@ export function EditorModelScene({
   finish,
   colour,
   baseColourHex,
+  baseOpacity = 1,
   sourceMaterials: explicitSource,
   controlsRef,
   exportContentRef,
@@ -349,9 +373,13 @@ export function EditorModelScene({
   useLayoutEffect(() => {
     model.children.forEach((child, index) => {
       const mesh = child as THREE.Mesh;
-      if (mesh.isMesh) mesh.material = partMaterials[index] ?? (preserveSource && sourceMaterials[index] ? sourceMaterials[index] : material);
+      if (mesh.isMesh) {
+        const selected = partMaterials[index] ?? (preserveSource && sourceMaterials[index] ? sourceMaterials[index] : material);
+        (Array.isArray(selected) ? selected : [selected]).forEach(entry => applyModelOpacity(entry, baseOpacity));
+        mesh.material = selected;
+      }
     });
-  }, [model, material, preserveSource, sourceMaterials, partMaterials]);
+  }, [model, material, preserveSource, sourceMaterials, partMaterials, baseOpacity]);
   const prepareCalibration = fixture?.recipe && isMetal && !preserveSource && !baseColourHex
     && !zones?.length && !zoneStyles?.length && !layers.length ? fixture.prepare : undefined;
   const calibrationSurfaces = useMemo(() => {
@@ -457,6 +485,9 @@ export function EditorModelScene({
   // The slot each face renders in: a later zone wins where two overlap (R2).
   useLayoutEffect(() => {
     const { meshes, counts, total } = faceData;
+    meshes.forEach((mesh, meshIndex) => {
+      mesh.userData[EXPORT_PART_ID_USER_DATA_KEY] = parts[meshIndex]?.index;
+    });
     const { overlaps } = resolveZones(total, zoneRuns);
     // Part/brush masks remain face based; the shader evaluates plane masks precisely.
     const { slots } = resolveZones(total, zoneRuns.map((runs, index) => zones?.[index]?.method === "plane" ? [] : runs));
@@ -493,6 +524,7 @@ export function EditorModelScene({
       hasSourceAppearance: !!materialOverride || hasSourceAppearance(source),
       materialWarnings: materialOverride?.warnings ?? localModel?.warnings ?? source.userData.materialWarnings ?? [],
       zoneFaces: zoneRuns.map((runs) => decodeRuns(runs).length),
+      zoneExportSupported: hasSafeZoneExportMap(meshes),
       overlaps,
       totalFaces: total,
     });
@@ -692,10 +724,10 @@ export function EditorModelScene({
   const footprint = Math.max(size.x, size.z) * 2.5;
   const multiSelection = useEditorStore((s) => s.multiSelection);
   const selectedPartIndices = multiSelection.filter(item => item.kind === "part").map(item => Number(item.id));
-  const highlightedPartIndex = primaryParts && !calibration ? hoveredPartIndex ?? selectedPartIndex : null;
+  const highlightedPartIndex = !calibration ? hoveredPartIndex ?? selectedPartIndex : null;
   const highlightedMesh = highlightedPartIndex != null && !hiddenIndices.includes(highlightedPartIndex)
     ? faceData.meshes[highlightedPartIndex] ?? null : null;
-  const selectedMeshes = (primaryParts && !calibration ? selectedPartIndices : [])
+  const selectedMeshes = (!calibration ? selectedPartIndices : [])
     .filter((index) => index !== highlightedPartIndex && !hiddenIndices.includes(index))
     .map((index) => faceData.meshes[index])
     .filter((mesh): mesh is THREE.Mesh => !!mesh);
@@ -777,20 +809,21 @@ export function EditorModelScene({
         <primitive
           object={model}
           onClick={(event: ThreeEvent<MouseEvent>) => {
-            if (!primaryParts || calibration || paintZoneId || event.delta > 4 || !(event.object instanceof THREE.Mesh) || !event.object.visible) return;
+            if (calibration || paintZoneId || event.delta > 4 || !(event.object instanceof THREE.Mesh) || !event.object.visible) return;
             const part = partsByMesh.get(event.object);
             if (!part || markedGroupIndices.includes(part.sourceIndex)) return;
             event.stopPropagation();
-            select({ kind: "part", id: String(part.index) }, event.nativeEvent.metaKey || event.nativeEvent.ctrlKey);
+            if (!primaryParts) useEditorStore.getState().setEditorTool("select");
+            select({ kind: "part", id: String(part.index) }, primaryParts && (event.nativeEvent.metaKey || event.nativeEvent.ctrlKey));
           }}
           onPointerOver={(event: ThreeEvent<PointerEvent>) => {
-            if (!primaryParts || calibration) return;
+            if (calibration) return;
             if (editingZone || paintZoneId || event.buttons || event.pointerType === "touch") return;
             event.stopPropagation();
             setHoveredPart(hitPartIndex(event));
           }}
           onPointerOut={(event: ThreeEvent<PointerEvent>) => {
-            if (!primaryParts || calibration) return;
+            if (calibration) return;
             const index = faceData.meshes.indexOf(event.object as THREE.Mesh);
             if (useEditorStore.getState().hoveredPartIndex === index) setHoveredPart(null);
           }}
@@ -805,8 +838,8 @@ export function EditorModelScene({
             paintAt(event.point);
           }}
           onPointerMove={(event: ThreeEvent<PointerEvent>) => {
-            if (!primaryParts || calibration) return;
-            if (paintZoneId) {
+            if (calibration) return;
+            if (primaryParts && paintZoneId) {
               if (!painting.current) return;
               event.stopPropagation();
               paintAt(event.point);
@@ -856,7 +889,7 @@ export function EditorModelScene({
             useEditorStore.getState().endDrag();
           }}
           onDoubleClick={(event: ThreeEvent<MouseEvent>) => {
-            if (!primaryParts || calibration) return;
+            if (calibration) return;
             if (suppressSelect.current) {
               suppressSelect.current = false;
               event.stopPropagation();
@@ -874,11 +907,12 @@ export function EditorModelScene({
               useEditorStore.getState().setPaintZone(null);
               return;
             }
-            if (paintZoneId) return;
+            if (paintZoneId && primaryParts) return;
             event.stopPropagation();
             event.nativeEvent.stopPropagation();
             event.nativeEvent.preventDefault();
-            const group = findMemberGroup(paintGroups, { kind: "part", id: String(index) });
+            if (!primaryParts) useEditorStore.getState().setEditorTool("select");
+            const group = primaryParts ? findMemberGroup(paintGroups, { kind: "part", id: String(index) }) : undefined;
             select(group ? { kind: "group", id: group.id } : { kind: "part", id: String(index) });
           }}
         />
@@ -888,7 +922,7 @@ export function EditorModelScene({
         </group>
         <SelectionOutlinePass
           selectedObjects={selectedOutlineObjects}
-          enabled={showEditingGuides && !editingZone && primaryParts && !calibration}
+          enabled={showEditingGuides && !editingZone && !calibration}
         />
         <BrandingMeshes
           layers={layers}

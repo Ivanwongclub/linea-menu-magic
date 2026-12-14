@@ -13,10 +13,17 @@
 export interface Model3DFields {
   model_storage_path?: string | null;
   model_scale_status?: string | null;
+  /** Legacy public model URL remains viewable on Product Detail while old records are migrated. */
+  model_url?: string | null;
 }
 
 /** `ready` opens the editor; `unconfirmed` has a model whose scale nobody has confirmed; `none` has no model. */
 export type Model3DState = "ready" | "unconfirmed" | "none";
+
+/** A stored or legacy model can be shown in the view-only product carousel. */
+export function canPreview3D(product: Model3DFields | null | undefined): boolean {
+  return !!(product?.model_storage_path || product?.model_url);
+}
 
 export function model3DState(product: Model3DFields | null | undefined): Model3DState {
   if (!product?.model_storage_path) return "none";

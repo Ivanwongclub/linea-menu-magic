@@ -50,22 +50,28 @@ export function colourMaterial(hex: string | null | undefined, zones: ZoneStyle[
  * chosen — the zone then renders as the part, not as a guess.
  */
 export function zoneStyleFor(appearance: LayerAppearance, finishById: Map<string, PickerFinish>, baseColourHex?: string, baseGradient?: ColourGradient): ZoneStyle | null {
-  if (!appearance.finish_id && !appearance.custom && !appearance.colour_hex && !appearance.gradient) return { colorHex: "#FFFFFF", metalness: 0, roughness: 0, preserveMaterial: true, preserveColour: true };
+  const hasMaterialOverride = appearance.roughness_override !== undefined || appearance.metalness_override !== undefined || appearance.ior_override !== undefined || appearance.clearcoat_override !== undefined || appearance.clearcoat_roughness_override !== undefined;
+  const hasScalarOverride = appearance.opacity_override !== undefined || hasMaterialOverride;
+  if (!appearance.finish_id && !appearance.custom && !appearance.colour_hex && !appearance.gradient && !hasScalarOverride) return { colorHex: "#FFFFFF", metalness: 0, roughness: 0, opacity: 1, preserveMaterial: true, preserveColour: true };
   const colourHex = appearance.colour_hex ?? baseColourHex;
   const paint = {
     ...(appearance.gradient ? { gradient: appearance.gradient } : {}),
     ...(baseGradient && !appearance.colour_hex && !appearance.gradient ? { preserveColour: true } : {}),
   };
-  const sourceFinishId = appearance.custom && appearance.source_finish_mode === appearance.mode ? appearance.source_finish_id : undefined;
+  const sourceFinishId = appearance.source_finish_mode === appearance.mode ? appearance.source_finish_id : undefined;
   const finish = appearance.finish_id ? finishById.get(appearance.finish_id) : sourceFinishId ? finishById.get(sourceFinishId) : undefined;
   if (appearance.custom && !finish) {
-    return { colorHex: colourHex ?? appearance.custom.hex, metalness: CUSTOM_PAINT.metalness, roughness: CUSTOM_PAINT.roughness, ...paint };
+    return { colorHex: colourHex ?? appearance.custom.hex, metalness: appearance.metalness_override ?? CUSTOM_PAINT.metalness, roughness: appearance.roughness_override ?? CUSTOM_PAINT.roughness, opacity: appearance.opacity_override ?? 1, ...(appearance.ior_override !== undefined ? { ior: appearance.ior_override } : {}), clearcoat: appearance.clearcoat_override ?? CUSTOM_PAINT.clearcoat, clearcoatRoughness: appearance.clearcoat_roughness_override ?? 0, ...paint };
   }
-  if (!finish) return colourHex || appearance.gradient || baseGradient ? { colorHex: colourHex ?? appearance.gradient?.from ?? "#FFFFFF", metalness: 0, roughness: 0, preserveMaterial: true, ...paint } : null;
+  if (!finish) return colourHex || appearance.gradient || baseGradient || hasScalarOverride ? { colorHex: colourHex ?? appearance.gradient?.from ?? "#FFFFFF", metalness: appearance.metalness_override ?? 0, roughness: appearance.roughness_override ?? 0, opacity: appearance.opacity_override ?? 1, ...(appearance.ior_override !== undefined ? { ior: appearance.ior_override } : {}), ...(appearance.clearcoat_override !== undefined ? { clearcoat: appearance.clearcoat_override } : {}), ...(appearance.clearcoat_roughness_override !== undefined ? { clearcoatRoughness: appearance.clearcoat_roughness_override } : {}), preserveMaterial: !hasMaterialOverride, preserveColour: !colourHex && !appearance.gradient && !baseGradient, ...paint } : null;
   return {
     colorHex: colourHex ?? appearance.custom?.hex ?? finish.base_color_hex ?? finish.hex_approx ?? "#9a9a9a",
-    metalness: finish.metalness,
-    roughness: finish.roughness,
+    metalness: appearance.metalness_override ?? finish.metalness,
+    roughness: appearance.roughness_override ?? finish.roughness,
+    opacity: appearance.opacity_override ?? 1,
+    ...(appearance.ior_override !== undefined ? { ior: appearance.ior_override } : {}),
+    clearcoat: appearance.clearcoat_override ?? finish.clearcoat ?? 0,
+    clearcoatRoughness: appearance.clearcoat_roughness_override ?? finish.clearcoat_roughness ?? 0,
     ...paint,
   };
 }
@@ -77,6 +83,23 @@ export function zoneStyleFor(appearance: LayerAppearance, finishById: Map<string
  * which is why it always carries "to be confirmed".
  */
 export const CUSTOM_PAINT = { metalness: 0, roughness: 0.6, clearcoat: 0 } as const;
+
+/** Apply one model-wide opacity multiplier without losing authored MTL alpha. */
+export function applyModelOpacity(material: THREE.Material, opacity: number): void {
+  const candidate = material as THREE.Material & { opacity?: number };
+  if (typeof candidate.opacity !== "number") return;
+  const original = material.userData.wincycModelOpacityOriginal as { opacity: number; transparent: boolean; depthWrite: boolean } | undefined;
+  const baseline = original ?? { opacity: candidate.opacity, transparent: material.transparent, depthWrite: material.depthWrite };
+  if (!original) material.userData.wincycModelOpacityOriginal = baseline;
+  const nextOpacity = baseline.opacity * Math.max(0, Math.min(1, opacity));
+  const nextTransparent = baseline.transparent || opacity < 1;
+  const nextDepthWrite = opacity < 1 ? false : baseline.depthWrite;
+  const programStateChanged = material.transparent !== nextTransparent;
+  candidate.opacity = nextOpacity;
+  material.transparent = nextTransparent;
+  material.depthWrite = nextDepthWrite;
+  if (programStateChanged) material.needsUpdate = true;
+}
 
 /** Own colour, same textures and physical/shader settings; never mutate a shared MTL. */
 export function materialWithColour(source: THREE.MeshPhysicalMaterial, hex: string, overrideZones = true): THREE.MeshPhysicalMaterial {
@@ -110,5 +133,30 @@ export function customPaintMaterial(hex: string): THREE.MeshPhysicalMaterial {
     clearcoat: CUSTOM_PAINT.clearcoat,
   });
   applyShaderPatches(material, {});
+  return material;
+}
+
+/** Apply a validated custom scalar to a layer-owned PBR material instance. */
+export function applyRoughnessOverride(material: THREE.MeshPhysicalMaterial, roughness: number | undefined): THREE.MeshPhysicalMaterial {
+  if (roughness !== undefined && Number.isFinite(roughness) && roughness >= 0 && roughness <= 1) material.roughness = roughness;
+  return material;
+}
+
+/** Apply a validated custom scalar to a layer-owned PBR material instance. */
+export function applyMetalnessOverride(material: THREE.MeshPhysicalMaterial, metalness: number | undefined): THREE.MeshPhysicalMaterial {
+  if (metalness !== undefined && Number.isFinite(metalness) && metalness >= 0 && metalness <= 1) material.metalness = metalness;
+  return material;
+}
+
+/** Apply a validated dielectric IOR to a layer-owned Three.js material. */
+export function applyIorOverride(material: THREE.MeshPhysicalMaterial, ior: number | undefined): THREE.MeshPhysicalMaterial {
+  if (ior !== undefined && Number.isFinite(ior) && ior >= 1 && ior <= 2.333) material.ior = ior;
+  return material;
+}
+
+/** Apply validated layer clearcoat controls to an owned physical material. */
+export function applyClearcoatOverrides(material: THREE.MeshPhysicalMaterial, clearcoat: number | undefined, roughness: number | undefined): THREE.MeshPhysicalMaterial {
+  if (clearcoat !== undefined && Number.isFinite(clearcoat) && clearcoat >= 0 && clearcoat <= 1) material.clearcoat = clearcoat;
+  if (roughness !== undefined && Number.isFinite(roughness) && roughness >= 0 && roughness <= 1) material.clearcoatRoughness = roughness;
   return material;
 }

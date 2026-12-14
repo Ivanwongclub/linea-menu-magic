@@ -25,6 +25,7 @@ test("versioned read contract rejects malformed or ambiguous product identity", 
   assert.equal(productAssetReadContractSchema.safeParse({ ...base, product: { ...base.product, library: "public", brandId: "brand-1" } }).success, false);
   assert.equal(productAssetReadContractSchema.safeParse({ ...base, product: { ...base.product, bindings: [...base.product.bindings, base.product.bindings[0]] } }).success, false);
   assert.equal(productAssetReadContractSchema.safeParse({ ...base, actor: { ...base.actor, kind: "anonymous", catalogueEditor: true } }).success, false);
+  assert.equal(productAssetReadContractSchema.safeParse({ ...base, actor: { ...base.actor, catalogueProductIds: ["public-1"] } }).success, false);
   assert.equal(productAssetReadContractSchema.safeParse({ ...base, product: { ...base.product, revisions: base.product.revisions.map((revision) => ({ ...revision, dependencyManifest: [{ name: "../private.mtl", role: "mtl", sha256: hash, byteLength: 1 }] })) } }).success, false);
 });
 
@@ -68,7 +69,7 @@ test("archived products cannot start new catalogue or Studio reads but remain el
   const archived = { ...base, product: { ...base.product, status: "archived" } };
   assert.equal(resolveProductAssetRead({ ...archived, purpose: "catalogue" }).status, "unavailable");
   assert.equal(resolveProductAssetRead(archived).status, "unavailable");
-  assert.equal(resolveProductAssetRead({ ...archived, purpose: "cms-preview", actor: { ...base.actor, kind: "staff", catalogueEditor: true } }).status, "model");
+  assert.equal(resolveProductAssetRead({ ...archived, purpose: "cms-preview", actor: { ...base.actor, kind: "staff", catalogueEditor: true, catalogueProductIds: ["public-1"] } }).status, "model");
 });
 
 test("requested formats resolve only their own validated, confirmed binding", () => {
@@ -81,8 +82,18 @@ test("requested formats resolve only their own validated, confirmed binding", ()
 test("CMS preview requires a catalogue editor or Super Admin", () => {
   const input = { ...base, purpose: "cms-preview", product: { ...base.product, status: "draft" } };
   assert.equal(resolveProductAssetRead(input).status, "unavailable");
-  assert.equal(resolveProductAssetRead({ ...input, actor: { ...base.actor, kind: "staff", catalogueEditor: true } }).status, "model");
+  assert.equal(resolveProductAssetRead({ ...input, actor: { ...base.actor, kind: "staff", catalogueEditor: true, catalogueProductIds: ["public-1"] } }).status, "model");
+  assert.equal(resolveProductAssetRead({ ...input, actor: { ...base.actor, kind: "staff", catalogueEditor: true, catalogueProductIds: ["other-product"] } }).status, "unavailable");
   assert.equal(resolveProductAssetRead({ ...input, actor: { ...base.actor, kind: "staff", superAdmin: true } }).status, "model");
+});
+
+test("catalogue editor CMS preview is limited to its assigned product and brand scope", () => {
+  const brandDraft = { ...base, purpose: "cms-preview", product: { ...base.product, id: "brand-draft", status: "draft", library: "brand", brandId: "brand-a", brandActive: true } };
+  const editor = { ...base.actor, kind: "staff", catalogueEditor: true, catalogueBrandIds: ["brand-a"] };
+  assert.equal(resolveProductAssetRead({ ...brandDraft, actor: editor }).status, "model");
+  assert.equal(resolveProductAssetRead({ ...brandDraft, product: { ...brandDraft.product, brandId: "brand-b" }, actor: editor }).status, "unavailable");
+  assert.equal(resolveProductAssetRead({ ...brandDraft, actor: { ...editor, catalogueBrandIds: [], catalogueProductIds: ["brand-draft"] } }).status, "model");
+  assert.equal(resolveProductAssetRead({ ...brandDraft, actor: { ...editor, catalogueEditor: false } }).status, "unavailable");
 });
 
 test("historical resolution pins the requested revision and reports degraded provenance", () => {

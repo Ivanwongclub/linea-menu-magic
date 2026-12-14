@@ -10,3 +10,31 @@
 .fl-preview-empty{display:grid;place-items:center;min-height:240px;padding:18px;text-align:center;color:var(--fl-muted)}
 .fl-shell button[aria-pressed=true]{border-color:#c5a18a}
 @media(max-width:800px){.fl-compare .fl-view{min-height:270px}}
+
+.fl-display-grid{display:grid;grid-template-columns:minmax(0,1fr);flex:none;min-height:280px;gap:8px}
+.fl-display-grid.fl-has-reference{grid-template-columns:minmax(0,1.35fr) minmax(190px,.75fr)}
+.fl-display-grid>.fl-views{min-height:280px}
+.fl-reference-pane{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:240px;padding:10px;background:#1c1f24;border:1px solid var(--fl-line);border-radius:4px;overflow:hidden}
+.fl-reference-image-wrap{display:grid;place-items:center;flex:none;height:clamp(180px,28vh,360px);min-height:180px;overflow:hidden;background:#f2f1ee;border-radius:3px}
+.fl-reference-image-wrap img{width:100%;height:min(240px,28vh);max-height:100%;object-fit:contain}
+.fl-reference-disclaimer{font-size:10px;color:#e8c9a8}
+.fl-reference-tools{display:grid;gap:8px;flex:none;background:#1c1f24;border:1px solid var(--fl-line);border-radius:4px;padding:10px}
+.fl-reference-heading{display:flex;align-items:start;justify-content:space-between;gap:10px}
+.fl-reference-tools label{display:grid;align-content:start;gap:4px}
+.fl-reference-actions,.fl-control-mode{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.fl-control-mode{position:sticky;top:-12px;z-index:2;background:var(--fl-panel);padding:4px 0}
+.fl-simple-controls{display:grid;gap:12px;padding:10px;border:1px solid var(--fl-line);border-radius:4px;background:#1c1f24}
+.fl-simple-controls input[type=color]{height:34px;width:100%}
+@media(max-width:1100px){.fl-display-grid.fl-has-reference{grid-template-columns:minmax(0,1.2fr) minmax(165px,.8fr)}}
+@media(max-width:800px){.fl-display-grid,.fl-display-grid.fl-has-reference{grid-template-columns:minmax(0,1fr)}.fl-reference-pane{min-height:260px}.fl-reference-image-wrap{height:clamp(220px,28vh,360px);min-height:220px}.fl-reference-tools .grid{grid-template-columns:minmax(0,1fr)}}
+
+.fl-shell.fl-preview-focus{position:fixed;inset:0;z-index:1000;height:100dvh;min-height:0;overflow:hidden}
+.fl-preview-focus .fl-header,.fl-preview-focus .fl-library,.fl-preview-focus .fl-inspector{display:none}
+.fl-preview-focus .fl-workspace{position:absolute;inset:0;display:block;min-height:0;background:var(--fl-bg)}
+.fl-preview-focus .fl-stage{position:absolute;inset:0;overflow:hidden;padding:0}
+.fl-preview-focus .fl-stage>*:not(.fl-display-grid){display:none!important}
+.fl-preview-focus .fl-display-grid{position:absolute;inset:0;display:block;min-height:0}
+.fl-preview-focus .fl-display-grid>.fl-views,.fl-preview-focus .fl-view{height:100%;min-height:0}
+.fl-preview-focus .fl-view>label,.fl-preview-focus .fl-reference-pane{display:none}
+.fl-preview-focus .fl-canvas{height:100%;min-height:0;border-radius:0}
+.fl-focus-exit{position:fixed;top:12px;right:12px;z-index:1001;background:rgba(34,37,43,.94)!important}

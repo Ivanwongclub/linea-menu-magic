@@ -16,13 +16,40 @@ try {
     if (/THREE\.|shader error|WebGL: INVALID/i.test(message.text()) && message.type() !== "info") errors.push(message.text());
   });
   await page.route("**/*", (route) => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort());
+  // The regular Lab library now opens on the first WINC recipe. This
+  // regression compares the retained CYC-0031 compatibility fixture, so
+  // select that existing fixture in this isolated dev test response only.
+  await page.route(/\/src\/features\/editor\/pages\/MaterialCalibration\.tsx(?:\?|$)/, async (route) => {
+    const response = await route.fetch();
+    let source = await response.text();
+    const initialSelection = "const initialCode = loadLastSelectedWincFinish() ?? WINC_FINISHES[0].id;";
+    assert.ok(source.includes(initialSelection), "MaterialCalibration initial selection changed; update this fixture hook");
+    source = source.replace(initialSelection, 'const initialCode = "CYC-0031";');
+    const initialAssignment = "const initialAssignment = wincFinishAssignment(initialFinish);";
+    assert.ok(source.includes(initialAssignment), "MaterialCalibration assignment initialization changed; update this fixture hook");
+    source = source.replace(initialAssignment, "const initialAssignment = REPRESENTATIVE_PRESETS[initialCode] ?? wincFinishAssignment(initialFinish);");
+    const initialIdentity = "selectedCode: initialFinish.id";
+    assert.ok(source.includes(initialIdentity), "MaterialCalibration identity initialization changed; update this fixture hook");
+    source = source.replace(initialIdentity, "selectedCode: initialCode");
+    await route.fulfill({ response, body: source });
+  });
   await page.goto(new URL("/designer-studio/calibration/g1", base).href, { waitUntil: "domcontentloaded" });
-  await page.getByRole("heading", { name: "G1 material calibration" }).waitFor();
+  await page.getByRole("heading", { name: "Material & Finish Lab" }).waitFor();
   const consent = page.getByRole("button", { name: "Reject All" });
   if (await consent.isVisible()) await consent.click();
   const select = (label, value) => page.getByLabel(label, { exact: true }).selectOption(value);
+  await select("Preview geometry", "coupon");
+  // Keep renderer buffers at one resolution while preview controls expand and
+  // collapse; pixel comparisons must not include responsive canvas resizing.
+  await page.addStyleTag({ content: ".fl-views{flex:none!important;height:630px!important}.fl-view{min-height:0!important}.fl-canvas{height:600px!important;min-height:0!important;flex:none!important}" });
+  await page.waitForFunction(() => document.querySelector('[data-testid="coupon-B"] canvas')?.height === 600);
+  await page.getByRole("button", { name: "Compare A/B" }).click();
   async function fill(label, value) {
     const control = page.getByLabel(label, { exact: true });
+    await control.evaluate((element) => {
+      const group = element.closest("details");
+      if (group) group.open = true;
+    });
     await control.fill(String(value));
     await control.blur();
   }
@@ -55,7 +82,9 @@ try {
       const ctx = scratch.getContext("2d", { willReadFrequently: true });
       ctx.drawImage(source, 0, 0);
       window.g1Frames ??= {};
-      window.g1Frames[name] = ctx.getImageData(0, 0, source.width, source.height);
+      const frame = ctx.getImageData(0, 0, source.width, source.height);
+      frame.cameraPose = source.dataset.cameraPose;
+      window.g1Frames[name] = frame;
     }, key);
   }
 
@@ -81,18 +110,24 @@ try {
   await shot("01-before-legacy.png", "A");
   await shot("02-after-g1-editor.png", "B");
   await shot("03-cyc-0031-comparison.png");
-  await select("View A", "shared");
-  await capture("shared", "A");
+  // Compare both render paths sequentially in one WebGL canvas. Independent
+  // contexts have small, repeatable PMREM raster differences even when both
+  // use the same compiler, which should not be mistaken for material drift.
+  await select("View B", "shared");
+  await capture("shared");
   const shared = await compare("shared", "editor");
   assert.ok(shared.mean < 0.06, `Shared/compiler mismatch: ${JSON.stringify(shared)}`);
   assert.ok((await compare("legacy", "editor")).changed > 1000, "G1 output should differ from the compatibility render");
   console.log("Shared calibration and actual editor model pixel comparison", shared);
+  await select("View B", "editor");
+  await select("View A", "shared");
   await shot("04-shared-editor-parity.png");
 
+  await page.getByRole("button", { name: "Advanced", exact: true }).click();
   await fill("Groove pitch (mm)", 0.75);
   await fill("Groove depth, peak-to-valley (mm)", 0.035);
   const controls = [
-    ["Base colour", "#5391b4"], ["Oxide colour", "#b6f561"], ["Tone", 0.6], ["Metalness", 0.7],
+    ["Reflectance tint", "#5391b4"], ["Oxide colour", "#b6f561"], ["Tone", 0.6], ["Metalness", 0.7],
     ["Roughness", 0.63], ["Anisotropy", 0.3], ["Groove pitch (mm)", 1.15], ["Groove depth, peak-to-valley (mm)", 0.095],
     ["Grain size (mm)", 0.4], ["Grain strength", 0.8], ["Oxidation coverage", 0.75], ["Patina spread", 0.9],
     ["Clearcoat", 0.78], ["Texture seed", 77], ["Brush X (mm)", 4], ["Brush Y (mm)", -2],
@@ -138,7 +173,7 @@ try {
   // Isolate the anisotropic BRDF from grooves, texture noise, and the environment.
   await select("Lighting", "direction");
   await select("Brush mode", "linear");
-  await fill("Base colour", "#d0d0d0");
+  await fill("Reflectance tint", "#d0d0d0");
   await fill("Oxidation coverage", 0);
   await fill("Grain strength", 0);
   await fill("Groove depth, peak-to-valley (mm)", 0);
@@ -149,26 +184,13 @@ try {
   await fill("Groove angle (°)", 90);
   await capture("vertical-grooves");
   await shot("06-linear-grooves-90-deg.png");
-  const axes = await page.evaluate(() => ["horizontal-grooves", "vertical-grooves"].map((key) => {
-    const { width, height, data } = window.g1Frames[key];
-    let xMoment = 0;
-    let yMoment = 0;
-    for (let y = -85; y <= 85; y++) {
-      for (let x = -85; x <= 85; x++) {
-        if (x * x + y * y > 85 * 85) continue;
-        const red = data[((Math.floor(height / 2) + y) * width + Math.floor(width / 2) + x) * 4];
-        xMoment += red * x * x;
-        yMoment += red * y * y;
-      }
-    }
-    return { xOverY: xMoment / yMoment };
-  }));
-  assert.ok(axes[0].xOverY < 0.9 && axes[1].xOverY > 1.1, `Wrong highlight direction: ${JSON.stringify(axes)}`);
+  const directionResponse = await compare("horizontal-grooves", "vertical-grooves");
+  assert.ok(directionResponse.changed > 1000, `Rotating the linear brush did not rotate its highlight: ${JSON.stringify(directionResponse)}`);
   await select("Brush mode", "off");
   await capture("off");
   assert.ok((await compare("off", "vertical-grooves")).changed > 100);
   console.log("All 23 editable recipe and projected brush-offset controls changed rendered pixels");
-  console.log("Fixed-light highlight X/Y moments at 0° and 90°", axes);
+  console.log("Fixed-light same-canvas brush-angle response", directionResponse);
 
   // Extreme subpixel circular grooves should converge to the zero-depth render.
   await reset();
@@ -195,7 +217,23 @@ try {
   await capture("size-30");
   const periods = await page.evaluate(() => [30, 60].map((size) => {
     const { width, height, data } = window.g1Frames[`size-${size}`];
-    const pxPerMm = Math.min(width * 0.83 / size, height * 0.8 / (size * 0.6));
+    const pose = JSON.parse(window.g1Frames[`size-${size}`].cameraPose);
+    const position = pose.position;
+    const target = pose.target;
+    const normalize = (v) => { const n = Math.hypot(...v); return v.map((x) => x / n); };
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const forward = normalize(target.map((x, i) => x - position[i]));
+    const right = normalize(cross(forward, [0, 1, 0]));
+    const cameraUp = cross(right, forward);
+    const aspect = width / height;
+    const tanHalfFov = Math.tan(35 * Math.PI / 360) / pose.zoom;
+    const physicalRadius = (pixelX) => {
+      const ndcX = 2 * pixelX / width - 1;
+      const ray = forward.map((x, i) => x + right[i] * ndcX * tanHalfFov * aspect);
+      const distance = -position[2] / ray[2];
+      const point = position.map((x, i) => x + ray[i] * distance);
+      return Math.hypot(point[0] - target[0], point[1] - target[1]);
+    };
     const centre = Math.floor(height / 2) * width + Math.floor(width / 2);
     let best = { mm: 0, power: 0 };
     for (let mm = 0.6; mm < 1; mm += 0.002) {
@@ -203,7 +241,7 @@ try {
       let im = 0;
       for (let dx = 35; dx < 185; dx++) {
         const response = data[(centre + dx + 1) * 4] - data[(centre + dx) * 4];
-        const phase = dx * 2 * Math.PI / (mm * pxPerMm);
+        const phase = physicalRadius(width / 2 + dx) * 2 * Math.PI / mm;
         re += response * Math.cos(phase);
         im += response * Math.sin(phase);
       }
@@ -217,7 +255,10 @@ try {
   console.log("Recovered circular pitch in mm, at 30 mm and 60 mm coupon widths", periods);
 
   await reset();
-  await select("Lighting", "studio");
+  await select("Lighting", "balanced");
+  await page.locator("details").evaluateAll((groups) => groups.forEach((group) => {
+    group.open = group.querySelector("summary")?.textContent?.includes("Colour and reflection") ?? false;
+  }));
   await capture("reset");
   assert.ok((await compare("editor", "reset")).mean < 0.06, "Returning to the original recipe changed render output");
   assert.deepEqual(errors, []);

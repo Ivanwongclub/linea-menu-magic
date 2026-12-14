@@ -27,6 +27,13 @@ export interface ZoneStyle {
   colorHex: string;
   metalness: number;
   roughness: number;
+  /** Linear coverage for the selected surface region; absent means opaque. */
+  opacity?: number;
+  /** Optional zone dielectric IOR; absent keeps the material's effective IOR. */
+  ior?: number;
+  /** Optional zone coating layer; absent keeps the material's effective clearcoat. */
+  clearcoat?: number;
+  clearcoatRoughness?: number;
   /** Colour-only zones inherit each mesh's physical material. */
   preserveMaterial?: boolean;
   preserveColour?: boolean;
@@ -101,6 +108,12 @@ function zonePatch(shader: Shader, zones: ZoneStyle[]): void {
   uniforms.zoneColor = { value: zones.map((z) => new THREE.Color(z.colorHex)) };
   uniforms.zoneMetalness = { value: zones.map((z) => z.metalness) };
   uniforms.zoneRoughness = { value: zones.map((z) => z.roughness) };
+  uniforms.zoneOpacity = { value: zones.map((z) => z.opacity ?? 1) };
+  uniforms.zoneIor = { value: zones.map((z) => z.ior ?? 1.5) };
+  uniforms.zoneHasIor = { value: zones.map((z) => z.ior === undefined ? 0 : 1) };
+  uniforms.zoneClearcoat = { value: zones.map((z) => z.clearcoat ?? 0) };
+  uniforms.zoneClearcoatRoughness = { value: zones.map((z) => z.clearcoatRoughness ?? 0) };
+  uniforms.zoneHasClearcoat = { value: zones.map((z) => z.clearcoat === undefined ? 0 : 1) };
   uniforms.zonePreserveMaterial = { value: zones.map((z) => z.preserveMaterial ? 1 : 0) };
   uniforms.zonePreserveColour = { value: zones.map(z => z.preserveColour ? 1 : 0) };
   uniforms.zoneIsPlane = { value: zones.map(z => z.plane ? 1 : 0) };
@@ -114,6 +127,12 @@ function zonePatch(shader: Shader, zones: ZoneStyle[]): void {
   const declarations = `uniform vec3 zoneColor[ ${zones.length} ];
 uniform float zoneMetalness[ ${zones.length} ];
 uniform float zoneRoughness[ ${zones.length} ];
+uniform float zoneOpacity[ ${zones.length} ];
+uniform float zoneIor[ ${zones.length} ];
+uniform float zoneHasIor[ ${zones.length} ];
+uniform float zoneClearcoat[ ${zones.length} ];
+uniform float zoneClearcoatRoughness[ ${zones.length} ];
+uniform float zoneHasClearcoat[ ${zones.length} ];
 uniform float zonePreserveMaterial[ ${zones.length} ];
 uniform float zonePreserveColour[ ${zones.length} ];
 uniform float zoneIsPlane[ ${zones.length} ];
@@ -133,9 +152,51 @@ varying vec3 vWincycZoneWorld;`;
 for ( int zone = 0; zone < ${zones.length}; zone ++ ) {
   if ( zoneIsPlane[ zone ] > 0.5 && dot( vec4( vWincycZoneWorld, 1.0 ), zonePlane[ zone ] ) >= 0.0 && float( zone + 1 ) > wincycZoneSlot ) wincycZoneSlot = float( zone + 1 );
 }`;
-  shader.fragmentShader = after(shader.fragmentShader, "color_fragment", planeSlots + "\n" + pick("diffuseColor.rgb", "zoneColor"));
+  shader.fragmentShader = after(shader.fragmentShader, "color_fragment", planeSlots + "\n" + pick("diffuseColor.rgb", "zoneColor") + `
+if ( wincycZoneSlot > 0.5 ) {
+	for ( int zone = 0; zone < ${zones.length}; zone ++ ) {
+		if ( zone == int( wincycZoneSlot + 0.5 ) - 1 ) diffuseColor.a *= zoneOpacity[ zone ];
+	}
+}`);
   shader.fragmentShader = after(shader.fragmentShader, "roughnessmap_fragment", pick("roughnessFactor", "zoneRoughness", true));
   shader.fragmentShader = after(shader.fragmentShader, "metalnessmap_fragment", pick("metalnessFactor", "zoneMetalness", true));
+  shader.fragmentShader = after(shader.fragmentShader, "lights_physical_fragment", `
+if ( wincycZoneSlot > 0.5 ) {
+	for ( int zone = 0; zone < ${zones.length}; zone ++ ) {
+		if ( zone == int( wincycZoneSlot + 0.5 ) - 1 && zoneHasIor[ zone ] > 0.5 ) {
+			material.ior = zoneIor[ zone ];
+			float wincycSpecularIntensityFactor = 1.0;
+			vec3 wincycSpecularColorFactor = vec3( 1.0 );
+			#ifdef USE_SPECULAR
+				wincycSpecularIntensityFactor = specularIntensity;
+				wincycSpecularColorFactor = specularColor;
+				#ifdef USE_SPECULAR_COLORMAP
+					wincycSpecularColorFactor *= texture2D( specularColorMap, vSpecularColorMapUv ).rgb;
+				#endif
+				#ifdef USE_SPECULAR_INTENSITYMAP
+					wincycSpecularIntensityFactor *= texture2D( specularIntensityMap, vSpecularIntensityMapUv ).a;
+				#endif
+			#endif
+			// Three r162 omits USE_SPECULAR for the default dielectric (white F0 tint,
+			// intensity 1). IOR still controls that path's F0, so recalculate it in
+			// both the default and explicitly tinted branches.
+			material.specularColor = mix( min( pow2( ( material.ior - 1.0 ) / ( material.ior + 1.0 ) ) * wincycSpecularColorFactor, vec3( 1.0 ) ) * wincycSpecularIntensityFactor, diffuseColor.rgb, metalnessFactor );
+		}
+	}
+}`);
+  shader.fragmentShader = after(shader.fragmentShader, "lights_physical_fragment", `
+#ifdef USE_CLEARCOAT
+if ( wincycZoneSlot > 0.5 ) {
+	for ( int zone = 0; zone < ${zones.length}; zone ++ ) {
+		if ( zone == int( wincycZoneSlot + 0.5 ) - 1 && zoneHasClearcoat[ zone ] > 0.5 ) {
+			material.clearcoat = saturate( zoneClearcoat[ zone ] );
+			material.clearcoatRoughness = max( zoneClearcoatRoughness[ zone ], 0.0525 );
+			material.clearcoatRoughness += geometryRoughness;
+			material.clearcoatRoughness = min( material.clearcoatRoughness, 1.0 );
+		}
+	}
+}
+#endif`);
 }
 
 /**
@@ -147,9 +208,28 @@ export function applyShaderPatches(material: THREE.MeshPhysicalMaterial, options
   const twoTone = !!options.twoTone;
   const brush = options.brush ?? null;
   const zones = options.zones?.length ? options.zones.slice(0, MAX_ZONES) : null;
+  const hasPositiveZoneClearcoat = !!zones?.some(zone => Number.isFinite(zone.clearcoat) && (zone.clearcoat as number) > 0);
+  const ownsClearcoatDefine = material.userData.wincycZoneClearcoatDefine === true;
+  if (hasPositiveZoneClearcoat && !material.defines?.USE_CLEARCOAT) {
+    material.defines = { ...material.defines, USE_CLEARCOAT: "" };
+    material.userData.wincycZoneClearcoatDefine = true;
+    material.needsUpdate = true;
+  } else if (!hasPositiveZoneClearcoat && ownsClearcoatDefine) {
+    const defines = { ...material.defines };
+    delete defines.USE_CLEARCOAT;
+    material.defines = Object.keys(defines).length ? defines : undefined;
+    material.userData.wincycZoneClearcoatDefine = false;
+    material.needsUpdate = true;
+  }
+  const priorBlend = material.userData.wincycOriginalBlend as { transparent: boolean; depthWrite: boolean } | undefined;
+  const originalBlend = priorBlend ?? { transparent: material.transparent, depthWrite: material.depthWrite };
+  material.userData = { ...material.userData, wincycOriginalBlend: originalBlend };
+  const hasTranslucentZone = !!zones?.some(zone => Number.isFinite(zone.opacity) && (zone.opacity as number) < 1);
+  material.transparent = originalBlend.transparent || hasTranslucentZone;
+  material.depthWrite = hasTranslucentZone ? false : originalBlend.depthWrite;
   material.userData = { ...material.userData, shaderPatch: options };
   const hasGradient = !!options.gradient || !!zones?.some(zone => zone.gradient);
-  const features = [twoTone ? "two-tone" : null, brush ? `brush-${brush}` : null, zones ? `zones-${zones.length}` : null, options.gradient ? "gradient" : null, zones?.some(zone => zone.gradient) ? `zone-gradients-${zones.map(zone => zone.gradient ? 1 : 0).join("")}` : null, hasGradient && zones ? `gradient-masks-${zones.map(zone => zone.preserveColour ? 1 : 0).join("")}` : null].filter(Boolean) as string[];
+  const features = [twoTone ? "two-tone" : null, brush ? `brush-${brush}` : null, zones ? `zones-${zones.length}` : null, hasPositiveZoneClearcoat ? "zone-clearcoat" : null, options.gradient ? "gradient" : null, zones?.some(zone => zone.gradient) ? `zone-gradients-${zones.map(zone => zone.gradient ? 1 : 0).join("")}` : null, hasGradient && zones ? `gradient-masks-${zones.map(zone => zone.preserveColour ? 1 : 0).join("")}` : null].filter(Boolean) as string[];
   if (features.length === 0) {
     material.onBeforeCompile = () => undefined;
     material.customProgramCacheKey = () => "wincyc:plain";

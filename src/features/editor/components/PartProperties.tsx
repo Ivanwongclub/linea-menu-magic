@@ -5,6 +5,7 @@ import { selectHiddenGroups, useEditorStore } from "../store/useEditorStore";
 import { usePartAppearance } from "../hooks/usePartAppearance";
 import { getLocalModelColours } from "../lib/localModelAppearance";
 import { AppearanceControl } from "./branding/AppearanceControl";
+import { ScopedMaterialOverrides } from "./branding/ScopedMaterialOverrides";
 import { CopyPartStyleButton } from "./CopyPartStyleButton";
 import { partDisplayName } from "../lib/partNames";
 import { matchesPart } from "../lib/modelParts";
@@ -25,6 +26,7 @@ export function PartProperties({ index, preview = false }: { index: number; prev
   const isolatedPartIndex = useEditorStore((s) => s.isolatedPartIndex);
   const toggleIsolatePart = useEditorStore((s) => s.toggleIsolatePart);
   const localModel = useEditorStore((s) => s.localModel);
+  const hasAssignedModelFinish = useEditorStore((s) => !!s.recipe.finish_id);
   const partNames = useEditorStore((s) => s.recipe.part_names);
 
   const group = report?.groups.find((g) => g.index === index);
@@ -43,7 +45,7 @@ export function PartProperties({ index, preview = false }: { index: number; prev
         <div className="flex items-baseline justify-between gap-2">
           <dt className="uppercase tracking-[0.12em] text-muted-foreground">{t("editor.parts.name")}</dt>
           <dd className="min-w-0 truncate text-foreground" data-testid="part-properties-name">
-            {partDisplayName(index, group.name, partNames)}
+            {partDisplayName(index, group.name, preview ? {} : partNames)}
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-2">
@@ -64,7 +66,7 @@ export function PartProperties({ index, preview = false }: { index: number; prev
         </div>
       )}
 
-      <CopyPartStyleButton index={index} />
+      {!preview && <CopyPartStyleButton index={index} />}
 
       <button
         type="button"
@@ -94,7 +96,9 @@ export function PartProperties({ index, preview = false }: { index: number; prev
         {t(isolating ? "editor.parts.showAll" : "editor.parts.isolate")}
       </button>
 
-      {(localModel || report?.hasSourceAppearance) && (
+      {preview && <p className="text-[11px] leading-relaxed text-muted-foreground" data-testid="alternate-part-preview-note">{t("editor.format.alternateRegionReadOnly")}</p>}
+
+      {!preview && (localModel || report?.hasSourceAppearance || hasAssignedModelFinish) && (
         <div className="space-y-2 border-t border-border pt-2" data-testid="part-appearance" data-index={index}>
           <AppearanceControl
             ownerId={`part-${index}`}
@@ -102,6 +106,7 @@ export function PartProperties({ index, preview = false }: { index: number; prev
             modes={["part", "plated", "paint"]}
             onChange={changeAppearance}
           />
+          <ScopedMaterialOverrides id={`part-${index}`} appearance={appearance} onChange={next => changeAppearance(next, false)} />
           <div className="flex flex-wrap gap-2" aria-label={t("editor.panel.colour")}>
             {getLocalModelColours(language).map((colour) => (
               <button

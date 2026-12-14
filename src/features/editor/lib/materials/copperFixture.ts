@@ -1,7 +1,7 @@
 import { Float32BufferAttribute, Shape, ShapeGeometry } from "three";
-import { derivePlatedMaterial, METAL_F0 } from "../../../finishes/metalReflectance";
+import { derivePlatedMaterial, METAL_F0 } from "../../../finishes/metalReflectance.ts";
 import type { FinishMaterialInput } from "../finishMaterial";
-import { materialAssignmentSchema, type MaterialRecipe } from "./recipe";
+import { materialAssignmentSchema, type MaterialRecipe } from "./recipe.ts";
 
 export const COPPER_CODE = "CYC-0031";
 export const COPPER_TITLE = "HP CIRCLE BRUSHED ANTI COPPER";
@@ -24,9 +24,12 @@ export const COPPER_RECIPE: MaterialRecipe = {
   grooveDepth: 0.003,
   grainSize: 0.12,
   grainStrength: 0.2,
+  microRoughness: 0,
   oxideCoverage: 0.2,
+  patinaMode: "linearBlend",
   oxideOrigin: [0, 0],
   patinaSpread: 0.3,
+  patinaMorphology: 0,
   patinaMask: "edge",
   clearcoat: 0,
   coatRoughness: 0.15,

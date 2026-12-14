@@ -2,7 +2,7 @@
 // Run: node --test "scripts/e2e-local/unit/*.test.mjs"
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SNAPSHOT_VERSION, buildSnapshot } from "../../../src/features/editor/lib/versionSnapshot.ts";
+import { SNAPSHOT_VERSION, buildSnapshot, isVersionSnapshot, sha256Hex, verifySnapshotModelBinding } from "../../../src/features/editor/lib/versionSnapshot.ts";
 
 const product = {
   id: "p1",
@@ -39,6 +39,36 @@ const finish = {
 
 const variant = { id: "v1", size_label: null, size_ligne: 24, size_primary_mm: 15.2 };
 const savedAt = "2026-09-23T10:00:00.000Z";
+
+test("version snapshot validation accepts generated data and rejects malformed renderer inputs", () => {
+  const snapshot = buildSnapshot({
+    product,
+    finish,
+    sizeVariant: variant,
+    colour: null,
+    baseGradient: { from: "#003366", to: "#80B3E6", angle: 45, midpoint: 0.4, brightness: { colour: "#0066CC", from: -50, to: 50 } },
+    partColours: { "1": "#AABBCC" },
+    paintGroups: [{ id: "g1", name: "Group 1", members: [{ kind: "part", id: "0" }], colour_hex: "#112233" }],
+    savedAt,
+  });
+  assert.equal(isVersionSnapshot(snapshot), true);
+
+  const badMaterial = structuredClone(snapshot);
+  badMaterial.finish.material.metalness = Number.NaN;
+  assert.equal(isVersionSnapshot(badMaterial), false);
+
+  const badGradient = structuredClone(snapshot);
+  badGradient.base_gradient.angle = Infinity;
+  assert.equal(isVersionSnapshot(badGradient), false);
+
+  const badPartColour = structuredClone(snapshot);
+  badPartColour.part_colours["1"] = "red";
+  assert.equal(isVersionSnapshot(badPartColour), false);
+
+  const badDependency = structuredClone(snapshot);
+  badDependency.model.dependencies = [{ storage_path: "", sha256: "not-a-hash" }];
+  assert.equal(isVersionSnapshot(badDependency), false);
+});
 
 test("saved versions freeze nested brightness settings for whole models, parts and groups", () => {
   const gradient = { from: "#003366", to: "#80B3E6", angle: 0, midpoint: 0.5, brightness: { colour: "#0066CC", from: -50, to: 50 } };
@@ -94,8 +124,48 @@ test("a version freezes the product, the finish's material and the model's scale
     scale_factor: 0.42,
     scale_status: "confirmed",
     scale_reference_variant_id: "v1",
+    scale_reference_size_primary_mm: 15.2,
     branding_group_indices: [3, 7],
   });
+});
+
+test("model-byte fingerprint uses lowercase SHA-256 and can pin an active alternate format", async () => {
+  const bytes = new TextEncoder().encode("abc");
+  const sha256 = await sha256Hex(bytes.buffer);
+  assert.equal(sha256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  const snap = buildSnapshot({
+    product,
+    finish,
+    sizeVariant: variant,
+    colour: null,
+    modelBinding: { storage_path: "models/p1/alternate.glb", scale_factor: 1000, sha256, scale_reference_size_primary_mm: 15.2 },
+    savedAt,
+  });
+  assert.deepEqual(snap.model, {
+    storage_path: "models/p1/alternate.glb",
+    sha256,
+    scale_factor: 1000,
+    scale_status: "confirmed",
+    scale_reference_variant_id: "v1",
+    scale_reference_size_primary_mm: 15.2,
+    branding_group_indices: [3, 7],
+  });
+});
+
+test("historical model binding verification rejects missing, changed and mismatched file identity", () => {
+  const snap = buildSnapshot({
+    product,
+    finish,
+    sizeVariant: variant,
+    colour: null,
+    modelBinding: { storage_path: "models/p1/old.obj", scale_factor: 0.42, sha256: "a".repeat(64), scale_reference_size_primary_mm: 15.2 },
+    savedAt,
+  });
+  assert.equal(verifySnapshotModelBinding(snap, { storage_path: "models/p1/old.obj", scale_factor: 0.42, sha256: "a".repeat(64) }).ok, true);
+  assert.match(verifySnapshotModelBinding(snap, { storage_path: "models/p1/old.obj", scale_factor: 0.42, sha256: null }).reason, /fingerprint/i);
+  assert.match(verifySnapshotModelBinding(snap, { storage_path: "models/p1/new.obj", scale_factor: 0.42, sha256: "a".repeat(64) }).reason, /binding differs/i);
+  assert.match(verifySnapshotModelBinding(snap, { storage_path: "models/p1/old.obj", scale_factor: 1, sha256: "a".repeat(64) }).reason, /binding differs/i);
+  assert.match(verifySnapshotModelBinding(snap, { storage_path: "models/p1/old.obj", scale_factor: 0.42, sha256: "b".repeat(64) }).reason, /bytes no longer match/i);
 });
 
 test("the snapshot is a copy: mutating the product afterwards does not move it", () => {

@@ -4,7 +4,7 @@
 // Run: node --test "scripts/e2e-local/unit/*.test.mjs"
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DISPLAY_DP, keyStep, stepValue } from "../../../src/features/editor/components/controls/precision.ts";
+import { DISPLAY_DP, UNIT_SUFFIX, keyStep, stepValue } from "../../../src/features/editor/components/controls/precision.ts";
 import { layoutRulerLabels, rectsOverlap } from "../../../src/features/editor/lib/rulerLabelLayout.ts";
 
 test("C3 key steps: mm 0.01 / Shift 0.1 / Alt 0.001; degrees 0.1 / 1 / 0.01", () => {
@@ -23,6 +23,13 @@ test("a key step leaves no binary noise, and unrounded values survive", () => {
   assert.equal(stepValue(3.63, 0.01), 3.64);
   assert.equal(stepValue(4, 0.001), 4.001);
   assert.equal(stepValue(1.2345, 0.1), 1.3345);
+});
+
+test("dimensionless material ratios display without a unit and retain useful IOR precision", () => {
+  assert.equal(UNIT_SUFFIX.ratio, "");
+  assert.deepEqual(DISPLAY_DP.ratio, { rest: 2, focused: 3 });
+  assert.equal(keyStep("ratio", { shiftKey: false, altKey: false }), 0.01);
+  assert.equal(keyStep("ratio", { shiftKey: false, altKey: true }), 0.001);
 });
 
 const line = (a, b, width = 90, height = 20) => ({ a, b, width, height });

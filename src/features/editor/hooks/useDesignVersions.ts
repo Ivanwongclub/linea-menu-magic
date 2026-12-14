@@ -123,12 +123,11 @@ export function useSaveVersion(designId: string | null, userId: string | null) {
 }
 
 /**
- * Reload: the version's stored recipe, read forward by `normalizeRecipe` like
- * any other stored recipe. The snapshot is not read here — it is what the
- * version *was*, and reloading puts the buyer back in the live editor.
+ * Load the immutable recipe and snapshot together. Callers must validate the
+ * snapshot bindings before changing the live Editor state.
  */
-export async function fetchVersionRecipe(versionId: string): Promise<DraftRecipe> {
-  const { data, error } = await supabase.from("design_versions").select("recipe").eq("id", versionId).single();
+export async function fetchVersion(versionId: string, designId: string): Promise<{ recipe: DraftRecipe; snapshot: unknown }> {
+  const { data, error } = await supabase.from("design_versions").select("recipe, snapshot").eq("id", versionId).eq("design_id", designId).single();
   if (error) throw new Error(error.message);
-  return normalizeRecipe(data.recipe);
+  return { recipe: normalizeRecipe(data.recipe), snapshot: data.snapshot };
 }

@@ -123,6 +123,18 @@ export interface LayerAppearance {
   /** Colour tint independent of the layer/zone's material. */
   colour_hex?: string;
   gradient?: ColourGradient;
+  /** Custom surface opacity (0–1); setting it clears active official finish identity. */
+  opacity_override?: number;
+  /** Custom linear-roughness value (0–1); setting it clears active official finish identity. */
+  roughness_override?: number;
+  /** Custom linear-metalness value (0–1); setting it clears active official finish identity. */
+  metalness_override?: number;
+  /** Custom dielectric index of refraction (1–2.333); setting it clears active official finish identity. */
+  ior_override?: number;
+  /** Custom clearcoat amount (0–1); setting it clears active official finish identity. */
+  clearcoat_override?: number;
+  /** Custom clearcoat roughness (0–1); meaningful only while clearcoat is above zero. */
+  clearcoat_roughness_override?: number;
 }
 
 export const DEFAULT_APPEARANCE: LayerAppearance = { mode: "part", finish_id: null, custom: null };
@@ -199,12 +211,16 @@ export interface Zone {
 
 export interface DraftRecipe {
   recipe_version: 3;
+  /** Immutable named version whose render snapshot currently backs this draft, if any. */
+  source_version_id?: string;
   size_variant_id: string | null;
   finish_id: string | null;
   colour_id: string | null;
   base_colour?: BaseColour;
   /** Independent model colour; absent keeps the selected material's authored colour. */
   base_colour_hex?: string;
+  /** Uniform opacity multiplier for the complete product model; absent means fully opaque. */
+  base_opacity?: number;
   /** Independent colour per source mesh index; shared MTLs remain untouched. */
   part_colours?: Record<string, string>;
   /** Targets whose colour the eyedropper, bucket, and sliders must not change. `all` is the whole model. */
@@ -308,10 +324,12 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
   const paintGroups = normalizePaintGroups(raw.paint_groups, new Set(stored.map(layer => layer.id)));
   return {
     recipe_version: RECIPE_VERSION,
+    ...(typeof raw.source_version_id === "string" && raw.source_version_id.length > 0 && raw.source_version_id.length <= 80 ? { source_version_id: raw.source_version_id } : {}),
     size_variant_id: id(raw.size_variant_id),
     finish_id: id(raw.finish_id),
     colour_id: id(raw.colour_id),
     ...(baseHex ? { base_colour_hex: baseHex } : {}),
+    ...(typeof raw.base_opacity === "number" && Number.isFinite(raw.base_opacity) && raw.base_opacity >= 0 && raw.base_opacity < 1 ? { base_opacity: raw.base_opacity } : {}),
     ...(isRecord(raw.part_colours) ? { part_colours: Object.fromEntries(Object.entries(raw.part_colours).flatMap(([index, value]) => /^(0|[1-9]\d*)$/.test(index) && typeof value === "string" && normalizeHex(value) ? [[index, normalizeHex(value)!]] : [])) } : {}),
     ...(() => { const locks = Array.isArray(raw.colour_locks) ? [...new Set((raw.colour_locks as unknown[]).filter((item): item is string => typeof item === "string" && /^(all|(part|layer|zone|group):[\w-]+)$/.test(item)))].slice(0, 64) : []; return locks.length ? { colour_locks: locks } : {}; })(),
     ...(normalizeGradient(raw.base_gradient) ? { base_gradient: normalizeGradient(raw.base_gradient)! } : {}),
@@ -341,7 +359,11 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
 export function upgradeLayer(layer: Layer): Layer {
   const { relief, appearance } = reconcileAppearance(layerRelief(layer), layerAppearance(layer), "relief");
   const opacity = layerOpacity(layer);
-  const next: Layer = { ...layer, relief, appearance: normalizeAppearanceColour(appearance), fill: null };
+  const normalizedAppearance = normalizeAppearanceColour(appearance);
+  // Material opacity is a part/zone property; layer opacity remains the
+  // existing independent layer-level field.
+  delete normalizedAppearance.opacity_override;
+  const next: Layer = { ...layer, relief, appearance: normalizedAppearance, fill: null };
   if (opacity < 1) next.opacity = opacity;
   else delete next.opacity;
   return next;
@@ -349,11 +371,34 @@ export function upgradeLayer(layer: Layer): Layer {
 
 function normalizeAppearanceColour(appearance: LayerAppearance): LayerAppearance {
   const next = { ...appearance };
-  const sourceId = typeof appearance.source_finish_id === "string" && appearance.source_finish_id.trim().length > 0 && appearance.source_finish_id.length <= 200
-    ? appearance.source_finish_id.trim()
+  const opacity = appearance.opacity_override;
+  if (typeof opacity === "number" && Number.isFinite(opacity) && opacity >= 0 && opacity <= 1) next.opacity_override = opacity;
+  else delete next.opacity_override;
+  const roughness = appearance.roughness_override;
+  if (typeof roughness === "number" && Number.isFinite(roughness) && roughness >= 0 && roughness <= 1) next.roughness_override = roughness;
+  else delete next.roughness_override;
+  const metalness = appearance.metalness_override;
+  if (typeof metalness === "number" && Number.isFinite(metalness) && metalness >= 0 && metalness <= 1) next.metalness_override = metalness;
+  else delete next.metalness_override;
+  const ior = appearance.ior_override;
+  if (typeof ior === "number" && Number.isFinite(ior) && ior >= 1 && ior <= 2.333) next.ior_override = ior;
+  else delete next.ior_override;
+  const clearcoat = appearance.clearcoat_override;
+  if (typeof clearcoat === "number" && Number.isFinite(clearcoat) && clearcoat >= 0 && clearcoat <= 1) next.clearcoat_override = clearcoat;
+  else delete next.clearcoat_override;
+  const clearcoatRoughness = appearance.clearcoat_roughness_override;
+  if (typeof clearcoatRoughness === "number" && Number.isFinite(clearcoatRoughness) && clearcoatRoughness >= 0 && clearcoatRoughness <= 1) next.clearcoat_roughness_override = clearcoatRoughness;
+  else delete next.clearcoat_roughness_override;
+  if ((next.opacity_override !== undefined || next.roughness_override !== undefined || next.metalness_override !== undefined || next.ior_override !== undefined || next.clearcoat_override !== undefined || next.clearcoat_roughness_override !== undefined) && next.finish_id && next.mode !== "part") {
+    next.source_finish_id = next.finish_id;
+    next.source_finish_mode = next.mode;
+    next.finish_id = null;
+  }
+  const sourceId = typeof next.source_finish_id === "string" && next.source_finish_id.trim().length > 0 && next.source_finish_id.length <= 200
+    ? next.source_finish_id.trim()
     : null;
-  const sourceMode = appearance.source_finish_mode;
-  if (!appearance.finish_id && sourceId && (sourceMode === "plated" || sourceMode === "paint" || sourceMode === "printed")) {
+  const sourceMode = next.source_finish_mode;
+  if (!next.finish_id && sourceId && (sourceMode === "plated" || sourceMode === "paint" || sourceMode === "printed")) {
     next.source_finish_id = sourceId;
     next.source_finish_mode = sourceMode;
   } else {
@@ -481,6 +526,12 @@ function cloneAppearance(appearance: LayerAppearance): LayerAppearance {
     ...(appearance.source_finish_mode ? { source_finish_mode: appearance.source_finish_mode } : {}),
     ...(appearance.colour_hex ? { colour_hex: appearance.colour_hex } : {}),
     ...(appearance.gradient ? { gradient: { ...appearance.gradient, ...(appearance.gradient.brightness ? { brightness: { ...appearance.gradient.brightness } } : {}) } } : {}),
+    ...(appearance.opacity_override !== undefined ? { opacity_override: appearance.opacity_override } : {}),
+    ...(appearance.roughness_override !== undefined ? { roughness_override: appearance.roughness_override } : {}),
+    ...(appearance.metalness_override !== undefined ? { metalness_override: appearance.metalness_override } : {}),
+    ...(appearance.ior_override !== undefined ? { ior_override: appearance.ior_override } : {}),
+    ...(appearance.clearcoat_override !== undefined ? { clearcoat_override: appearance.clearcoat_override } : {}),
+    ...(appearance.clearcoat_roughness_override !== undefined ? { clearcoat_roughness_override: appearance.clearcoat_roughness_override } : {}),
   };
 }
 

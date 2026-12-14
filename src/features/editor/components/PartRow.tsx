@@ -56,7 +56,7 @@ export function PartRow({
       className={cn(
         "flex items-center gap-2 border-b border-l-2 border-border px-2",
         selected ? "border-l-foreground bg-secondary" : "border-l-transparent",
-        hovered && "border-l-blue-600 bg-blue-50 text-blue-700",
+        hovered && "border-l-foreground/50 bg-secondary/70 text-foreground",
         isDragging && "opacity-40",
       )}
       data-testid={testId}

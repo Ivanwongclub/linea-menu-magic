@@ -1,3 +1,5 @@
+export interface CalibrationFinish { code: string; name: string; hex: string }
+
 export const calibrationCatalogue = [
   {
     "code": "CYC-0001",
@@ -674,4 +676,4 @@ export const calibrationCatalogue = [
     "name": "ECO SPECKLE BLACK COPPER",
     "hex": "#0D1B25"
   }
-] as const;
+] as const satisfies readonly CalibrationFinish[];

@@ -16,7 +16,7 @@ import { isLogoLayer } from "../lib/recipe";
  * Outline edits the *current* part or branding layer only.
  * Finish/colour stay in appearance; this module never writes the recipe.
  */
-export function OutlineModule() {
+export function OutlineModule({ alternateModel = false }: { alternateModel?: boolean }) {
   const { t } = useI18n();
   const partIndex = useEditorStore(selectSelectedPartIndex);
   const layerId = useEditorStore(selectSelectedLayerId);
@@ -49,6 +49,10 @@ export function OutlineModule() {
   };
 
   const settings = target?.settings ?? DEFAULT_OUTLINE;
+
+  if (alternateModel && target?.kind === "part") {
+    return <div data-testid="outline-module" data-readonly="true" className="border border-border p-3 text-xs leading-relaxed text-muted-foreground">{t("editor.format.alternateRegionReadOnly")}</div>;
+  }
 
   return (
     <div data-testid="outline-module" data-target={target ? `${target.kind}:${target.id}` : undefined} className="space-y-3">

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import type { AppLanguage } from "@/features/i18n/translations";
@@ -118,6 +118,20 @@ async function fetchById(id: string): Promise<Row | null> {
   return data as Row | null;
 }
 
+const EDITOR_PRODUCT_MODEL_PAGE_SIZE = 250;
+
+async function fetchPublicProductsWithModels(from: number): Promise<Row[]> {
+  const { data, error } = await supabase.from("products")
+    .select(EDITOR_PRODUCT_SELECT)
+    .eq("status", "active")
+    .eq("is_public", true)
+    .not("model_storage_path", "is", null)
+    .order("name", { ascending: true })
+    .range(from, from + EDITOR_PRODUCT_MODEL_PAGE_SIZE - 1);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Row[];
+}
+
 export function useEditorProductBySlug(slug: string | null) {
   const { language } = useI18n();
   const query = useQuery({
@@ -136,6 +150,24 @@ export function useEditorProductById(productId: string | null) {
     enabled: !!productId,
   });
   return { ...query, data: query.data ? transform(query.data, language) : undefined };
+}
+
+/** Public catalogue products with stored models, for the development-only Material Lab. */
+export function useEditorProductsWithModels(enabled = true) {
+  const { language } = useI18n();
+  const query = useInfiniteQuery({
+    queryKey: ["editor-products-with-models"],
+    queryFn: ({ pageParam }) => fetchPublicProductsWithModels(pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, _pages, lastPageParam) => lastPage.length === EDITOR_PRODUCT_MODEL_PAGE_SIZE
+      ? lastPageParam + EDITOR_PRODUCT_MODEL_PAGE_SIZE
+      : undefined,
+    enabled,
+  });
+  return {
+    ...query,
+    products: (query.data?.pages ?? []).flatMap(page => page.map(row => transform(row, language))),
+  };
 }
 
 /** Variant switch ratio for layer scaling (C10): new variant mm / current variant mm, 1 when either is unknown. */

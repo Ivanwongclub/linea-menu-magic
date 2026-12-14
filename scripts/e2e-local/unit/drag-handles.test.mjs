@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { newTextLayer } from "../../../src/features/editor/lib/recipe.ts";
 import { angleOf, dragPatch, layerHandles, onCircle, startProgress, turn } from "../../../src/features/editor/lib/handleGeometry.ts";
 import { layoutLabels, rectsOverlap } from "../../../src/features/editor/lib/rulerLabelLayout.ts";
-import { HISTORY_LIMIT, applyDiscrete, canRedo, canUndo, commitHistory, redoHistory, startHistory, undoHistory } from "../../../src/features/editor/lib/recipeHistory.ts";
+import { HISTORY_LIMIT, applyDiscrete, applyDocumentDiscrete, canRedo, canUndo, commitHistory, redoHistory, startHistory, undoHistory } from "../../../src/features/editor/lib/recipeHistory.ts";
 import { applyLayerPatch, emptyRecipe } from "../../../src/features/editor/lib/recipe.ts";
 
 const close = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a} vs ${b}`);
@@ -93,4 +93,34 @@ test("history: one entry per commit, undo / redo, 50 deep, a no-op edit adds not
   h = undoHistory(h);
   h = commitHistory(edit(h, { placement: { arc_position_deg: 999 } }));
   assert.equal(canRedo(h), false, "a new edit clears redo");
+});
+
+test("saved-version render context is one undoable document transition with its recipe", () => {
+  let h = startHistory(emptyRecipe(), "live-product");
+  const v1 = { ...emptyRecipe(), layers: [circleLayer()] };
+  const v2 = { ...v1, layers: [applyLayerPatch(v1.layers[0], { content: { value: "V2" } })] };
+
+  h = applyDocumentDiscrete(h, v1, "saved-model-A");
+  h = applyDiscrete(h, () => v2);
+  assert.equal(h.context, "saved-model-A");
+
+  h = undoHistory(h);
+  assert.equal(h.recipe.layers[0].content.value, "POLO");
+  assert.equal(h.context, "saved-model-A", "ordinary edits keep the pinned version model");
+  h = undoHistory(h);
+  assert.equal(h.recipe.layers.length, 0);
+  assert.equal(h.context, "live-product", "undo restores recipe and render binding together");
+
+  h = redoHistory(h);
+  assert.equal(h.context, "saved-model-A");
+  h = redoHistory(h);
+  assert.equal(h.recipe.layers[0].content.value, "V2");
+  assert.equal(h.context, "saved-model-A");
+
+  h = applyDocumentDiscrete(h, h.recipe, "live-product");
+  assert.equal(canUndo(h), true, "changing only the model binding is still undoable");
+  h = undoHistory(h);
+  assert.equal(h.context, "saved-model-A");
+  h = redoHistory(h);
+  assert.equal(h.context, "live-product");
 });

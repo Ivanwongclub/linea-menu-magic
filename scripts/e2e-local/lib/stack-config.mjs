@@ -7,6 +7,20 @@ const ISOLATED_PORT_OFFSETS = {
   pooler: 9,
 };
 
+export function requireIsolatedStackConfig(env = process.env) {
+  const projectId = env.E2E_PROJECT_ID;
+  const portBaseText = env.E2E_PORT_BASE;
+  if (!projectId || !portBaseText) {
+    throw new Error("Refusing to start, reset, or stop E2E Supabase: set E2E_PROJECT_ID and E2E_PORT_BASE explicitly");
+  }
+  if (!/^[a-z][a-z0-9-]{2,48}$/.test(projectId)) throw new Error("E2E_PROJECT_ID must be a lowercase project slug");
+  const portBase = Number(portBaseText);
+  if (!Number.isInteger(portBase) || portBase < 1024 || portBase + Math.max(...Object.values(ISOLATED_PORT_OFFSETS)) > 65535) {
+    throw new Error("E2E_PORT_BASE must leave all isolated service ports in the valid TCP range");
+  }
+  return { projectId, portBase };
+}
+
 function setTomlSectionValue(source, section, key, value) {
   const lines = source.split(/\r?\n/);
   const header = `[${section}]`;
@@ -53,7 +67,9 @@ export function configureIsolatedStack(source, { projectId, portBase }) {
 
 /** Validate actual CLI status before the harness runs its destructive db reset. */
 export function assertIsolatedStackEndpoints(status, { projectId, portBase }) {
-  if (!projectId || portBase == null) return;
+  if (!projectId || portBase == null) {
+    throw new Error("Refusing database reset: explicit E2E project ID and port base are required");
+  }
   if (status.API_URL !== `http://127.0.0.1:${portBase + ISOLATED_PORT_OFFSETS.api}` ||
       !status.DB_URL?.includes(`:${portBase + ISOLATED_PORT_OFFSETS.db}/`)) {
     throw new Error(`Refusing database reset: Supabase endpoints do not match isolated project ${projectId}`);

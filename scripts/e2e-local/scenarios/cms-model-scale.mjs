@@ -98,6 +98,8 @@ export default async function ({ page, admin, editor, h }) {
     assert.equal(afterConfirm.model_scale_method, "unit_mm");
     assert.equal(afterConfirm.model_scale_reference_variant_id, variant15.id);
     assert.ok(Math.abs(afterConfirm.model_raw_bounds.primary_raw - PRIMARY_RAW) < 1e-3, "raw primary dimension should be the Polo's");
+    const previousModelPath = afterConfirm.model_storage_path;
+    assert.ok(previousModelPath, "the confirmed model path should be captured for historical retention verification");
 
     /* ---- 2. replace the file → reset ---- */
     // expectToast, not waitForToast: the first upload's identical toast may still be showing.
@@ -108,6 +110,10 @@ export default async function ({ page, admin, editor, h }) {
     assert.equal(afterReplace.model_scale_factor, null);
     assert.deepEqual(afterReplace.model_branding_groups, []);
     assert.ok(afterReplace.model_raw_bounds, "raw bounds should be re-parsed for the new upload");
+    assert.notEqual(afterReplace.model_storage_path, previousModelPath, "replacement gets a distinct storage object path");
+    const retainedPreviousModel = await admin.storage.from("product-models").download(previousModelPath);
+    assert.equal(retainedPreviousModel.error, null, "replacing the current model must retain the previous historical bytes");
+    assert.ok(retainedPreviousModel.data?.size > 0, "the retained historical model is readable and non-empty");
 
     /* ---- 3. switch reference variant to 10.8 mm → calibrate by known dimension ---- */
     await page.getByTestId("model-scale-panel").waitFor({ timeout: 15000 });
@@ -156,11 +162,20 @@ export default async function ({ page, admin, editor, h }) {
     await page.getByTestId("model-scale-panel").waitFor({ timeout: 10000 });
     assert.equal(await page.getByTestId("model-measure-file").count(), 0, "the action disappears once bounds exist");
 
+    /* ---- 5. unlink the current model without deleting historical bytes ---- */
+    const unlinkedModelPath = afterMeasure.model_storage_path;
+    await h.expectToast(/3D model removed/i, () => page.getByRole("button", { name: "Remove 3D model" }).click());
+    assert.equal((await readProduct()).model_storage_path, null, "remove clears the current product binding");
+    const retainedUnlinkedModel = await admin.storage.from("product-models").download(unlinkedModelPath);
+    assert.equal(retainedUnlinkedModel.error, null, "removing the current binding must retain model bytes for historical references");
+    assert.ok(retainedUnlinkedModel.data?.size > 0, "the unlinked historical model remains readable and non-empty");
+
     return {
       afterConfirm: { status: afterConfirm.model_scale_status, factor: Number(afterConfirm.model_scale_factor), method: afterConfirm.model_scale_method },
-      afterReplace: { status: afterReplace.model_scale_status, factor: afterReplace.model_scale_factor, groups: afterReplace.model_branding_groups },
+      afterReplace: { status: afterReplace.model_scale_status, factor: afterReplace.model_scale_factor, groups: afterReplace.model_branding_groups, previousModelRetained: retainedPreviousModel.data.size > 0 },
       afterCalibrate: { status: afterCalibrate.model_scale_status, factor: Number(afterCalibrate.model_scale_factor), method: afterCalibrate.model_scale_method },
       afterMeasure: { primaryRaw: afterMeasure.model_raw_bounds.primary_raw, pathUnchanged: afterMeasure.model_storage_path === pathBeforeMeasure },
+      afterUnlink: { currentPathCleared: (await readProduct()).model_storage_path === null, historicalBytesRetained: retainedUnlinkedModel.data.size > 0 },
     };
   } finally {
     await cleanup();

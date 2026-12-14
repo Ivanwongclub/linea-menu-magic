@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
-import { assertIsolatedStackEndpoints, configureIsolatedStack } from "./stack-config.mjs";
+import { assertIsolatedStackEndpoints, configureIsolatedStack, requireIsolatedStackConfig } from "./stack-config.mjs";
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-export const WORK_DIR = process.env.E2E_LOCAL_DIR || path.join(tmpdir(), "linea-e2e-local");
+export const WORK_DIR = process.env.E2E_LOCAL_DIR || path.join(tmpdir(), `linea-e2e-local-${process.env.E2E_PROJECT_ID || "unconfigured"}`);
 const SEED_DIR = path.join(REPO_ROOT, "scripts/e2e-local/seed");
 const STATUS_PATH = path.join(WORK_DIR, "status.json");
 
@@ -21,8 +21,18 @@ function sb(args, opts = {}) {
   return execFileSync(SUPABASE_BIN, args, { cwd: WORK_DIR, stdio: opts.capture ? "pipe" : "inherit", encoding: "utf8" });
 }
 
+function assertSafeWorkDir(projectId) {
+  const tempRoot = path.resolve(tmpdir());
+  const workDir = path.resolve(WORK_DIR);
+  if (workDir === tempRoot || !workDir.startsWith(`${tempRoot}${path.sep}`) || !path.basename(workDir).includes(projectId)) {
+    throw new Error(`Refusing destructive E2E scratch setup outside a project-specific temporary directory: ${workDir}`);
+  }
+}
+
 /** Fresh scratch copy of supabase/ with the production-only seed rows slotted into the migration order. */
 export function prepare() {
+  const isolation = requireIsolatedStackConfig();
+  assertSafeWorkDir(isolation.projectId);
   rmSync(WORK_DIR, { recursive: true, force: true });
   mkdirSync(WORK_DIR, { recursive: true });
   cpSync(path.join(REPO_ROOT, "supabase"), path.join(WORK_DIR, "supabase"), {
@@ -34,25 +44,20 @@ export function prepare() {
   for (const file of readdirSync(SEED_DIR).filter((f) => /^\d{14}_.+\.sql$/.test(f))) {
     copyFileSync(path.join(SEED_DIR, file), path.join(WORK_DIR, "supabase/migrations", file));
   }
-  const projectId = process.env.E2E_PROJECT_ID;
-  const portBaseText = process.env.E2E_PORT_BASE;
-  if ((projectId && !portBaseText) || (!projectId && portBaseText)) {
-    throw new Error("Set both E2E_PROJECT_ID and E2E_PORT_BASE for an isolated Supabase stack");
-  }
-  if (projectId) {
-    const configPath = path.join(WORK_DIR, "supabase/config.toml");
-    const portBase = Number(portBaseText);
-    writeFileSync(configPath, configureIsolatedStack(readFileSync(configPath, "utf8"), { projectId, portBase }));
-  }
+  const configPath = path.join(WORK_DIR, "supabase/config.toml");
+  writeFileSync(configPath, configureIsolatedStack(readFileSync(configPath, "utf8"), isolation));
 }
 
 /** Start the stack and force a full migration replay (plain `start` may restore a stale backup). */
 export function start() {
+  const isolation = requireIsolatedStackConfig();
+  assertSafeWorkDir(isolation.projectId);
+  const configPath = path.join(WORK_DIR, "supabase/config.toml");
+  const configuredId = readFileSync(configPath, "utf8").match(/^project_id\s*=\s*"([^"]+)"\s*$/m)?.[1];
+  if (configuredId !== isolation.projectId) throw new Error(`Refusing to start Supabase project ${configuredId ?? "unknown"}; expected isolated project ${isolation.projectId}`);
   sb(["start"]);
   const current = status();
-  if (process.env.E2E_PROJECT_ID) {
-    assertIsolatedStackEndpoints(current, { projectId: process.env.E2E_PROJECT_ID, portBase: Number(process.env.E2E_PORT_BASE) });
-  }
+  assertIsolatedStackEndpoints(current, isolation);
   sb(["db", "reset"]);
 }
 
@@ -70,6 +75,11 @@ export function readStatus() {
 
 export function stop() {
   if (!existsSync(path.join(WORK_DIR, "supabase"))) return;
+  const isolation = requireIsolatedStackConfig();
+  assertSafeWorkDir(isolation.projectId);
+  const configPath = path.join(WORK_DIR, "supabase/config.toml");
+  const configuredId = readFileSync(configPath, "utf8").match(/^project_id\s*=\s*"([^"]+)"\s*$/m)?.[1];
+  if (configuredId !== isolation.projectId) throw new Error(`Refusing to stop Supabase project ${configuredId ?? "unknown"}; expected isolated project ${isolation.projectId}`);
   try {
     sb(["stop", "--no-backup"]);
   } finally {

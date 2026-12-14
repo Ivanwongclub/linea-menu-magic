@@ -186,7 +186,11 @@ export function detectModelParts(meshes: Mesh[], detection: "stl" | "materials" 
       // GLTFLoader already exposes most GLB primitives as individual meshes.
       // Name those regions without changing their saved IDs or merging them.
       if (detection === "materials" && !Array.isArray(mesh.material) && mesh.material.name) {
-        mesh.name = `${mesh.name || defaultPartName(sourceIndex)} · ${mesh.material.name}`;
+        const partName = mesh.name || defaultPartName(sourceIndex);
+        const materialName = mesh.material.name;
+        if (partName !== materialName && !partName.endsWith(` · ${materialName}`)) {
+          mesh.name = `${partName} · ${materialName}`;
+        }
       }
       parts.push({ mesh, index: sourceIndex, sourceIndex, firstFace });
     }

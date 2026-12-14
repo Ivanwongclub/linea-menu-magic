@@ -2,7 +2,7 @@ import { partDisplayName } from "../../lib/partNames";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { ChevronRight, Folder, FolderOpen, Plus, Settings2, Ungroup } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { randomUUID } from "@/lib/uuid";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { selectHiddenGroups, useEditorStore } from "../../store/useEditorStore";
@@ -29,6 +29,7 @@ export function PaintGroupsSection({ markedGroupIndices }: { markedGroupIndices:
   const groups = useEditorStore(s => s.recipe.paint_groups);
   const [open, setOpen] = useState(true);
   const [creating, setCreating] = useState(false);
+  const rangeAnchor = useRef<string | null>(null);
   const { setNodeRef } = useDroppable({ id: "new-group", data: { kind: "new-group" } });
   const drag = useLayerDrag();
   const dropOver = drag.destination?.create;
@@ -36,17 +37,17 @@ export function PaintGroupsSection({ markedGroupIndices }: { markedGroupIndices:
   useEffect(() => { if (selectedGroup) setOpen(true); }, [selectedGroup]);
 
   return (
-    <div ref={setNodeRef} data-testid="new-paint-group-drop" data-drop-over={dropOver || undefined} className={dropOver ? "bg-blue-50 ring-2 ring-inset ring-blue-600" : undefined}><DockSection testId="paint-groups-section" toggleTestId="paint-groups-toggle" title={t("editor.groups.title")} count={groups?.length ?? 0} open={open} onToggle={() => setOpen(value => !value)} actions={<button type="button" data-testid="add-paint-group" onClick={() => { setOpen(true); setCreating(true); }} className="flex items-center gap-1 text-xs hover:underline"><Plus className="h-3.5 w-3.5" />{t("editor.groups.add")}</button>}>
+    <div ref={setNodeRef} data-testid="new-paint-group-drop" data-drop-over={dropOver || undefined} className={dropOver ? "bg-secondary/70 ring-2 ring-inset ring-foreground/40" : undefined}><DockSection testId="paint-groups-section" toggleTestId="paint-groups-toggle" title={t("editor.groups.title")} count={groups?.length ?? 0} open={open} onToggle={() => setOpen(value => !value)} actions={<button type="button" data-testid="add-paint-group" onClick={() => { setOpen(true); setCreating(true); }} className="flex items-center gap-1 text-xs hover:underline"><Plus className="h-3.5 w-3.5" />{t("editor.groups.add")}</button>}>
       {!groups?.length && <p className="text-xs text-muted-foreground">{t("editor.groups.empty")}</p>}
       <ul className="space-y-1.5">
-        {groups?.map(group => <PaintGroupRow key={group.id} group={group} markedGroupIndices={markedGroupIndices} />)}
+        {groups?.map(group => <PaintGroupRow key={group.id} group={group} markedGroupIndices={markedGroupIndices} rangeAnchor={rangeAnchor} />)}
       </ul>
       <PaintGroupDialog open={creating} onOpenChange={setCreating} />
     </DockSection></div>
   );
 }
 
-function PaintGroupRow({ group, markedGroupIndices }: { group: PaintGroup; markedGroupIndices: number[] }) {
+function PaintGroupRow({ group, markedGroupIndices, rangeAnchor }: { group: PaintGroup; markedGroupIndices: number[]; rangeAnchor: { current: string | null } }) {
   const { t } = useI18n();
   const childrenId = useId();
   const row = useRef<HTMLLIElement>(null);
@@ -57,6 +58,8 @@ function PaintGroupRow({ group, markedGroupIndices }: { group: PaintGroup; marke
   const [expanded, setExpanded] = useState(true);
   const selection = useEditorStore(s => s.selection);
   const select = useEditorStore(s => s.select);
+  const selectRange = useEditorStore(s => s.selectRange);
+  const multiSelection = useEditorStore(s => s.multiSelection);
   const partNames = useEditorStore(s => s.recipe.part_names);
   const renamePart = useEditorStore(s => s.renamePart);
   const isolatePart = useEditorStore(s => s.toggleIsolatePart);
@@ -72,7 +75,8 @@ function PaintGroupRow({ group, markedGroupIndices }: { group: PaintGroup; marke
   const matchedParts = useEditorStore(s => s.matchedPartIndices);
   const layers = allLayers.filter(layer => group.members.some(member => member.kind === "layer" && member.id === layer.id));
   const logoSources = useLogoSources(layers);
-  const selected = selection?.kind === "group" && selection.id === group.id;
+  const selected = multiSelection.some(item => item.kind === "group" && item.id === group.id)
+    || selection?.kind === "group" && selection.id === group.id;
   const childSelected = group.members.some(member => member.kind === selection?.kind && member.id === selection.id);
 
   // New membership and canvas group selection reveal the actual folder,
@@ -85,10 +89,24 @@ function PaintGroupRow({ group, markedGroupIndices }: { group: PaintGroup; marke
   }, [group.members, selected]);
 
   return (
-    <li ref={bindRow} data-testid="paint-group-row" data-group-id={group.id} data-selected={selected} data-drop-over={dropOver || undefined} className={`border ${selected ? "border-blue-600" : "border-border"} ${dropOver ? "bg-blue-50 ring-2 ring-blue-600" : ""}`}>
-      <div className={`flex items-center gap-1 px-1.5 py-1.5 ${selected || childSelected ? "bg-blue-50" : "bg-secondary/40"}`}>
+    <li ref={bindRow} data-testid="paint-group-row" data-group-id={group.id} data-selected={selected} data-drop-over={dropOver || undefined} className={`border ${selected ? "border-foreground/50" : "border-border"} ${dropOver ? "bg-secondary/70 ring-2 ring-foreground/40" : ""}`}>
+      <div className={`flex items-center gap-1 px-1.5 py-1.5 ${selected || childSelected ? "bg-secondary/70" : "bg-secondary/40"}`}>
         <button type="button" data-testid="paint-group-toggle" aria-expanded={expanded} aria-controls={childrenId} aria-label={t(expanded ? "editor.groups.collapse" : "editor.groups.expand", { name: group.name })} onClick={() => setExpanded(value => !value)} className="flex h-6 w-5 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"><ChevronRight className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-90" : ""}`} /></button>
-        <button type="button" data-testid="paint-group-select" aria-pressed={selected} onClick={() => { select({ kind: "group", id: group.id }); setExpanded(true); }} className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs">{expanded ? <FolderOpen className="h-3.5 w-3.5 shrink-0" /> : <Folder className="h-3.5 w-3.5 shrink-0" />}<span className="truncate">{group.name}</span><span className="ml-auto shrink-0 pr-1 text-muted-foreground">{group.members.length}</span></button>
+        <button type="button" data-testid="paint-group-select" aria-pressed={selected} onClick={event => {
+          const target = { kind: "group" as const, id: group.id };
+          if (event.shiftKey) {
+            const allGroups = useEditorStore.getState().recipe.paint_groups ?? [];
+            const anchor = rangeAnchor.current ?? (useEditorStore.getState().selection?.kind === "group" ? useEditorStore.getState().selection.id : group.id);
+            const from = allGroups.findIndex(item => item.id === anchor);
+            const to = allGroups.findIndex(item => item.id === group.id);
+            if (from >= 0 && to >= 0) selectRange(allGroups.slice(Math.min(from, to), Math.max(from, to) + 1).map(item => ({ kind: "group" as const, id: item.id })));
+            else select(target, true);
+          } else {
+            rangeAnchor.current = group.id;
+            select(target, event.metaKey || event.ctrlKey);
+          }
+          setExpanded(true);
+        }} className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs">{expanded ? <FolderOpen className="h-3.5 w-3.5 shrink-0" /> : <Folder className="h-3.5 w-3.5 shrink-0" />}<span className="truncate">{group.name}</span><span className="ml-auto shrink-0 pr-1 text-muted-foreground">{group.members.length}</span></button>
         <EditPaintGroupButton group={group} iconOnly />
       </div>
       {expanded && <div id={childrenId} data-testid="paint-group-children" className="mb-2 ml-4 mr-2 space-y-1.5 border-l border-border pl-2">
@@ -125,12 +143,27 @@ export function DissolvePaintGroupButton({ id }: { id: string }) {
 
 function PaintGroupDialog({ group, open, onOpenChange }: { group?: PaintGroup; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useI18n();
-  return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="max-h-[85vh] max-w-md rounded-none" data-testid="paint-group-dialog" onKeyDown={event => { if (event.key === "Escape" || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z")) event.stopPropagation(); }}>
-      <DialogHeader><DialogTitle>{t(group ? "editor.groups.edit" : "editor.groups.add")}</DialogTitle><DialogDescription>{t("editor.groups.dialogHint")}</DialogDescription></DialogHeader>
-      {open && <PaintGroupForm key={group?.id ?? "new"} group={group} onDone={() => onOpenChange(false)} />}
-    </DialogContent>
-  </Dialog>;
+  return <Sheet open={open} onOpenChange={onOpenChange} modal={false}>
+    {open && <SheetContent
+      side="bottom"
+      overlay={false}
+      data-testid="paint-group-dialog"
+      aria-modal={false}
+      className="flex h-[58dvh] max-h-[58dvh] w-full flex-col overflow-y-auto md:inset-y-0 md:bottom-auto md:left-auto md:right-0 md:h-full md:max-h-full md:max-w-md md:border-l md:border-t-0"
+      onKeyDown={event => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onOpenChange(false);
+        } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+          event.stopPropagation();
+        }
+      }}
+    >
+      <SheetHeader className="text-left"><SheetTitle>{t(group ? "editor.groups.edit" : "editor.groups.add")}</SheetTitle><SheetDescription>{t("editor.groups.dialogHint")}</SheetDescription></SheetHeader>
+      <PaintGroupForm key={group?.id ?? "new"} group={group} onDone={() => onOpenChange(false)} />
+    </SheetContent>}
+  </Sheet>;
 }
 
 function PaintGroupForm({ group, onDone }: { group?: PaintGroup; onDone: () => void }) {
@@ -150,11 +183,11 @@ function PaintGroupForm({ group, onDone }: { group?: PaintGroup; onDone: () => v
         const parent = groupForMember(recipe, member);
         const disabled = !!parent && parent.id !== group?.id;
         const checked = valid.some(item => memberKey(item) === memberKey(member));
-        return <label key={memberKey(member)} className={`flex items-center gap-2 px-1 py-1.5 text-xs ${disabled ? "text-muted-foreground" : "cursor-pointer text-foreground"}`}><input type="checkbox" data-testid="paint-group-member" data-kind={member.kind} data-member-id={member.id} checked={checked} disabled={disabled} onChange={() => setMembers(previous => checked ? previous.filter(item => memberKey(item) !== memberKey(member)) : [...previous, { kind: member.kind, id: member.id }])} className="accent-blue-600" /><span className="min-w-0 flex-1 truncate">{member.name}</span><span className="shrink-0 text-[10px] text-muted-foreground">{parent ? parent.name : t(member.kind === "part" ? "editor.properties.part" : "editor.groups.layer")}</span></label>;
+        return <label key={memberKey(member)} className={`flex items-center gap-2 px-1 py-1.5 text-xs ${disabled ? "text-muted-foreground" : "cursor-pointer text-foreground"}`}><input type="checkbox" data-testid="paint-group-member" data-kind={member.kind} data-member-id={member.id} checked={checked} disabled={disabled} onChange={() => setMembers(previous => checked ? previous.filter(item => memberKey(item) !== memberKey(member)) : [...previous, { kind: member.kind, id: member.id }])} className="accent-foreground" /><span className="min-w-0 flex-1 truncate">{member.name}</span><span className="shrink-0 text-[10px] text-muted-foreground">{parent ? parent.name : t(member.kind === "part" ? "editor.properties.part" : "editor.groups.layer")}</span></label>;
       })}
       {!available.length && <p className="text-xs text-muted-foreground">{t("editor.groups.noMembers")}</p>}
     </div>
-    <div className="flex items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{t("editor.groups.selectedCount", { count })}</span><button type="button" data-testid="save-paint-group" disabled={!name.trim()} onClick={() => { save({ ...group, id: group?.id ?? randomUUID(), name, members: valid }); onDone(); }} className="border border-foreground bg-foreground px-3 py-1.5 text-xs text-background disabled:opacity-40">{t("editor.groups.save")}</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{t("editor.groups.selectedCount", { count })}</span><div className="flex items-center gap-2"><button type="button" data-testid="cancel-paint-group" onClick={onDone} className="border border-border px-3 py-1.5 text-xs text-foreground hover:bg-secondary">{t("editor.common.cancel")}</button><button type="button" data-testid="save-paint-group" disabled={!name.trim()} onClick={() => { save({ ...group, id: group?.id ?? randomUUID(), name, members: valid }); onDone(); }} className="border border-foreground bg-foreground px-3 py-1.5 text-xs text-background disabled:opacity-40">{t("editor.groups.save")}</button></div></div>
   </div>;
 }
 

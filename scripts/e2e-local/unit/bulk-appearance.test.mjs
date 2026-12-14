@@ -1,7 +1,7 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { applyBulkLayerOpacity, planLayerColourGradient, planLayerOpacityGradient, planLayerToneSaturationGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
-import { emptyRecipe, newZone, normalizeRecipe } from "../../../src/features/editor/lib/recipe.ts";
+import { applyBulkCustomColour, applyBulkLayerOpacity, applyBulkOfficialFinish, applyBulkPaintGroupStyle, planLayerColourGradient, planLayerOpacityGradient, planLayerToneSaturationGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkLayerStyleTargets, resolveBulkPartStyleTargets, resolveBulkPaintGroupStyleTargets, resolveBulkZoneStyleTargets } from "../../../src/features/editor/lib/bulkAppearance.ts";
+import { emptyRecipe, newTextLayer, newZone, normalizeRecipe } from "../../../src/features/editor/lib/recipe.ts";
 import { MAX_ZONES } from "../../../src/features/editor/lib/shaderPatch.ts";
 import { useEditorStore } from "../../../src/features/editor/store/useEditorStore.ts";
 import { interpolateColour } from "../../../src/features/editor/lib/materials/colour.ts";
@@ -28,6 +28,204 @@ test("material-bearing part styles are excluded when a new zone would exceed ren
   const result = resolveBulkPartStyleTargets([target("part", "1")], materialClip, groups, [], fullRecipe);
   assert.deepEqual(result.eligibleIndices, []);
   assert.deepEqual(result.excluded.map(item => item.reason), ["zone_capacity"]);
+});
+
+test("copied layer styles resolve only visible, unlocked selected layer targets", () => {
+  const recipe = {
+    ...state().recipe,
+    colour_locks: ["layer:locked"],
+    layers: [
+      newTextLayer("source", 20, "Source"),
+      newTextLayer("target", 20, "Target"),
+      { ...newTextLayer("hidden", 20, "Hidden"), visible: false },
+      newTextLayer("locked", 20, "Locked"),
+    ],
+  };
+  const result = resolveBulkLayerStyleTargets("source", [
+    target("layer", "source"), target("layer", "target"), target("layer", "hidden"),
+    target("layer", "locked"), target("zone", "zone-a"), target("layer", "missing"),
+  ], recipe);
+  assert.deepEqual(result.eligibleLayerIds, ["target"]);
+  assert.deepEqual(result.excluded.map(item => item.reason), ["source_layer", "hidden", "locked", "unsupported_target", "target_unavailable"]);
+});
+
+test("layer style copy changes only selected targets as one undoable edit and preserves target content and placement", () => {
+  const source = { ...newTextLayer("source", 20, "Source words"), appearance: { mode: "paint", finish_id: null, custom: { pantone: null, hex: "#1A2B3C" }, roughness_override: 0.72 }, opacity: 0.65 };
+  const targetLayer = { ...newTextLayer("target", 20, "Keep these words"), placement: { ...newTextLayer("target", 20).placement, centre_mm: { x: 4, y: 7 } }, appearance: { mode: "plated", finish_id: "old-finish", custom: null } };
+  const untouched = { ...newTextLayer("untouched", 20, "Do not change"), appearance: { mode: "plated", finish_id: "other-finish", custom: null } };
+  state().initialize({ ...emptyRecipe(), layers: [source, targetLayer, untouched] }, "copy-layer-style-selection-test");
+  state().select(target("layer", "source"));
+  state().select(target("layer", "target"), true);
+  state().applyLayerStyleToSelection("source", []);
+  const after = state().recipe.layers;
+  assert.equal(after.find(layer => layer.id === "target").content.value, "Keep these words");
+  assert.deepEqual(after.find(layer => layer.id === "target").placement.centre_mm, { x: 4, y: 7 });
+  assert.deepEqual(after.find(layer => layer.id === "target").appearance, source.appearance);
+  assert.equal(after.find(layer => layer.id === "target").opacity, 0.65);
+  assert.deepEqual(after.find(layer => layer.id === "untouched").appearance, untouched.appearance);
+  state().undo();
+  assert.deepEqual(state().recipe.layers.find(layer => layer.id === "target").appearance, targetLayer.appearance);
+  state().redo();
+  assert.deepEqual(state().recipe.layers.find(layer => layer.id === "target").appearance, source.appearance);
+});
+
+test("copied zone appearances resolve only selected unlocked zone targets", () => {
+  const recipe = {
+    ...state().recipe,
+    colour_locks: ["zone:locked"],
+    zones: [newZone("source", "Source zone", "groups"), newZone("target", "Target zone", "groups"), newZone("locked", "Locked zone", "groups")],
+  };
+  const result = resolveBulkZoneStyleTargets("source", [
+    target("zone", "source"), target("zone", "target"), target("zone", "locked"), target("part", "1"), target("zone", "missing"),
+  ], recipe);
+  assert.deepEqual(result.eligibleZoneIds, ["target"]);
+  assert.deepEqual(result.excluded.map(item => item.reason), ["source_zone", "locked", "unsupported_target", "target_unavailable"]);
+});
+
+test("Paint Group style copy preserves target identity and members, clears child paint, and is undoable", () => {
+  const recipe = {
+    ...emptyRecipe(),
+    colour_locks: ["group:locked", "part:5"],
+    paint_groups: [
+      { id: "source", name: "Source", members: [{ kind: "part", id: "0" }], colour_hex: "#AA3311" },
+      { id: "target", name: "Keep target name", members: [{ kind: "part", id: "1" }, { kind: "layer", id: "text" }], gradient: { from: "#000000", to: "#FFFFFF", angle: 35, midpoint: 0.4 }, gradient_mode: "members" },
+      { id: "locked", name: "Locked", members: [{ kind: "part", id: "2" }] },
+      { id: "unstyled", name: "Unstyled", members: [{ kind: "part", id: "3" }] },
+      { id: "hidden", name: "Hidden", members: [{ kind: "part", id: "4" }] },
+      { id: "raster", name: "Raster", members: [{ kind: "layer", id: "raster-layer" }] },
+      { id: "member-locked", name: "Member locked", members: [{ kind: "part", id: "5" }] },
+    ],
+    part_colours: { "1": "#FF0000" },
+    layers: [
+      { ...newTextLayer("text", 20, "Keep text"), appearance: { mode: "paint", finish_id: null, custom: { hex: "#00FF00", pantone: null } } },
+      newTextLayer("raster-layer", 20, "Raster layer"),
+    ],
+  };
+  const selection = [target("group", "source"), target("group", "target"), target("group", "locked"), target("group", "unstyled"), target("group", "hidden"), target("group", "raster"), target("group", "member-locked"), target("zone", "zone-a"), target("group", "missing")];
+  const testParts = [0, 1, 2, 3, 4, 5].map(index => ({ index, name: `Part ${index}`, sourceIndex: index }));
+  const result = resolveBulkPaintGroupStyleTargets("source", selection, recipe, testParts, [4], new Set(["raster-layer"]));
+  assert.deepEqual(result.eligibleGroupIds, ["target", "unstyled"]);
+  assert.deepEqual(result.excluded.map(item => item.reason), ["source_group", "locked", "hidden", "raster_ink", "locked", "unsupported_target", "target_unavailable"]);
+  const overlapping = resolveBulkPaintGroupStyleTargets("source", [target("group", "source"), target("group", "target"), target("part", "1")], recipe, testParts);
+  assert.deepEqual(overlapping.eligibleGroupIds, []);
+  assert.deepEqual(overlapping.excluded.map(item => item.reason), ["source_group", "overlap", "unsupported_target"]);
+  const unassignedSource = resolveBulkPaintGroupStyleTargets("unstyled", [target("group", "unstyled"), target("group", "target")], recipe, testParts);
+  assert.deepEqual(unassignedSource.eligibleGroupIds, []);
+  assert.deepEqual(unassignedSource.excluded.map(item => item.reason), ["source_group", "source_style_unassigned"]);
+  state().initialize(recipe, "copy-paint-group-style-test");
+  state().setPartsReport({ groups: testParts, totalFaces: 4, hasSourceAppearance: false, bounds: { minX: 0, maxX: 1, minY: 0, maxY: 1, minZ: 0, maxZ: 1 }, zoneFaces: [], overlaps: [] });
+  state().select(target("group", "source"));
+  state().select(target("group", "target"), true);
+  state().applyPaintGroupStyleToSelection("source");
+  const copied = state().recipe.paint_groups.find(group => group.id === "target");
+  assert.equal(copied.name, "Keep target name");
+  assert.deepEqual(copied.members, recipe.paint_groups[1].members);
+  assert.equal(copied.colour_hex, "#AA3311");
+  assert.equal(copied.gradient, undefined);
+  assert.equal(copied.gradient_mode, undefined);
+  assert.equal(state().recipe.part_colours?.["1"], undefined);
+  assert.equal(state().recipe.layers[0].appearance.colour_hex, undefined);
+  assert.deepEqual(state().recipe.layers[0].appearance.custom, { hex: "#00FF00", pantone: null }, "group fill preserves the member's material assignment");
+  state().undo();
+  assert.equal(state().recipe.paint_groups.find(group => group.id === "target").gradient.from, "#000000");
+  assert.equal(state().recipe.part_colours["1"], "#FF0000");
+  assert.deepEqual(state().recipe.layers[0].appearance.custom, { hex: "#00FF00", pantone: null });
+  state().redo();
+  assert.equal(state().recipe.paint_groups.find(group => group.id === "target").colour_hex, "#AA3311");
+});
+
+test("Paint Group gradient copy clones gradient values while preserving target membership", () => {
+  const sourceGradient = { from: "#123456", to: "#ABCDEF", angle: 125, midpoint: 0.6, brightness: { from: -10, to: 15 } };
+  const recipe = { ...emptyRecipe(), paint_groups: [
+    { id: "source", name: "Source", members: [{ kind: "part", id: "0" }], gradient: sourceGradient, gradient_mode: "members" },
+    { id: "target", name: "Target", members: [{ kind: "part", id: "1" }], colour_hex: "#FF0000" },
+  ] };
+  const copied = applyBulkPaintGroupStyle(recipe, "source", ["target"]);
+  const targetGroup = copied.paint_groups.find(group => group.id === "target");
+  assert.equal(targetGroup.name, "Target");
+  assert.deepEqual(targetGroup.members, [{ kind: "part", id: "1" }]);
+  assert.deepEqual(targetGroup.gradient, sourceGradient);
+  assert.notEqual(targetGroup.gradient, sourceGradient);
+  assert.notEqual(targetGroup.gradient.brightness, sourceGradient.brightness);
+  assert.equal(targetGroup.gradient_mode, "members");
+});
+
+test("official finish applies atomically to all compatible Paint Group members and clears group overrides", () => {
+  const recipe = {
+    ...emptyRecipe(),
+    paint_groups: [{ id: "gp", name: "Mixed group", members: [{ kind: "part", id: "1" }, { kind: "layer", id: "text" }], gradient: { from: "#000000", to: "#FFFFFF", angle: 0, midpoint: 0.5 } }],
+    part_colours: { "1": "#FF0000" },
+    layers: [{ ...newTextLayer("text", 20, "Keep material target"), appearance: { mode: "paint", finish_id: null, custom: { hex: "#00FF00", pantone: null } } }],
+  };
+  const parts = [0, 1, 2, 3].map(index => ({ index, name: `Part ${index}`, sourceIndex: index }));
+  const selection = [target("group", "gp")];
+  const finish = { id: "official-brass", processCode: "HP" };
+  assert.deepEqual(resolveBulkFinishTargets(selection, finish, parts, [], recipe).eligible, selection);
+  const guardedRecipe = {
+    ...recipe,
+    colour_locks: ["part:2"],
+    hidden_groups: [3],
+    layers: [...recipe.layers, newTextLayer("raster-layer", 20, "Raster")],
+    paint_groups: [
+      ...recipe.paint_groups,
+      { id: "locked-group", name: "Locked", members: [{ kind: "part", id: "2" }] },
+      { id: "hidden-group", name: "Hidden", members: [{ kind: "part", id: "3" }] },
+      { id: "raster-group", name: "Raster", members: [{ kind: "layer", id: "raster-layer" }] },
+      { id: "empty-group", name: "Empty", members: [] },
+    ],
+  };
+  const guarded = resolveBulkFinishTargets(
+    [target("group", "gp"), target("group", "locked-group"), target("group", "hidden-group"), target("group", "raster-group"), target("group", "empty-group"), target("group", "missing-group")],
+    { id: "official-paint", processCode: "PAINT" }, parts, [3], guardedRecipe, new Set(["raster-layer"]),
+  );
+  assert.deepEqual(guarded.eligible, [target("group", "gp")]);
+  assert.deepEqual(guarded.excluded.map(item => item.reason), ["locked", "hidden", "raster_ink", "target_unavailable", "target_unavailable"]);
+  const overlap = resolveBulkFinishTargets([target("group", "gp"), target("part", "1")], finish, parts, [], recipe);
+  assert.deepEqual(overlap.eligible, [target("part", "1")]);
+  assert.deepEqual(overlap.excluded.map(item => item.reason), ["overlap"]);
+  const fullZones = { ...recipe, zones: Array.from({ length: MAX_ZONES }, (_, index) => newZone(`z${index}`, `Zone ${index}`, "groups")) };
+  assert.deepEqual(resolveBulkFinishTargets(selection, finish, parts, [], fullZones).excluded.map(item => item.reason), ["zone_capacity"]);
+
+  state().initialize(recipe, "bulk-official-paint-group-test");
+  state().setPartsReport({ groups: parts, totalFaces: 4, hasSourceAppearance: false, bounds: { minX: 0, maxX: 1, minY: 0, maxY: 1, minZ: 0, maxZ: 1 }, zoneFaces: [], overlaps: [] });
+  state().select(target("group", "gp"));
+  state().applyOfficialFinishToSelection(finish, []);
+  const applied = state().recipe;
+  const partZone = applied.zones.find(zone => zone.method === "groups" && zone.groups?.[0] === 1);
+  assert.equal(partZone.appearance.finish_id, "official-brass");
+  assert.equal(partZone.appearance.mode, "plated");
+  assert.equal(applied.layers[0].appearance.finish_id, "official-brass");
+  assert.equal(applied.layers[0].appearance.mode, "plated");
+  assert.equal(applied.layers[0].appearance.custom, null);
+  assert.equal(applied.paint_groups[0].colour_hex, undefined);
+  assert.equal(applied.paint_groups[0].gradient, undefined);
+  assert.equal(applied.paint_groups[0].gradient_mode, undefined);
+  assert.equal(applied.part_colours, undefined);
+  state().undo();
+  assert.deepEqual(state().recipe.paint_groups[0], recipe.paint_groups[0]);
+  assert.deepEqual(state().recipe.layers[0].appearance, recipe.layers[0].appearance);
+  assert.equal(state().recipe.part_colours["1"], "#FF0000");
+  state().redo();
+  assert.equal(state().recipe.layers[0].appearance.finish_id, "official-brass");
+  assert.equal(state().recipe.paint_groups[0].colour_hex, undefined);
+});
+
+test("zone style copy changes selected appearances only and preserves each zone's surface definition through undo and redo", () => {
+  const source = { ...newZone("source", "Source zone", "groups"), groups: [1], appearance: { mode: "paint", finish_id: null, custom: { pantone: "123 C", hex: "#FFCC00" }, roughness_override: 0.66 } };
+  const targetZone = { ...newZone("target", "Target zone", "groups"), groups: [2], appearance: { mode: "plated", finish_id: "old-finish", custom: null } };
+  const untouched = { ...newZone("untouched", "Untouched zone", "plane"), appearance: { mode: "plated", finish_id: "other-finish", custom: null } };
+  state().initialize({ ...emptyRecipe(), zones: [source, targetZone, untouched] }, "copy-zone-style-selection-test");
+  state().select(target("zone", "source"));
+  state().select(target("zone", "target"), true);
+  state().applyZoneStyleToSelection("source");
+  const after = state().recipe.zones;
+  assert.deepEqual(after.find(zone => zone.id === "target").appearance, source.appearance);
+  assert.deepEqual(after.find(zone => zone.id === "target").groups, [2]);
+  assert.equal(after.find(zone => zone.id === "untouched").appearance.finish_id, "other-finish");
+  state().undo();
+  assert.deepEqual(state().recipe.zones.find(zone => zone.id === "target").appearance, targetZone.appearance);
+  state().redo();
+  assert.deepEqual(state().recipe.zones.find(zone => zone.id === "target").appearance, source.appearance);
 });
 
 test("bulk layer opacity previews compatible visible unlocked layers and applies as one undoable edit", () => {
@@ -250,7 +448,7 @@ test("applying copied style to selected parts is one undoable recipe transaction
   assert.deepEqual(state().recipe.part_colours, { "1": "#FF0000" });
 });
 
-test("paint appearance preview accepts parts, printed text and zones but excludes raster ink and groups", () => {
+test("paint appearance preview accepts parts, printed text and zones but excludes raster ink and unavailable groups", () => {
   const recipe = {
     ...emptyRecipe(),
     layers: [
@@ -265,7 +463,56 @@ test("paint appearance preview accepts parts, printed text and zones but exclude
     { id: "paint-finish", processCode: "PAINT" }, groups, [], recipe, new Set(["raster"]),
   );
   assert.deepEqual(resolution.eligible, [target("part", "1"), target("layer", "text"), target("zone", "zone")]);
-  assert.deepEqual(resolution.excluded.map(item => item.reason), ["hidden", "raster_ink", "unsupported_target"]);
+  assert.deepEqual(resolution.excluded.map(item => item.reason), ["hidden", "raster_ink", "target_unavailable"]);
+});
+
+test("bulk custom colour supports safe paint groups, preserves materials, and excludes hidden, locked, raster, or overlapping groups", () => {
+  const recipe = {
+    ...emptyRecipe(),
+    colour_locks: ["part:3", "zone:locked-part-zone"],
+    part_colours: { "1": "#112233" },
+    layers: [
+      { ...newTextLayer("text", 20, "Text"), appearance: { mode: "part", finish_id: null, custom: null, colour_hex: "#334455" } },
+      { ...newTextLayer("hidden", 20, "Hidden"), visible: false },
+      { ...newTextLayer("raster", 20, "Raster"), kind: "logo" },
+    ],
+    paint_groups: [
+      { id: "safe", name: "Safe group", members: [{ kind: "part", id: "1" }, { kind: "layer", id: "text" }], gradient: { from: "#000000", to: "#FFFFFF", angle: 0, midpoint: 0.5 } },
+      { id: "hidden", name: "Hidden group", members: [{ kind: "part", id: "2" }] },
+      { id: "locked", name: "Locked group", members: [{ kind: "part", id: "3" }] },
+      { id: "zone-locked", name: "Zone-locked group", members: [{ kind: "part", id: "0" }] },
+      { id: "raster", name: "Raster group", members: [{ kind: "layer", id: "raster" }] },
+    ],
+    zones: [{ ...newZone("locked-part-zone", "Locked part zone", "groups"), groups: [0] }],
+  };
+  const customPaint = { id: "", processCode: "PAINT" };
+  const safe = resolveBulkFinishTargets([target("group", "safe")], customPaint, groups, [], recipe, new Set(["raster"]), true);
+  assert.deepEqual(safe.eligible, [target("group", "safe")]);
+  const mixed = resolveBulkFinishTargets([
+    target("group", "safe"), target("part", "1"), target("group", "hidden"),
+    target("group", "locked"), target("group", "zone-locked"), target("group", "raster"), target("group", "missing"),
+  ], customPaint, groups, [2], recipe, new Set(["raster"]), true);
+  assert.deepEqual(mixed.eligible, [target("part", "1")]);
+  assert.deepEqual(mixed.excluded.map(item => item.reason), ["overlap", "hidden", "locked", "locked", "raster_ink", "target_unavailable"]);
+  const official = resolveBulkFinishTargets([target("group", "safe")], { id: "official-paint", processCode: "PAINT" }, groups, [], recipe, new Set(), true);
+  assert.deepEqual(official.eligible, [target("group", "safe")], "an official finish is applied through the group's existing part and layer members");
+
+  state().initialize(recipe, "bulk-group-colour-test");
+  state().setPartsReport({ groups, totalFaces: 4, hasSourceAppearance: false, bounds: { minX: 0, maxX: 1, minY: 0, maxY: 1, minZ: 0, maxZ: 1 }, zoneFaces: [], overlaps: [] });
+  state().select(target("group", "safe"));
+  state().applyCustomColourToSelection({ hex: "#AABBCC", pantone: "123 C" }, []);
+  const applied = state().recipe;
+  const safeGroup = applied.paint_groups.find(group => group.id === "safe");
+  assert.equal(safeGroup.colour_hex, "#AABBCC");
+  assert.equal(safeGroup.gradient, undefined);
+  assert.equal(applied.part_colours, undefined, "group tint replaces member-level tint");
+  assert.equal(applied.layers.find(layer => layer.id === "text").appearance.colour_hex, undefined);
+  assert.equal(applied.layers.find(layer => layer.id === "text").appearance.finish_id, null, "member material identity is retained");
+  state().undo();
+  assert.equal(state().recipe.paint_groups.find(group => group.id === "safe").gradient.from, "#000000");
+  assert.equal(state().recipe.part_colours["1"], "#112233");
+  state().redo();
+  assert.equal(state().recipe.paint_groups.find(group => group.id === "safe").colour_hex, "#AABBCC");
 });
 
 test("official finish assignment preserves catalogue identity and is one undoable mixed-target transaction", () => {

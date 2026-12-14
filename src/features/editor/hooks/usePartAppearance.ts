@@ -14,15 +14,16 @@ export function usePartAppearance(index: number | null) {
   const partZone = [...covering].reverse().find(zone => zone.groups?.length === 1);
   const appearance = partZone?.appearance ?? DEFAULT_APPEARANCE;
 
-  const changeAppearance = (patch: Partial<LayerAppearance>) => {
+  const changeAppearance = (patch: Partial<LayerAppearance>, shouldCommit = true) => {
     if (!group || index === null) return;
     const state = useEditorStore.getState();
     const next = { ...appearance, ...patch };
-    if (next.mode === "part") {
+    const hasScopedOverride = next.opacity_override !== undefined || next.roughness_override !== undefined || next.metalness_override !== undefined || next.ior_override !== undefined || next.clearcoat_override !== undefined || next.clearcoat_roughness_override !== undefined;
+    if (next.mode === "part" && !hasScopedOverride) {
       if (partZone) state.removeZone(partZone.id);
     } else if (partZone) {
       state.updateZone(partZone.id, { appearance: next });
-      state.commit();
+      if (shouldCommit) state.commit();
     } else {
       // Shader masks have a fixed capacity: never offer a successful-looking
       // edit which would be silently dropped by the renderer.

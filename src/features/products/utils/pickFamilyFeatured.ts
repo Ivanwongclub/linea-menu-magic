@@ -2,9 +2,10 @@ import type { Product } from "../types";
 import type { CatalogueFamily } from "../hooks/useCatalogueTaxonomy";
 import { localizedName } from "@/features/admin/lib/localize";
 import type { AppLanguage } from "@/features/i18n/translations";
+import { canPreview3D } from "./model3d";
 
 /**
- * Picks one product per family, preferring products that have a model_url.
+ * Picks one product per family, preferring products available in the product 3D preview.
  * Falls back to the first product in that family. Order matches the
  * families' sort_order in the database. Families with no product yield
  * nothing — two of the five are empty at launch.
@@ -16,7 +17,7 @@ export function pickFamilyFeatured(products: Product[], families: CatalogueFamil
   const picked: Product[] = [];
   for (const family of families) {
     const inFamily = (p: Product) => p.categories?.some((c) => c.family_id === family.id);
-    const withModel = products.find((p) => p.model_url && inFamily(p));
+    const withModel = products.find((p) => canPreview3D(p) && inFamily(p));
     const fallback = products.find(inFamily);
     const pick = withModel ?? fallback;
     if (pick && !picked.some((x) => x.id === pick.id)) picked.push(pick);

@@ -6,13 +6,17 @@ import { useI18n } from "@/features/i18n/I18nProvider";
 import { usePublicFinishes, finishesForGroup } from "../hooks/usePublicFinishes";
 import { useLogoSources } from "../hooks/useLogoAssets";
 import type { PickerFinish } from "../hooks/useFinishOptions";
-import { planLayerColourGradient, planLayerOpacityGradient, planLayerToneSaturationGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets } from "../lib/bulkAppearance";
+import { planLayerClearcoatGradient, planLayerClearcoatRoughnessGradient, planLayerColourGradient, planLayerIorGradient, planLayerMetalnessGradient, planLayerOpacityGradient, planLayerRoughnessGradient, planLayerToneSaturationGradient, planScopedMaterialScalarGradient, resolveBulkFinishTargets, resolveBulkLayerIorTargets, resolveBulkLayerMetalnessTargets, resolveBulkLayerOpacityTargets, resolveBulkLayerRoughnessTargets, resolveBulkPartStyleTargets, resolveBulkScopedMaterialTargets } from "../lib/bulkAppearance";
 import { CustomColourPanel } from "./branding/CustomColourPanel";
+import { CopyLayerStyleButton } from "./branding/CopyLayerStyleButton";
+import { CopyZoneStyleButton } from "./branding/CopyZoneStyleButton";
+import { CopyPaintGroupStyleButton } from "./branding/CopyPaintGroupStyleButton";
 import { partDisplayName } from "../lib/partNames";
 import { colourOverride, gradientOverride } from "../lib/scopedColour";
 import { isLogoLayer, type CustomColour } from "../lib/recipe";
 import { normalizeHex } from "../lib/pantone";
 import { useEditorStore } from "../store/useEditorStore";
+import { BulkScopedMaterialGradient } from "./BulkScopedMaterialGradient";
 
 const EMPTY_PARTS: never[] = [];
 
@@ -26,7 +30,7 @@ export function BulkSelectionPanel() {
   const [customColourOpen, setCustomColourOpen] = useState(false);
   const [reviewingCustom, setReviewingCustom] = useState(false);
   const [appliedCount, setAppliedCount] = useState<number | null>(null);
-  const [appliedType, setAppliedType] = useState<"custom" | "official" | "opacity" | "gradient-colour">("official");
+  const [appliedType, setAppliedType] = useState<"custom" | "official" | "opacity" | "gradient-colour" | "gradient-appearance" | "scoped-gradient">("official");
   const [opacityMode, setOpacityMode] = useState<"uniform" | "gradient">("uniform");
   const [opacity, setOpacity] = useState(100);
   const [opacityFrom, setOpacityFrom] = useState(100);
@@ -45,6 +49,35 @@ export function BulkSelectionPanel() {
   const [reverseLayerColour, setReverseLayerColour] = useState(false);
   const [reviewingLayerColour, setReviewingLayerColour] = useState(false);
   const [includeOpacityGradient, setIncludeOpacityGradient] = useState(false);
+  const [includeRoughnessGradient, setIncludeRoughnessGradient] = useState(false);
+  const [roughnessFrom, setRoughnessFrom] = useState(60);
+  const [roughnessTo, setRoughnessTo] = useState(20);
+  const [reverseRoughness, setReverseRoughness] = useState(false);
+  const [includeMetalnessGradient, setIncludeMetalnessGradient] = useState(false);
+  const [metalnessFrom, setMetalnessFrom] = useState(0);
+  const [metalnessTo, setMetalnessTo] = useState(100);
+  const [reverseMetalness, setReverseMetalness] = useState(false);
+  const [includeIorGradient, setIncludeIorGradient] = useState(false);
+  const [iorFrom, setIorFrom] = useState(1.3);
+  const [iorTo, setIorTo] = useState(1.7);
+  const [reverseIor, setReverseIor] = useState(false);
+  const [includeClearcoatGradient, setIncludeClearcoatGradient] = useState(false);
+  const [clearcoatFrom, setClearcoatFrom] = useState(0);
+  const [clearcoatTo, setClearcoatTo] = useState(100);
+  const [reverseClearcoat, setReverseClearcoat] = useState(false);
+  const [includeClearcoatRoughnessGradient, setIncludeClearcoatRoughnessGradient] = useState(false);
+  const [clearcoatRoughnessFrom, setClearcoatRoughnessFrom] = useState(20);
+  const [clearcoatRoughnessTo, setClearcoatRoughnessTo] = useState(70);
+  const [reverseClearcoatRoughness, setReverseClearcoatRoughness] = useState(false);
+  const [scopedRoughnessFrom, setScopedRoughnessFrom] = useState(20);
+  const [scopedRoughnessTo, setScopedRoughnessTo] = useState(80);
+  const [reverseScopedRoughness, setReverseScopedRoughness] = useState(false);
+  const [includeScopedRoughness, setIncludeScopedRoughness] = useState(true);
+  const [scopedMetalnessFrom, setScopedMetalnessFrom] = useState(0);
+  const [scopedMetalnessTo, setScopedMetalnessTo] = useState(100);
+  const [reverseScopedMetalness, setReverseScopedMetalness] = useState(false);
+  const [includeScopedMetalness, setIncludeScopedMetalness] = useState(false);
+  const [reviewingScopedGradient, setReviewingScopedGradient] = useState(false);
   const selection = useEditorStore(s => s.selection);
   const multiSelection = useEditorStore(s => s.multiSelection);
   const recipe = useEditorStore(s => s.recipe);
@@ -57,6 +90,7 @@ export function BulkSelectionPanel() {
   const applyOpacity = useEditorStore(s => s.applyLayerOpacityToSelection);
   const applyOpacityGradient = useEditorStore(s => s.applyLayerOpacityGradientToSelection);
   const applyLayerAppearanceAssignments = useEditorStore(s => s.applyLayerAppearanceAssignmentsToSelection);
+  const applyScopedMaterialGradient = useEditorStore(s => s.applyScopedMaterialGradientToSelection);
   const clear = useEditorStore(s => s.clearSelection);
   const select = useEditorStore(s => s.select);
   const layers = recipe.layers;
@@ -86,8 +120,20 @@ export function BulkSelectionPanel() {
     recipe.hidden_groups ?? [],
     recipe,
     new Set(rasterLayerIds),
+    true,
   ) : { eligible: [], excluded: [] };
   const opacityResolution = resolveBulkLayerOpacityTargets(selected, recipe);
+  const roughnessResolution = resolveBulkLayerRoughnessTargets(selected, recipe, new Set(catalogueFinishes.map((finish) => finish.id)));
+  const metalnessResolution = resolveBulkLayerMetalnessTargets(selected, recipe, new Set(catalogueFinishes.map((finish) => finish.id)));
+  const iorResolution = resolveBulkLayerIorTargets(selected, recipe, new Map(catalogueFinishes.map((finish) => [finish.id, finish.metalness])), new Set(catalogueFinishes.map((finish) => finish.id)));
+  const scopedResolution = resolveBulkScopedMaterialTargets(selected, recipe, parts, recipe.hidden_groups ?? [], new Set(catalogueFinishes.map(finish => finish.id)), new Set(rasterLayerIds));
+  const scopedRoughnessAssignments = planScopedMaterialScalarGradient(scopedResolution.eligible, "roughness", scopedRoughnessFrom / 100, scopedRoughnessTo / 100, reverseScopedRoughness);
+  const scopedMetalnessAssignments = planScopedMaterialScalarGradient(scopedResolution.eligible, "metalness", scopedMetalnessFrom / 100, scopedMetalnessTo / 100, reverseScopedMetalness);
+  const scopedAssignments = scopedResolution.eligible.map((target, index) => ({
+    target,
+    ...(includeScopedRoughness ? { roughness: scopedRoughnessAssignments[index]?.roughness } : {}),
+    ...(includeScopedMetalness ? { metalness: scopedMetalnessAssignments[index]?.metalness } : {}),
+  }));
   const opacityAssignments = opacityMode === "gradient"
     ? planLayerOpacityGradient(opacityResolution.eligibleLayerIds, opacityFrom / 100, opacityTo / 100, reverseOpacity)
     : planLayerOpacityGradient(opacityResolution.eligibleLayerIds, opacity / 100, opacity / 100);
@@ -96,6 +142,21 @@ export function BulkSelectionPanel() {
     : planLayerToneSaturationGradient(opacityResolution.eligibleLayerIds, layerColourFrom, lightnessFrom, lightnessTo, saturationFrom, saturationTo, reverseLightness, reverseSaturation);
   const appearanceOpacityAssignments = includeOpacityGradient
     ? planLayerOpacityGradient(opacityResolution.eligibleLayerIds, opacityFrom / 100, opacityTo / 100, reverseOpacity)
+    : [];
+  const roughnessAssignments = includeRoughnessGradient
+    ? planLayerRoughnessGradient(roughnessResolution.eligibleLayerIds, roughnessFrom / 100, roughnessTo / 100, reverseRoughness)
+    : [];
+  const metalnessAssignments = includeMetalnessGradient
+    ? planLayerMetalnessGradient(metalnessResolution.eligibleLayerIds, metalnessFrom / 100, metalnessTo / 100, reverseMetalness)
+    : [];
+  const iorAssignments = includeIorGradient
+    ? planLayerIorGradient(iorResolution.eligibleLayerIds, iorFrom, iorTo, reverseIor)
+    : [];
+  const clearcoatAssignments = includeClearcoatGradient
+    ? planLayerClearcoatGradient(roughnessResolution.eligibleLayerIds, clearcoatFrom / 100, clearcoatTo / 100, reverseClearcoat)
+    : [];
+  const clearcoatRoughnessAssignments = includeClearcoatRoughnessGradient
+    ? planLayerClearcoatRoughnessGradient(roughnessResolution.eligibleLayerIds, clearcoatRoughnessFrom / 100, clearcoatRoughnessTo / 100, reverseClearcoatRoughness)
     : [];
   const names = new Map<string, string>();
   const appearances = new Map<string, string>();
@@ -119,10 +180,20 @@ export function BulkSelectionPanel() {
     }
     appearances.set(`${item.kind}:${item.id}`, appearance ?? t("editor.bulk.inherited"));
   }
+  for (const group of groups.filter(item => selected.some(target => target.kind === "group" && target.id === item.id))) {
+    for (const member of group.members) {
+      const key = `${member.kind}:${member.id}`;
+      if (names.has(key)) continue;
+      const name = member.kind === "part"
+        ? (() => { const part = parts.find(row => String(row.index) === member.id); return part ? partDisplayName(part.index, part.name, recipe.part_names) : member.id; })()
+        : (() => { const layer = layers.find(row => row.id === member.id); return layer ? isLogoLayer(layer) ? t("editor.branding.logoLayer") : layer.content.value || t("editor.branding.emptyLayer") : member.id; })();
+      names.set(key, name);
+    }
+  }
   const primaryPartIndex = selection?.kind === "part" ? Number(selection.id) : null;
   const primaryPart = primaryPartIndex == null ? undefined : parts.find(part => part.index === primaryPartIndex);
 
-  useEffect(() => { setReviewingCopy(false); setReviewingFinish(false); setReviewingCustom(false); setReviewingOpacity(false); setReviewingLayerColour(false); }, [selectionKey, clip?.sourceIndex, bulkFinish?.id, recipe.hidden_groups, recipe.colour_locks, recipe.zones, recipe.layers, parts]);
+  useEffect(() => { setReviewingCopy(false); setReviewingFinish(false); setReviewingCustom(false); setReviewingOpacity(false); setReviewingLayerColour(false); setReviewingScopedGradient(false); }, [selectionKey, clip?.sourceIndex, bulkFinish?.id, recipe.hidden_groups, recipe.colour_locks, recipe.zones, recipe.layers, parts]);
   useEffect(() => setAppliedCount(null), [selectionKey, clip?.sourceIndex, bulkFinish?.id, customColour]);
 
   return (
@@ -138,6 +209,16 @@ export function BulkSelectionPanel() {
         </li>)}
       </ul>
       {new Set(appearances.values()).size > 1 && <p className="text-xs text-muted-foreground" data-testid="bulk-mixed-values">{t("editor.bulk.mixedValues")}</p>}
+
+      {selected.length > 1 && selection?.kind === "layer" && selected.some(item => item.kind === "layer" && item.id === selection.id) && (
+        <CopyLayerStyleButton layerId={selection.id} />
+      )}
+      {selected.length > 1 && selection?.kind === "zone" && selected.some(item => item.kind === "zone" && item.id === selection.id) && (
+        <CopyZoneStyleButton zoneId={selection.id} />
+      )}
+      {selected.length > 1 && selection?.kind === "group" && selected.some(item => item.kind === "group" && item.id === selection.id) && (
+        <CopyPaintGroupStyleButton groupId={selection.id} rasterLayerIds={rasterLayerIds} />
+      )}
 
       {!clip && primaryPart && <div className="space-y-2">
         <button type="button" data-testid="bulk-copy-source-style" onClick={() => copy(primaryPart.index)} className="w-full border border-foreground px-3 py-2 text-sm">{t("editor.bulk.copySource")}</button>
@@ -160,6 +241,7 @@ export function BulkSelectionPanel() {
             <div className="max-h-40 space-y-1 overflow-auto border border-border p-2 text-xs">
               <p className="font-medium">{t("editor.bulk.eligible")}: {customResolution.eligible.length}</p>
               {customResolution.eligible.map(item => <p key={`${item.kind}:${item.id}`}>{names.get(`${item.kind}:${item.id}`) ?? item.id}</p>)}
+              {customResolution.eligible.some(item => item.kind === "group") && <p data-testid="bulk-group-colour-hint">{t("editor.bulk.groupColourHint")}</p>}
               {customResolution.excluded.length > 0 && <>
                 <p className="border-t border-border pt-2 font-medium">{t("editor.bulk.excluded")}: {customResolution.excluded.length}</p>
                 {customResolution.excluded.map((item, index) => <p key={`${item.target.kind}:${item.target.id}:${index}`}>{names.get(`${item.target.kind}:${item.target.id}`) ?? item.target.id} — {t(`editor.bulk.finishReason.${item.reason}`)}</p>)}
@@ -167,13 +249,15 @@ export function BulkSelectionPanel() {
             </div>
             <div className="flex gap-2">
               <button type="button" data-testid="bulk-cancel-custom-colour" onClick={() => setReviewingCustom(false)} className="flex-1 border border-border px-2 py-2 text-xs">{t("editor.bulk.cancel")}</button>
-              <button type="button" data-testid="bulk-apply-custom-colour" onClick={() => { applyCustom(customColour, rasterLayerIds); setAppliedType("custom"); setAppliedCount(customResolution.eligible.length); setReviewingCustom(false); }} className="flex-1 border border-foreground bg-foreground px-2 py-2 text-xs text-background">{t("editor.bulk.applyCustomColour", { count: customResolution.eligible.length })}</button>
+              <button type="button" data-testid="bulk-apply-custom-colour" disabled={!customResolution.eligible.length} onClick={() => { applyCustom(customColour, rasterLayerIds); setAppliedType("custom"); setAppliedCount(customResolution.eligible.length); setReviewingCustom(false); }} className="flex-1 border border-foreground bg-foreground px-2 py-2 text-xs text-background disabled:opacity-40">{t("editor.bulk.applyCustomColour", { count: customResolution.eligible.length })}</button>
             </div>
           </div>}
         </>}
       </div>
 
-      {appliedCount !== null && <p role="status" data-testid="bulk-appearance-applied" className="text-xs text-muted-foreground">{t(appliedType === "custom" ? "editor.bulk.customColourApplied" : appliedType === "opacity" ? "editor.bulk.opacityApplied" : appliedType === "gradient-colour" ? "editor.bulk.layerColourGradientApplied" : "editor.bulk.finishApplied", { count: appliedCount })}</p>}
+      <BulkScopedMaterialGradient selected={selected} names={names} rasterLayerIds={rasterLayerIds} />
+
+        {appliedCount !== null && <p role="status" data-testid="bulk-appearance-applied" className="text-xs text-muted-foreground">{t(appliedType === "custom" ? "editor.bulk.customColourApplied" : appliedType === "opacity" ? "editor.bulk.opacityApplied" : appliedType === "gradient-appearance" ? "editor.bulk.layerAppearanceGradientApplied" : appliedType === "gradient-colour" ? "editor.bulk.layerColourGradientApplied" : "editor.bulk.finishApplied", { count: appliedCount })}</p>}
 
       <div className="space-y-2 border-t border-border pt-3" data-testid="bulk-opacity">
         <p className="text-xs font-medium">{t("editor.bulk.opacityTitle")}</p>
@@ -247,16 +331,67 @@ export function BulkSelectionPanel() {
           </label>)}
           <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-gradient-opacity-reverse" type="checkbox" checked={reverseOpacity} onChange={event => { setReverseOpacity(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.reverseOpacityGradient")}</label>
         </div>}
+        <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-gradient-include-roughness" type="checkbox" checked={includeRoughnessGradient} onChange={event => { setIncludeRoughnessGradient(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.includeRoughnessGradient")}</label>
+        {includeRoughnessGradient && <div className="space-y-2 border-l-2 border-border pl-2" data-testid="bulk-layer-roughness-gradient">
+          {([ ["from", roughnessFrom, setRoughnessFrom], ["to", roughnessTo, setRoughnessTo] ] as const).map(([endpoint, value, setValue]) => <label key={endpoint} className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="w-10 shrink-0">{t(`editor.gradient.${endpoint}`)}</span>
+            <input data-testid={`bulk-layer-gradient-roughness-${endpoint}`} aria-label={`${t(`editor.gradient.${endpoint}`)} ${t("editor.bulk.roughnessTitle")}`} type="number" min="0" max="100" step="1" value={value} onChange={event => { const next = Number(event.currentTarget.value); if (Number.isFinite(next)) { setValue(Math.max(0, Math.min(100, next))); setReviewingLayerColour(false); } }} className="w-16 border border-border bg-background px-1 py-1 text-right text-foreground" />%
+          </label>)}
+          <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-gradient-roughness-reverse" type="checkbox" checked={reverseRoughness} onChange={event => { setReverseRoughness(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.reverseRoughnessGradient")}</label>
+        </div>}
+        <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-gradient-include-metalness" type="checkbox" checked={includeMetalnessGradient} onChange={event => { setIncludeMetalnessGradient(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.includeMetalnessGradient")}</label>
+        {includeMetalnessGradient && <div className="space-y-2 border-l-2 border-border pl-2" data-testid="bulk-layer-metalness-gradient">
+          {([["from", metalnessFrom, setMetalnessFrom], ["to", metalnessTo, setMetalnessTo]] as const).map(([endpoint, value, setValue]) => <label key={endpoint} className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="w-10 shrink-0">{t(`editor.gradient.${endpoint}`)}</span>
+            <input data-testid={`bulk-layer-gradient-metalness-${endpoint}`} aria-label={`${t(`editor.gradient.${endpoint}`)} ${t("editor.bulk.metalnessTitle")}`} type="number" min="0" max="100" step="1" value={value} onChange={event => { const next = Number(event.currentTarget.value); if (Number.isFinite(next)) { setValue(Math.max(0, Math.min(100, next))); setReviewingLayerColour(false); } }} className="w-16 border border-border bg-background px-1 py-1 text-right text-foreground" />%
+          </label>)}
+          <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-gradient-metalness-reverse" type="checkbox" checked={reverseMetalness} onChange={event => { setReverseMetalness(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.reverseMetalnessGradient")}</label>
+        </div>}
+        <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-gradient-include-ior" type="checkbox" checked={includeIorGradient} onChange={event => { setIncludeIorGradient(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.includeIorGradient")}</label>
+        {includeIorGradient && <div className="space-y-2 border-l-2 border-border pl-2" data-testid="bulk-layer-ior-gradient">
+          {([["from", iorFrom, setIorFrom], ["to", iorTo, setIorTo]] as const).map(([endpoint, value, setValue]) => <label key={endpoint} className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="w-10 shrink-0">{t(`editor.gradient.${endpoint}`)}</span>
+            <input data-testid={`bulk-layer-gradient-ior-${endpoint}`} aria-label={`${t(`editor.gradient.${endpoint}`)} ${t("editor.bulk.iorTitle")}`} type="number" min="1" max="2.333" step="0.01" value={value} onChange={event => { const next = Number(event.currentTarget.value); if (Number.isFinite(next)) { setValue(Math.max(1, Math.min(2.333, next))); setReviewingLayerColour(false); } }} className="w-16 border border-border bg-background px-1 py-1 text-right text-foreground" />
+          </label>)}
+          <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-gradient-ior-reverse" type="checkbox" checked={reverseIor} onChange={event => { setReverseIor(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.reverseIorGradient")}</label>
+        </div>}
+        <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-gradient-include-clearcoat" type="checkbox" checked={includeClearcoatGradient} onChange={event => { setIncludeClearcoatGradient(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.includeClearcoatGradient")}</label>
+        {includeClearcoatGradient && <div className="space-y-2 border-l-2 border-border pl-2" data-testid="bulk-layer-clearcoat-gradient">
+          {([ ["from", clearcoatFrom, setClearcoatFrom], ["to", clearcoatTo, setClearcoatTo] ] as const).map(([endpoint, value, setValue]) => <label key={endpoint} className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="w-10 shrink-0">{t(`editor.gradient.${endpoint}`)}</span>
+            <input data-testid={`bulk-layer-gradient-clearcoat-${endpoint}`} aria-label={`${t(`editor.gradient.${endpoint}`)} ${t("editor.bulk.clearcoatTitle")}`} type="number" min="0" max="100" step="1" value={value} onChange={event => { const next = Number(event.currentTarget.value); if (Number.isFinite(next)) { setValue(Math.max(0, Math.min(100, next))); setReviewingLayerColour(false); } }} className="w-16 border border-border bg-background px-1 py-1 text-right text-foreground" />%
+          </label>)}
+          <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-gradient-clearcoat-reverse" type="checkbox" checked={reverseClearcoat} onChange={event => { setReverseClearcoat(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.reverseClearcoatGradient")}</label>
+        </div>}
+        <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-gradient-include-clearcoat-roughness" type="checkbox" checked={includeClearcoatRoughnessGradient} onChange={event => { setIncludeClearcoatRoughnessGradient(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.includeClearcoatRoughnessGradient")}</label>
+        {includeClearcoatRoughnessGradient && <div className="space-y-2 border-l-2 border-border pl-2" data-testid="bulk-layer-clearcoat-roughness-gradient">
+          {([ ["from", clearcoatRoughnessFrom, setClearcoatRoughnessFrom], ["to", clearcoatRoughnessTo, setClearcoatRoughnessTo] ] as const).map(([endpoint, value, setValue]) => <label key={endpoint} className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="w-10 shrink-0">{t(`editor.gradient.${endpoint}`)}</span>
+            <input data-testid={`bulk-layer-gradient-clearcoat-roughness-${endpoint}`} aria-label={`${t(`editor.gradient.${endpoint}`)} ${t("editor.bulk.clearcoatRoughnessTitle")}`} type="number" min="0" max="100" step="1" value={value} onChange={event => { const next = Number(event.currentTarget.value); if (Number.isFinite(next)) { setValue(Math.max(0, Math.min(100, next))); setReviewingLayerColour(false); } }} className="w-16 border border-border bg-background px-1 py-1 text-right text-foreground" />%
+          </label>)}
+          <label className="flex items-center gap-2 text-xs text-muted-foreground"><input data-testid="bulk-layer-gradient-clearcoat-roughness-reverse" type="checkbox" checked={reverseClearcoatRoughness} onChange={event => { setReverseClearcoatRoughness(event.currentTarget.checked); setReviewingLayerColour(false); }} />{t("editor.bulk.reverseClearcoatRoughnessGradient")}</label>
+        </div>}
         {!reviewingLayerColour ? <button type="button" data-testid="bulk-preview-layer-colour-gradient" onClick={() => setReviewingLayerColour(true)} className="w-full border border-border px-3 py-2 text-xs">{t("editor.bulk.previewLayerColourGradient")}</button> : <div className="space-y-2" data-testid="bulk-layer-colour-gradient-review" data-eligible={opacityResolution.eligibleLayerIds.length} data-excluded={opacityResolution.excluded.length}>
           <div className="max-h-36 space-y-1 overflow-auto border border-border p-2 text-xs">
             <p className="font-medium">{t("editor.bulk.eligible")}: {opacityResolution.eligibleLayerIds.length}</p>
-            {layerColourAssignments.map((item, index) => <p key={item.id}><span className="mr-1 inline-block h-3 w-3 border border-border align-middle" style={{ backgroundColor: item.hex }} />{names.get(`layer:${item.id}`) ?? item.id} — {item.hex}{includeOpacityGradient ? ` · ${Math.round((appearanceOpacityAssignments[index]?.opacity ?? 1) * 100)}%` : ""}</p>)}
+            {layerColourAssignments.map((item, index) => {
+              const roughness = roughnessAssignments.find((assignment) => assignment.id === item.id)?.roughness;
+              const metalness = metalnessAssignments.find((assignment) => assignment.id === item.id)?.metalness;
+              const ior = iorAssignments.find((assignment) => assignment.id === item.id)?.ior;
+              const clearcoat = clearcoatAssignments.find((assignment) => assignment.id === item.id)?.clearcoat;
+              const clearcoatRoughness = clearcoatRoughnessAssignments.find((assignment) => assignment.id === item.id)?.clearcoatRoughness;
+              return <p key={item.id}><span className="mr-1 inline-block h-3 w-3 border border-border align-middle" style={{ backgroundColor: item.hex }} />{names.get(`layer:${item.id}`) ?? item.id} — {item.hex}{includeOpacityGradient ? ` · ${Math.round((appearanceOpacityAssignments[index]?.opacity ?? 1) * 100)}%` : ""}{roughness !== undefined ? ` · ${Math.round(roughness * 100)}% ${t("editor.bulk.roughnessTitle")}` : ""}{metalness !== undefined ? ` · ${Math.round(metalness * 100)}% ${t("editor.bulk.metalnessTitle")}` : ""}{ior !== undefined ? ` · ${ior.toFixed(2)} ${t("editor.bulk.iorTitle")}` : ""}{clearcoat !== undefined ? ` · ${Math.round(clearcoat * 100)}% ${t("editor.bulk.clearcoatTitle")}` : ""}{clearcoatRoughness !== undefined ? ` · ${Math.round(clearcoatRoughness * 100)}% ${t("editor.bulk.clearcoatRoughnessTitle")}` : ""}</p>;
+            })}
             {layerColourAssignments.length !== opacityResolution.eligibleLayerIds.length && <p className="text-destructive">{t("editor.bulk.invalidGradientColour")}</p>}
             {opacityResolution.excluded.length > 0 && <><p className="border-t border-border pt-2 font-medium">{t("editor.bulk.excluded")}: {opacityResolution.excluded.length}</p>{opacityResolution.excluded.map((item, index) => <p key={`${item.target.kind}:${item.target.id}:${index}`}>{names.get(`${item.target.kind}:${item.target.id}`) ?? item.target.id} — {t(`editor.bulk.opacityReason.${item.reason}`)}</p>)}</>}
+            {includeRoughnessGradient && roughnessResolution.excluded.length > 0 && <><p className="border-t border-border pt-2 font-medium">{t("editor.bulk.roughnessTitle")} — {t("editor.bulk.excluded")}:</p>{roughnessResolution.excluded.map((item, index) => <p key={`roughness:${item.target.kind}:${item.target.id}:${index}`}>{names.get(`${item.target.kind}:${item.target.id}`) ?? item.target.id} — {item.reason === "material_unassigned" ? t("editor.bulk.roughnessReason.material_unassigned") : t(`editor.bulk.opacityReason.${item.reason}`)}</p>)}</>}
+            {includeMetalnessGradient && metalnessResolution.excluded.length > 0 && <><p className="border-t border-border pt-2 font-medium">{t("editor.bulk.metalnessTitle")} — {t("editor.bulk.excluded")}:</p>{metalnessResolution.excluded.map((item, index) => <p key={`metalness:${item.target.kind}:${item.target.id}:${index}`}>{names.get(`${item.target.kind}:${item.target.id}`) ?? item.target.id} — {item.reason === "material_unassigned" ? t("editor.bulk.roughnessReason.material_unassigned") : t(`editor.bulk.opacityReason.${item.reason}`)}</p>)}</>}
+            {includeIorGradient && iorResolution.excluded.length > 0 && <><p className="border-t border-border pt-2 font-medium">{t("editor.bulk.iorTitle")} — {t("editor.bulk.excluded")}:</p>{iorResolution.excluded.map((item, index) => <p key={`ior:${item.target.kind}:${item.target.id}:${index}`}>{names.get(`${item.target.kind}:${item.target.id}`) ?? item.target.id} — {item.reason === "not_dielectric" ? t("editor.bulk.iorReason.not_dielectric") : item.reason === "material_unassigned" ? t("editor.bulk.roughnessReason.material_unassigned") : t(`editor.bulk.opacityReason.${item.reason}`)}</p>)}</>}
+            {(includeClearcoatGradient || includeClearcoatRoughnessGradient) && roughnessResolution.excluded.length > 0 && <><p className="border-t border-border pt-2 font-medium">{t("editor.bulk.clearcoatTitle")} — {t("editor.bulk.excluded")}:</p>{roughnessResolution.excluded.map((item, index) => <p key={`clearcoat:${item.target.kind}:${item.target.id}:${index}`}>{names.get(`${item.target.kind}:${item.target.id}`) ?? item.target.id} — {item.reason === "material_unassigned" ? t("editor.bulk.roughnessReason.material_unassigned") : t(`editor.bulk.opacityReason.${item.reason}`)}</p>)}</>}
           </div>
           <div className="flex gap-2">
             <button type="button" data-testid="bulk-cancel-layer-colour-gradient" onClick={() => setReviewingLayerColour(false)} className="flex-1 border border-border px-2 py-2 text-xs">{t("editor.bulk.cancel")}</button>
-            <button type="button" data-testid="bulk-apply-layer-colour-gradient" disabled={opacityResolution.eligibleLayerIds.length < 2 || layerColourAssignments.length !== opacityResolution.eligibleLayerIds.length || includeOpacityGradient && appearanceOpacityAssignments.length !== opacityResolution.eligibleLayerIds.length} onClick={() => { applyLayerAppearanceAssignments(layerColourAssignments, includeOpacityGradient ? opacityFrom / 100 : undefined, includeOpacityGradient ? opacityTo / 100 : undefined, reverseOpacity); setAppliedType("gradient-colour"); setAppliedCount(layerColourAssignments.length); setReviewingLayerColour(false); }} className="flex-1 border border-foreground bg-foreground px-2 py-2 text-xs text-background disabled:opacity-40">{t("editor.bulk.applyLayerColourGradient", { count: layerColourAssignments.length })}</button>
+            <button type="button" data-testid="bulk-apply-layer-colour-gradient" disabled={opacityResolution.eligibleLayerIds.length < 2 || layerColourAssignments.length !== opacityResolution.eligibleLayerIds.length || includeOpacityGradient && appearanceOpacityAssignments.length !== opacityResolution.eligibleLayerIds.length || includeRoughnessGradient && (roughnessResolution.eligibleLayerIds.length < 2 || roughnessAssignments.length !== roughnessResolution.eligibleLayerIds.length) || includeMetalnessGradient && (metalnessResolution.eligibleLayerIds.length < 2 || metalnessAssignments.length !== metalnessResolution.eligibleLayerIds.length) || includeIorGradient && (iorResolution.eligibleLayerIds.length < 2 || iorAssignments.length !== iorResolution.eligibleLayerIds.length) || includeClearcoatGradient && (roughnessResolution.eligibleLayerIds.length < 2 || clearcoatAssignments.length !== roughnessResolution.eligibleLayerIds.length) || includeClearcoatRoughnessGradient && (roughnessResolution.eligibleLayerIds.length < 2 || clearcoatRoughnessAssignments.length !== roughnessResolution.eligibleLayerIds.length)} onClick={() => { applyLayerAppearanceAssignments(layerColourAssignments, includeOpacityGradient ? opacityFrom / 100 : undefined, includeOpacityGradient ? opacityTo / 100 : undefined, reverseOpacity, roughnessAssignments, metalnessAssignments, iorAssignments, clearcoatAssignments, clearcoatRoughnessAssignments); setAppliedType(includeRoughnessGradient || includeMetalnessGradient || includeIorGradient || includeClearcoatGradient || includeClearcoatRoughnessGradient ? "gradient-appearance" : "gradient-colour"); setAppliedCount(layerColourAssignments.length); setReviewingLayerColour(false); }} className="flex-1 border border-foreground bg-foreground px-2 py-2 text-xs text-background disabled:opacity-40">{t("editor.bulk.applyLayerColourGradient", { count: layerColourAssignments.length })}</button>
           </div>
         </div>}
       </div>
@@ -269,6 +404,7 @@ export function BulkSelectionPanel() {
         {bulkFinish && <>
           {!reviewingFinish ? <button type="button" data-testid="bulk-preview-finish" disabled={!finishResolution.eligible.length} onClick={() => setReviewingFinish(true)} className="w-full border border-border px-3 py-2 text-xs disabled:opacity-50">{t("editor.bulk.previewFinish")}</button> : <div className="space-y-2" data-testid="bulk-finish-review" data-eligible={finishResolution.eligible.length} data-excluded={finishResolution.excluded.length}>
             <div className="max-h-40 space-y-1 overflow-auto border border-border p-2 text-xs">
+              {finishResolution.eligible.some(item => item.kind === "group") && <p className="border-b border-border pb-2" data-testid="bulk-group-official-finish-hint">{t("editor.bulk.groupOfficialFinishHint")}</p>}
               <p className="font-medium">{t("editor.bulk.eligible")}: {finishResolution.eligible.length}</p>
               {finishResolution.eligible.map(item => <p key={`${item.kind}:${item.id}`} data-testid="bulk-finish-eligible">{names.get(`${item.kind}:${item.id}`) ?? item.id}</p>)}
               {finishResolution.excluded.length > 0 && <>

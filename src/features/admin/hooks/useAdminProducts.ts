@@ -42,6 +42,7 @@ interface RawRow {
 }
 
 const QUERY_KEY = ["admin-products"] as const;
+const FETCH_PAGE_SIZE = 500;
 
 /**
  * Admin-side product listing. Deliberately NOT the storefront `useProducts`
@@ -56,24 +57,33 @@ export function useAdminProducts() {
   const query = useQuery({
     queryKey: QUERY_KEY,
     queryFn: async (): Promise<AdminProductRow[]> => {
-      const { data, error } = await supabase
-        .from("products")
-        .select(
-          `
+      const selection = `
           id, item_code, name, slug, status, is_public, brand_id, material_id, updated_at,
           model_storage_path, model_scale_status,
           brands:brand_id ( id, name ),
           material:material_id ( id, name ),
           product_category_map ( is_primary, product_categories ( id, name, family_id ) )
-        `,
-        )
-        .order("updated_at", { ascending: false });
-      if (error) throw error;
+        `;
+      const rawRows: RawRow[] = [];
+      let offset = 0;
+      while (true) {
+        const { data, error } = await supabase
+          .from("products")
+          .select(selection)
+          .order("updated_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(offset, offset + FETCH_PAGE_SIZE - 1);
+        if (error) throw error;
+        const page = (data ?? []) as unknown as RawRow[];
+        rawRows.push(...page);
+        if (page.length < FETCH_PAGE_SIZE) break;
+        offset += page.length;
+      }
 
       // Distinct on product id — the count and the list must both reflect
       // products, never product×category pairs.
       const byId = new Map<string, AdminProductRow>();
-      for (const row of (data ?? []) as unknown as RawRow[]) {
+      for (const row of rawRows) {
         if (byId.has(row.id)) continue;
         // Primary category, falling back to the first mapped one — same
         // convention as the storefront's transformProduct().

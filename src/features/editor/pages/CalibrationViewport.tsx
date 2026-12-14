@@ -6,6 +6,7 @@ import { EditorModelScene } from "../components/EditorModel";
 import { ProceduralStudio } from "../components/ProceduralStudio";
 import { finishMaterial } from "../lib/finishMaterial";
 import { GL_SETTINGS } from "../lib/renderSettings";
+import { BALANCED_CALIBRATION_STUDIO, DIRECTIONAL_INSPECTION_STUDIO, STUDIO } from "../lib/studioEnvironment";
 import { compileMaterial } from "../lib/materials/compileMaterial";
 import { COPPER_LEGACY, copperCoupon } from "../lib/materials/copperFixture";
 import type { MaterialRecipe } from "../lib/materials/recipe";
@@ -14,10 +15,11 @@ import { cylinderFixture, periodicPitch, prepareVolumeFixture } from "../lib/mat
 import { CalibrationCamera, type CameraPose } from "./calibrationCamera";
 import { calibrationSphere, solidCalibrationSample, type PreviewGeometry } from "./calibrationGeometry";
 import { calibrationMappingForGeometry, resolveCalibrationRecipe } from "./calibrationMapping";
+import { calibrationLightPosition } from "./calibrationLighting";
 
 export type Renderer = "legacy" | "shared" | "editor";
-export type Light = "studio" | "direction";
-type SamplePart = { geometry: BufferGeometry; surface?: MaterialSurface; mapping?: "volume" | "cylinder" };
+export type Light = "studio" | "direction" | "inspection" | "balanced";
+type SamplePart = { geometry: BufferGeometry; surface?: MaterialSurface; mapping?: "radial" | "volume" | "cylinder" };
 
 const UNIT_SURFACE = { halfSizeMm: new Vector2(1, 1), centreMm: new Vector2() };
 const PREPARE = { prepare: prepareMaterialSurface, compile: compileMaterial };
@@ -31,7 +33,7 @@ function mappedPart(geometry: BufferGeometry, frontZ: number): SamplePart {
 
 export function useCalibrationParts(shape: PreviewGeometry, sizeMm: number, product?: BufferGeometry[]) {
   const parts = useMemo<SamplePart[]>(() => {
-    if (shape === "product") return product?.map(geometry => ({ geometry })) ?? [];
+    if (shape === "product") return product?.map(geometry => ({ geometry: prepareVolumeFixture(geometry), mapping: "volume" })) ?? [];
     if (shape === "cylinder") {
       const surface = cylinderFixture(sizeMm / 2, sizeMm);
       return [{ geometry: surface.geometry, surface, mapping: "cylinder" }];
@@ -42,11 +44,13 @@ export function useCalibrationParts(shape: PreviewGeometry, sizeMm: number, prod
       return [mappedPart(copperCoupon().scale(scale, scale, scale), 0)];
     }
     const { front, edge, rear } = solidCalibrationSample(shape === "plate");
-    return [mappedPart(front, 1.5), { geometry: edge }, { geometry: rear }];
+    const mappedEdge = prepareVolumeFixture(edge);
+    const mappedRear = prepareVolumeFixture(rear);
+    edge.dispose();
+    rear.dispose();
+    return [{ ...mappedPart(front, 1.5), mapping: shape === "disc" ? "radial" : undefined }, { geometry: mappedEdge, mapping: "volume" }, { geometry: mappedRear, mapping: "volume" }];
   }, [shape, sizeMm, product]);
-  useEffect(() => () => {
-    if (shape !== "product") parts.forEach(({ geometry }) => geometry.dispose());
-  }, [parts, shape]);
+  useEffect(() => () => parts.forEach(({ geometry }) => geometry.dispose()), [parts]);
   return parts;
 }
 
@@ -61,9 +65,10 @@ function SamplePartMesh({ part, recipe, renderer, effectivePitch }: {
     // Cylinder test uses axial grooves only; seam-periodic pitch is explicit.
     const mapping = part.mapping ?? (part.surface ? "planar" : "fallback");
     const effective = resolveCalibrationRecipe(recipe, mapping, effectivePitch ?? recipe.groovePitch);
+    const compilerMapping = mapping === "fallback" ? "planar" : mapping;
     const material = renderer === "legacy"
       ? finishMaterial(COPPER_LEGACY)
-      : compileMaterial(effective, part.surface ?? UNIT_SURFACE, mapping === "volume" ? "volume" : "planar");
+      : compileMaterial(effective, part.surface ?? UNIT_SURFACE, compilerMapping);
     if (!part.surface && part.mapping !== "volume") {
       // Preserve the compiler's clean reflectance, roughness and coating.
       // Unsupported parts use the stock isotropic shader without a planar map.
@@ -119,8 +124,38 @@ function FrameReport({ state }: { state: string }) {
   return null;
 }
 
+function CalibrationExposure({ exposure }: { exposure: number }) {
+  const { gl, invalidate } = useThree();
+  useEffect(() => {
+    const previous = gl.toneMappingExposure;
+    gl.toneMappingExposure = exposure;
+    invalidate();
+    return () => { gl.toneMappingExposure = previous; };
+  }, [gl, exposure, invalidate]);
+  return null;
+}
+
+/** Preview-only global PMREM gain; it never enters the editable material recipe. */
+function EnvironmentReflectionStrength({ strength }: { strength: number }) {
+  const scene = useThree(state => state.scene);
+  useFrame(() => {
+    scene.traverse(object => {
+      const mesh = object as Mesh;
+      if (!mesh.isMesh) return;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials) {
+        const environmentMaterial = material as Material & { envMapIntensity?: number };
+        if (typeof environmentMaterial.envMapIntensity === "number" && environmentMaterial.envMapIntensity !== strength) {
+          environmentMaterial.envMapIntensity = strength;
+        }
+      }
+    });
+  });
+  return null;
+}
+
 export function CalibrationViewport({ side, renderer, recipe, shape, parts, sizeMm, pose, onCameraChange,
-  lighting, lightAngle, lightIntensity, empty }: {
+  lighting, lightAngle, lightElevation, lightIntensity, environmentStrength, exposure, focusResolution, empty }: {
   side: "A" | "B";
   renderer: Renderer;
   recipe: MaterialRecipe;
@@ -131,14 +166,18 @@ export function CalibrationViewport({ side, renderer, recipe, shape, parts, size
   onCameraChange: (pose: CameraPose) => void;
   lighting: Light;
   lightAngle: number;
+  lightElevation: number;
   lightIntensity: number;
+  environmentStrength: number;
+  exposure: number;
+  focusResolution: boolean;
   empty?: ReactNode;
 }) {
   const effectivePitch = shape === "cylinder" && renderer === "shared" && recipe.brushMode === "linear"
     ? periodicPitch(sizeMm / 2, recipe.groovePitch)
     : undefined;
   const mapping = calibrationMappingForGeometry(shape);
-  const state = JSON.stringify({ renderer, recipe, mapping, shape, sizeMm, pose, lighting, lightAngle, lightIntensity, effectivePitch });
+  const state = JSON.stringify({ renderer, recipe, mapping, shape, sizeMm, pose, lighting, lightAngle, lightElevation, lightIntensity, environmentStrength, exposure, focusResolution, effectivePitch });
   return (
     <>
       {effectivePitch !== undefined && <p className="text-sm text-muted-foreground">
@@ -147,12 +186,14 @@ export function CalibrationViewport({ side, renderer, recipe, shape, parts, size
       <div data-testid={`coupon-${side}`} data-calibration-state={state}
         data-mapped-parts={renderer === "legacy" ? 0 : parts.filter(part => part.surface).length} className="fl-canvas">
         {parts.length === 0 ? <div className="fl-preview-empty" role="status">{empty}</div> :
-          <Canvas dpr={1} frameloop="demand" gl={{ ...GL_SETTINGS, antialias: true, preserveDrawingBuffer: true }}
+          <Canvas dpr={focusResolution ? [1, 2] : 1} frameloop="demand" gl={{ ...GL_SETTINGS, antialias: true, preserveDrawingBuffer: true }}
             camera={{ fov: 35, near: 0.03, far: 1200, position: pose.position }}>
             <color attach="background" args={["#242426"]} />
-            <CalibrationCamera pose={pose} onChange={onCameraChange} />
-            <ProceduralStudio />
-            {lighting === "direction" && <directionalLight position={[25 * Math.cos(lightAngle * Math.PI / 180), 25 * Math.sin(lightAngle * Math.PI / 180), 37]} intensity={lightIntensity / 350} />}
+            <CalibrationCamera pose={pose} onChange={onCameraChange} fitTallViewport={focusResolution} />
+            <CalibrationExposure exposure={exposure} />
+            <EnvironmentReflectionStrength strength={environmentStrength} />
+            <ProceduralStudio config={lighting === "inspection" ? DIRECTIONAL_INSPECTION_STUDIO : lighting === "balanced" || lighting === "direction" ? BALANCED_CALIBRATION_STUDIO : STUDIO} />
+            {(lighting === "direction" || lighting === "inspection") && <directionalLight position={calibrationLightPosition(lightAngle, lightElevation)} intensity={lightIntensity / 350} />}
             {shape === "coupon" && renderer === "editor" ? <EditorCoupon recipe={recipe} sizeMm={sizeMm} /> :
               parts.map((part) => <SamplePartMesh key={part.geometry.uuid} part={part} recipe={recipe} renderer={renderer} effectivePitch={effectivePitch} />)}
             <FrameReport state={state} />

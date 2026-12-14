@@ -40,3 +40,9 @@ test("clearing a whole-model tint also clears the saved custom colour", () => {
   assert.equal(restored.base_colour, undefined);
   assert.equal(restored.base_colour_hex, undefined);
 });
+
+test("draft normalization preserves a bounded source version pointer for restoration after navigation", () => {
+  assert.equal(normalizeRecipe({ ...emptyRecipe(), source_version_id: "version-uuid" }).source_version_id, "version-uuid");
+  assert.equal(normalizeRecipe({ ...emptyRecipe(), source_version_id: "" }).source_version_id, undefined);
+  assert.equal(normalizeRecipe({ ...emptyRecipe(), source_version_id: "x".repeat(81) }).source_version_id, undefined);
+});

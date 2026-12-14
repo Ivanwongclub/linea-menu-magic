@@ -1,5 +1,6 @@
-import { FileLoader, Group, Loader, Mesh, MeshPhongMaterial, SkinnedMesh, type LoadingManager } from "three";
+import { FileLoader, Group, Loader, Mesh, MeshPhongMaterial, SkinnedMesh, type LoadingManager, type Material } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { modelFormatFromName, type ModelFormat } from "./modelFormat.ts";
@@ -25,16 +26,90 @@ export function groupFromModelData(data: string | ArrayBuffer, format: Exclude<M
   return group;
 }
 
-/** GLB positions stay in glTF metres; EditorModel applies its local 1000 mm/unit scale. */
-export async function groupFromGlbData(data: ArrayBuffer): Promise<Group> {
+/**
+ * GLB positions stay in glTF metres; EditorModel applies its local 1000 mm/unit scale.
+ * Local unsaved imports can merge sibling primitives from one glTF mesh node to avoid
+ * treating exporter-generated primitive fragments as thousands of user-editable parts.
+ */
+export async function groupFromGlbData(data: ArrayBuffer, options: { coalescePrimitiveMeshes?: boolean } = {}): Promise<Group> {
   const gltf = await new GLTFLoader().parseAsync(data, "");
   const source = gltf.scene;
   source.updateWorldMatrix(true, true);
   const group = new Group();
   group.name = "GLB";
   group.userData.hasSourceMaterials = true;
+
+  const coalesced = new Set<Mesh>();
+  if (options.coalescePrimitiveMeshes) {
+    source.traverse((node) => {
+      if (node === source || node.children.length < 2 || !node.children.every((child) => child instanceof Mesh)) return;
+      const primitives = node.children as Mesh[];
+      const first = primitives[0];
+      if (
+        primitives.some((mesh) =>
+          mesh instanceof SkinnedMesh ||
+          mesh.morphTargetInfluences?.length ||
+          Array.isArray(mesh.material) ||
+          mesh.visible !== first.visible ||
+          mesh.renderOrder !== first.renderOrder ||
+          mesh.castShadow !== first.castShadow ||
+          mesh.receiveShadow !== first.receiveShadow ||
+          Object.values(mesh.geometry.morphAttributes).some((attributes) => attributes.length > 0) ||
+          JSON.stringify(mesh.userData) !== JSON.stringify(first.userData) ||
+          Object.keys(mesh.geometry.attributes).sort().join("\0") !== Object.keys(first.geometry.attributes).sort().join("\0")
+        )
+      ) return;
+
+      const geometries = primitives.map((mesh) => {
+        let geometry = mesh.geometry.clone();
+        geometry.applyMatrix4(mesh.matrix);
+        if (geometry.index) {
+          const nonIndexed = geometry.toNonIndexed();
+          geometry.dispose();
+          geometry = nonIndexed;
+        }
+        geometry.clearGroups();
+        return geometry;
+      });
+      const vertexCounts = geometries.map((geometry) => geometry.getAttribute("position").count);
+      const merged = mergeGeometries(geometries, false);
+      geometries.forEach((geometry) => geometry.dispose());
+      if (!merged) return;
+
+      // Deduplicate by material object identity while building one draw group per source primitive.
+      const uniqueMaterials: Material[] = [];
+      const materialIndex = new Map<Material, number>();
+      let vertexStart = 0;
+      primitives.forEach((primitive, primitiveIndex) => {
+        let index = materialIndex.get(primitive.material);
+        if (index === undefined) {
+          index = uniqueMaterials.length;
+          materialIndex.set(primitive.material, index);
+          uniqueMaterials.push(primitive.material);
+        }
+        const vertexCount = vertexCounts[primitiveIndex];
+        merged.addGroup(vertexStart, vertexCount, index);
+        vertexStart += vertexCount;
+      });
+      if (uniqueMaterials.length === 1) merged.clearGroups();
+
+      const combined = new Mesh(merged, uniqueMaterials.length > 1 ? uniqueMaterials : uniqueMaterials[0]);
+      combined.name = node.name || first.name || "GLB mesh";
+      combined.matrix.copy(node.matrixWorld);
+      combined.matrixAutoUpdate = false;
+      combined.visible = first.visible;
+      combined.renderOrder = first.renderOrder;
+      combined.castShadow = first.castShadow;
+      combined.receiveShadow = first.receiveShadow;
+      combined.userData = { ...node.userData, ...first.userData, glbPrimitiveCount: primitives.length };
+      group.add(combined);
+      primitives.forEach((mesh) => coalesced.add(mesh));
+    });
+  }
+
   source.traverse((object) => {
     if (!(object instanceof Mesh)) return;
+    if (coalesced.has(object)) return;
     if (object instanceof SkinnedMesh || object.morphTargetInfluences?.length) {
       throw new Error("Animated GLB geometry is not supported in the static Editor preview.");
     }
@@ -56,6 +131,8 @@ export class ModelFileLoader extends Loader<Group> {
   formatHint: ModelFormat | null = null;
   /** Empty string intentionally disables network sidecar lookup for local files. */
   materialTextHint: string | null = null;
+  /** Preserve the legacy catalogue topology; only ephemeral local imports opt in. */
+  coalesceGlbPrimitiveMeshes = false;
 
   constructor(manager?: LoadingManager) {
     super(manager);
@@ -103,7 +180,7 @@ export class ModelFileLoader extends Loader<Group> {
             materialText = texts.join("\n");
           }
           const group = format === "glb"
-            ? await groupFromGlbData(data as ArrayBuffer)
+            ? await groupFromGlbData(data as ArrayBuffer, { coalescePrimitiveMeshes: this.coalesceGlbPrimitiveMeshes })
             : groupFromModelData(data as string | ArrayBuffer, format, materialText);
           group.userData.materialWarnings = warnings;
           onLoad(group);

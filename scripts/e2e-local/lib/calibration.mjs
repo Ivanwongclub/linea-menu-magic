@@ -6,13 +6,34 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { REPO_ROOT } from "./stack.mjs";
 import { linearToLab, rgb255ToLinear } from "./colour.mjs";
-import { parseObjRawBounds } from "../../../src/features/admin/lib/objBounds.ts";
 
 const require = createRequire(path.join(REPO_ROOT, "package.json"));
 export const sharp = require("sharp");
 
 export const POLO_OBJ = path.join(REPO_ROOT, "scripts/e2e-local/fixtures/Polo_Button_10.8.obj");
 export const MEASUREMENTS_CSV = path.join(REPO_ROOT, "docs/3d-editor/wincyc-swatch-measurements.csv");
+
+/** Raw OBJ AABB summary for Node-only E2E staging (keeps Vite path aliases out of Node imports). */
+export function parseObjRawBounds(text) {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.match(/^\s*v\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)/);
+    if (!match) continue;
+    for (let axis = 0; axis < 3; axis++) {
+      const value = Number(match[axis + 1]);
+      if (!Number.isFinite(value)) continue;
+      min[axis] = Math.min(min[axis], value);
+      max[axis] = Math.max(max[axis], value);
+    }
+  }
+  if (![...min, ...max].every(Number.isFinite)) throw new Error("Model file has no valid vertex data");
+  const extents = max.map((value, axis) => value - min[axis]);
+  const face_axis = extents.indexOf(Math.min(...extents));
+  const primary_raw = Math.max(...extents.filter((_, axis) => axis !== face_axis));
+  if (!(primary_raw > 0)) throw new Error("Model file has no measurable geometry");
+  return { min, max, face_axis, primary_raw };
+}
 
 /** A 15mm × 1mm disc with explicit flat-face normals, face on +Y. */
 export function discObj(segments = 96, radius = 7.5, half = 0.5) {

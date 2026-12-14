@@ -7,6 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { REPO_ROOT, readStatus, adminClient, ensureEditor } from "./lib/stack.mjs";
+import { assertIsolatedStackEndpoints, requireIsolatedStackConfig } from "./lib/stack-config.mjs";
 import { helpers } from "./lib/browser.mjs";
 
 const scenarioArg = process.argv[2];
@@ -17,7 +18,9 @@ if (!scenarioArg) {
 const PORT = Number(process.env.E2E_PORT || 8080);
 const base = `http://localhost:${PORT}`;
 
+const isolation = requireIsolatedStackConfig();
 const st = readStatus();
+assertIsolatedStackEndpoints(st, isolation);
 const admin = adminClient(st);
 const editor = await ensureEditor(admin);
 

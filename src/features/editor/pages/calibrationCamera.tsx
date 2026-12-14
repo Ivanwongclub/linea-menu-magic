@@ -23,19 +23,22 @@ export function cameraAngles(pose: CameraPose) {
 }
 
 export function homeCamera(sizeMm: number, coupon = false) {
-  return cameraFromAngles({ position: [0, 0, sizeMm * 2.45], target: [0, 0, 0], zoom: 1 }, coupon ? 7 : 35, coupon ? -9 : 24);
+  const framing = coupon ? 2.45 : 1.9;
+  return cameraFromAngles({ position: [0, 0, sizeMm * framing], target: [0, 0, 0], zoom: 1 }, coupon ? 7 : 35, coupon ? -9 : 24);
 }
 
-export function CalibrationCamera({ pose, onChange }: { pose: CameraPose; onChange: (pose: CameraPose) => void }) {
-  const { camera, gl, invalidate } = useThree();
+export function CalibrationCamera({ pose, onChange, fitTallViewport = false }: { pose: CameraPose; onChange: (pose: CameraPose) => void; fitTallViewport?: boolean }) {
+  const { camera, gl, invalidate, size } = useThree();
   const controlsRef = useRef<OrbitControls>();
   const applying = useRef(false);
+  const fitFactor = useRef(1);
   const update = useRef(onChange);
   update.current = onChange;
   useLayoutEffect(() => {
     if (!(camera instanceof PerspectiveCamera)) return;
     const controls = new OrbitControls(camera, gl.domElement);
-    controls.enablePan = false;
+    controls.enablePan = true;
+    controls.screenSpacePanning = true;
     controls.minDistance = 3;
     controls.maxDistance = 700;
     controls.minPolarAngle = 0.02;
@@ -44,7 +47,9 @@ export function CalibrationCamera({ pose, onChange }: { pose: CameraPose; onChan
     const change = () => {
       invalidate();
       if (applying.current) return;
-      update.current({ position: camera.position.toArray(), target: controls.target.toArray(), zoom: camera.zoom });
+      const target = controls.target.clone();
+      const normalizedPosition = camera.position.clone().sub(target).divideScalar(fitFactor.current).add(target);
+      update.current({ position: normalizedPosition.toArray(), target: target.toArray(), zoom: camera.zoom });
     };
     controls.addEventListener("change", change);
     return () => {
@@ -57,14 +62,19 @@ export function CalibrationCamera({ pose, onChange }: { pose: CameraPose; onChan
     const controls = controlsRef.current;
     if (!controls || !(camera instanceof PerspectiveCamera)) return;
     applying.current = true;
-    camera.position.fromArray(pose.position);
     controls.target.fromArray(pose.target);
+    // Keep the calibrated camera pose stable while widening the framing only
+    // for narrow, full-screen inspection viewports. The stored pose remains
+    // normalized, so leaving focus mode restores the exact prior camera.
+    fitFactor.current = fitTallViewport && size.height > size.width ? size.height / Math.max(size.width, 1) : 1;
+    camera.position.fromArray(pose.position);
+    camera.position.sub(controls.target).multiplyScalar(fitFactor.current).add(controls.target);
     camera.zoom = pose.zoom;
     camera.updateProjectionMatrix();
     controls.update();
     applying.current = false;
     invalidate();
-  }, [camera, pose, invalidate]);
+  }, [camera, pose, invalidate, size.width, size.height, fitTallViewport]);
   useFrame(() => {
     if (camera instanceof PerspectiveCamera && controlsRef.current) {
       gl.domElement.dataset.cameraPose = JSON.stringify({

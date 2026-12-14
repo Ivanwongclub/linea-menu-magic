@@ -17,6 +17,9 @@ export const productAssetReadContractSchema = z.object({
     /** Brand IDs are populated only from active membership plus active brand records. */
     activeBrandIds: z.array(z.string().min(1)),
     catalogueEditor: z.boolean(),
+    /** Assigned catalogue scope, derived server-side. Empty means no CMS records are assigned. */
+    catalogueProductIds: z.array(z.string().min(1)).default([]),
+    catalogueBrandIds: z.array(z.string().min(1)).default([]),
     superAdmin: z.boolean(),
   }).strict(),
   purpose: z.enum(["catalogue", "studio", "cms-preview", "historical"]),
@@ -76,11 +79,14 @@ export const productAssetReadContractSchema = z.object({
   if (input.purpose === "historical" && (!input.historicalRevisionId || input.historicalAccess !== true)) {
     ctx.addIssue({ code: "custom", path: ["historicalAccess"], message: "Historical reads require an explicit design owner/team/share grant and pinned revision." });
   }
-  if (input.actor.kind === "anonymous" && (input.actor.activeBrandIds.length || input.actor.catalogueEditor || input.actor.superAdmin)) {
+  if (input.actor.kind === "anonymous" && (input.actor.activeBrandIds.length || input.actor.catalogueEditor || input.actor.catalogueProductIds.length || input.actor.catalogueBrandIds.length || input.actor.superAdmin)) {
     ctx.addIssue({ code: "custom", path: ["actor"], message: "Anonymous actors cannot carry authenticated grants." });
   }
-  if (input.actor.kind === "customer" && (input.actor.catalogueEditor || input.actor.superAdmin)) {
+  if (input.actor.kind === "customer" && (input.actor.catalogueEditor || input.actor.catalogueProductIds.length || input.actor.catalogueBrandIds.length || input.actor.superAdmin)) {
     ctx.addIssue({ code: "custom", path: ["actor"], message: "Customer actors cannot carry staff grants." });
+  }
+  if (input.actor.kind !== "staff" && (input.actor.catalogueProductIds.length || input.actor.catalogueBrandIds.length)) {
+    ctx.addIssue({ code: "custom", path: ["actor", "catalogueProductIds"], message: "Only authenticated staff projections can carry assigned catalogue scope." });
   }
   if (input.actor.superAdmin && input.actor.kind !== "staff") {
     ctx.addIssue({ code: "custom", path: ["actor", "superAdmin"], message: "Super Admin must be an authenticated staff actor." });
@@ -98,6 +104,11 @@ const unavailable: ProductAssetResolution = { status: "unavailable" };
 const isMember = (contract: ProductAssetReadContract) => contract.product.brandActive === true
   && contract.product.brandId !== null && contract.actor.activeBrandIds.includes(contract.product.brandId);
 const canSeeBrand = (contract: ProductAssetReadContract) => contract.actor.superAdmin || isMember(contract);
+const canPreviewCatalogueRecord = (contract: ProductAssetReadContract) => contract.actor.superAdmin
+  || (contract.actor.kind === "staff" && contract.actor.catalogueEditor && (
+    contract.actor.catalogueProductIds.includes(contract.product.id)
+    || (contract.product.library === "brand" && contract.product.brandId !== null && contract.actor.catalogueBrandIds.includes(contract.product.brandId))
+  ));
 const publicListing = (contract: ProductAssetReadContract) => contract.product.status === "published"
   && contract.product.catalogueEnabled && contract.product.library === "public";
 
@@ -117,7 +128,7 @@ export function resolveProductAssetRead(input: unknown): ProductAssetResolution 
   }
 
   if (purpose === "cms-preview") {
-    if (!contract.actor.catalogueEditor && !contract.actor.superAdmin) return unavailable;
+    if (!canPreviewCatalogueRecord(contract)) return unavailable;
   } else if (purpose === "studio") {
     if (product.status !== "published" || !product.studioEnabled) return unavailable;
     if (product.library === "brand" && !canSeeBrand(contract)) return unavailable;

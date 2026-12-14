@@ -8,6 +8,8 @@
 //   4. Zones are exclusive — an overlap is reported and the strip says so.
 //   5. The recipe records each zone, and the spec sheet reads as one sentence.
 import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { sharp } from "../lib/calibration.mjs";
 import {
   LAYER_PAINT,
   LAYER_PLATED,
@@ -25,6 +27,21 @@ import {
 const BRUSH_MM = 1;
 /** Matt black enamel: a mirror finish's highlight would drown any hue test. */
 const BRUSH_PAINT = "CYC-0112";
+
+async function canvasDifference(left, right) {
+  const modelCrop = { left: 160, top: 170, width: 460, height: 450 };
+  const a = await sharp(left).extract(modelCrop).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const b = await sharp(right).extract(modelCrop).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual(a.info, b.info, "zone preview canvas dimensions stay fixed");
+  let changedPixels = 0;
+  let maxChannelDelta = 0;
+  for (let i = 0; i < a.data.length; i += a.info.channels) {
+    const delta = Math.max(Math.abs(a.data[i] - b.data[i]), Math.abs(a.data[i + 1] - b.data[i + 1]), Math.abs(a.data[i + 2] - b.data[i + 2]));
+    if (delta > 3) changedPixels++;
+    maxChannelDelta = Math.max(maxChannelDelta, delta);
+  }
+  return { changedPixels, maxChannelDelta };
+}
 
 export default async function ({ page, base, admin, editor, h }) {
   const { product, finishes, restore } = await stageAppearance(admin, "sample-eyelets-rivets", "e2e-zones.obj");
@@ -88,6 +105,28 @@ export default async function ({ page, base, admin, editor, h }) {
 
     const [planeZone] = await zonesData();
     assert.ok(planeZone.faces > 0, "the plane covers part of the model");
+    if (process.env.ZONE_PREVIEW_OUT) {
+      const output = process.env.ZONE_PREVIEW_OUT;
+      await mkdir(output, { recursive: true });
+      await page.waitForTimeout(300);
+      const previewToggle = page.getByTestId("zone-region-preview-toggle");
+      if (await previewToggle.getAttribute("aria-pressed") !== "true") await previewToggle.click();
+      await page.waitForTimeout(250);
+      assert.equal(await previewToggle.getAttribute("aria-pressed"), "true", "the selected plane zone preview can be enabled");
+      const visibleCanvas = await canvas.screenshot();
+      await writeFile(`${output}/zone-preview-canvas-white-on.png`, visibleCanvas);
+      await page.screenshot({ path: `${output}/zone-preview-white-on.png` });
+      await previewToggle.click();
+      await page.waitForTimeout(250);
+      const hiddenCanvas = await canvas.screenshot();
+      await writeFile(`${output}/zone-preview-canvas-white-off.png`, hiddenCanvas);
+      await page.screenshot({ path: `${output}/zone-preview-white-off.png` });
+      const previewDifference = await canvasDifference(visibleCanvas, hiddenCanvas);
+      assert.ok(previewDifference.changedPixels > 100 && previewDifference.maxChannelDelta > 3, `the white region preview affects enough WebGL pixels to remain useful: ${JSON.stringify(previewDifference)}`);
+      await previewToggle.click();
+      await page.waitForTimeout(250);
+      out.zonePreviewDifference = previewDifference;
+    }
     await page.waitForTimeout(800);
     const above = await colourAt(page, canvas, { x: 0, y: 2, z: faceZ });
     const below = await colourAt(page, canvas, { x: 0, y: -2, z: faceZ });

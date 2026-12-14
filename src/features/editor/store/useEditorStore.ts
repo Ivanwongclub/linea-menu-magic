@@ -5,13 +5,14 @@ import { expandPartIndices, matchesPart } from "../lib/modelParts.ts";
 import type { FaceTransform } from "../lib/recoveredPlacement";
 import type { PendingLogo } from "../hooks/useLogoAssets";
 import type { PartsReport } from "../components/EditorModel";
-import { applyDiscrete, canRedo, canUndo, commitHistory, redoHistory, startHistory, undoHistory, type History } from "../lib/recipeHistory.ts";
+import { applyDiscrete, applyDocumentDiscrete, canRedo, canUndo, commitHistory, redoHistory, startHistory, undoHistory, type History } from "../lib/recipeHistory.ts";
 import { applyPartStyleClip, capturePartStyle, visiblePartHex, applyScopedColour, applyScopedGradient, applyGroupGradientMode, colourLockId, isColourLocked, type PartStyleClip } from "../lib/scopedColour.ts";
 import type { ColourGradient } from "../lib/gradient.ts";
+import type { VersionSnapshot } from "../lib/versionSnapshot.ts";
 import { putPaintGroup, removePaintGroup as deletePaintGroup, pruneGroupLayer, moveGroupMember, type PaintGroup, type PaintGroupMember } from "../lib/paintGroups.ts";
 import { normalizeHex } from "../lib/pantone.ts";
 import { randomUUID } from "../../../lib/uuid.ts";
-import { applyBulkCustomColour, applyBulkLayerAppearanceGradient, applyBulkLayerOpacity, applyBulkOfficialFinish, planLayerOpacityGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkPartStyleTargets, type BulkFinish, type LayerColourAssignment } from "../lib/bulkAppearance.ts";
+import { applyBulkCustomColour, applyBulkLayerAppearanceGradient, applyBulkLayerOpacity, applyBulkOfficialFinish, applyBulkPaintGroupStyle, applyBulkScopedMaterialGradient, planLayerOpacityGradient, resolveBulkFinishTargets, resolveBulkLayerOpacityTargets, resolveBulkLayerRoughnessTargets, resolveBulkLayerStyleTargets, resolveBulkPartStyleTargets, resolveBulkScopedMaterialTargets, resolveBulkZoneStyleTargets, resolveBulkPaintGroupStyleTargets, type BulkFinish, type LayerClearcoatAssignment, type LayerClearcoatRoughnessAssignment, type LayerColourAssignment, type LayerIorAssignment, type LayerMetalnessAssignment, type LayerRoughnessAssignment, type ScopedMaterialGradientAssignment } from "../lib/bulkAppearance.ts";
 
 export type WireframeLineStyle = "solid" | "dashed" | "dotted";
 
@@ -93,7 +94,15 @@ export interface ModelMaterialOverride {
   warnings: string[];
 }
 
-interface CatalogueSnapshot extends History {
+interface CatalogueSnapshot {
+  recipe: DraftRecipe;
+  past: DraftRecipe[];
+  future: DraftRecipe[];
+  checkpoint: DraftRecipe;
+  versionContext: VersionSnapshot | null;
+  pastVersionContexts: (VersionSnapshot | null)[];
+  futureVersionContexts: (VersionSnapshot | null)[];
+  checkpointVersionContext: VersionSnapshot | null;
   selection: Selection | null;
   multiSelection: Selection[];
   pendingLogos: Record<string, PendingLogo>;
@@ -128,6 +137,10 @@ interface EditorState {
   future: DraftRecipe[];
   /** The recipe as of the last commit. */
   checkpoint: DraftRecipe;
+  versionContext: VersionSnapshot | null;
+  pastVersionContexts: (VersionSnapshot | null)[];
+  futureVersionContexts: (VersionSnapshot | null)[];
+  checkpointVersionContext: VersionSnapshot | null;
   /** A drag is in progress: autosave holds its writes. */
   dragging: boolean;
   /** Bumped on pointer-up: autosave writes at once instead of debouncing. */
@@ -195,7 +208,7 @@ interface EditorState {
   modelMaterialOverride: ModelMaterialOverride | null;
   /** Held only while a local file is open; never part of a saved recipe. */
   localCatalogueSnapshot: CatalogueSnapshot | null;
-  initialize: (recipe: DraftRecipe, hydratedFor: string) => void;
+  initialize: (recipe: DraftRecipe, hydratedFor: string, versionContext?: VersionSnapshot | null) => void;
   /**
    * Phase 7: a saved version becomes the working draft. Unlike `initialize`
    * this keeps the design's history — reloading a version is an edit the buyer
@@ -203,12 +216,18 @@ interface EditorState {
    * like any other change.
    */
   loadRecipe: (recipe: DraftRecipe) => void;
+  /** Restore a saved version's recipe and render bindings as one undoable document edit. */
+  loadVersion: (recipe: DraftRecipe, snapshot: VersionSnapshot, versionId: string) => void;
+  /** Return to the live product/finish binding; Undo restores the pinned version context. */
+  clearVersionContext: () => void;
   /** `ratio` = new variant mm / old variant mm; layers scale with the product (C10). */
   setSizeVariantId: (id: string, ratio?: number) => void;
   setFinishId: (id: string) => void;
   setColourId: (id: string) => void;
   /** Live colour edit, committed on blur; null restores the material's original colour. */
   setBaseColourHex: (hex: string | null) => void;
+  /** Live whole-model opacity edit, committed by the slider's drag transaction. */
+  setBaseOpacity: (opacity: number) => void;
   setColourForTarget: (target: Selection | null, hex: string | null) => void;
   setGradientForTarget: (target: Selection | null, gradient: ColourGradient | null) => void;
   /** One undo step. A locked target keeps its colour. */
@@ -228,7 +247,9 @@ interface EditorState {
   /** A live edit; call `commit` when it is done. */
   updateLayer: (id: string, patch: LayerPatch) => void;
   /** One undo step: this layer's look goes onto every other layer. Raster ids stay printed. */
-  applyLayerStyleToOthers: (id: string, rasterLayerIds: string[]) => void;
+  applyLayerStyleToSelection: (id: string, rasterLayerIds: string[]) => void;
+  applyZoneStyleToSelection: (id: string) => void;
+  applyPaintGroupStyleToSelection: (id: string, rasterLayerIds: string[]) => void;
   /** Remember this part's colour and material. Does not change the model. */
   copyPartStyle: (index: number) => void;
   /** Write the copied look onto this part. */
@@ -241,7 +262,9 @@ interface EditorState {
   applyCustomColourToSelection: (custom: CustomColour, rasterLayerIds: string[]) => void;
   applyLayerOpacityToSelection: (opacity: number) => void;
   applyLayerOpacityGradientToSelection: (from: number, to: number, reverse?: boolean) => void;
-  applyLayerAppearanceAssignmentsToSelection: (colours: readonly LayerColourAssignment[], opacityFrom?: number, opacityTo?: number, reverseOpacity?: boolean) => void;
+  applyLayerAppearanceAssignmentsToSelection: (colours: readonly LayerColourAssignment[], opacityFrom?: number, opacityTo?: number, reverseOpacity?: boolean, roughness?: readonly LayerRoughnessAssignment[], metalness?: readonly LayerMetalnessAssignment[], ior?: readonly LayerIorAssignment[], clearcoat?: readonly LayerClearcoatAssignment[], clearcoatRoughness?: readonly LayerClearcoatRoughnessAssignment[]) => void;
+  /** One undo step for discrete roughness/metalness values on assigned part and zone targets. */
+  applyScopedMaterialGradientToSelection: (assignments: readonly ScopedMaterialGradientAssignment[], availableFinishIds: readonly string[], rasterLayerIds?: readonly string[]) => void;
   /** Forget the copied look. Parts already pasted stay as they are. */
   clearCopiedPartStyle: () => void;
   /** View-only. Does not touch the recipe. */
@@ -308,8 +331,28 @@ interface EditorState {
   setModelAppearanceMode: (mode: LocalModel["appearanceMode"]) => void;
 }
 
-const history = (s: EditorState): History => ({ recipe: s.recipe, past: s.past, future: s.future, checkpoint: s.checkpoint });
-const discrete = (s: EditorState, next: (recipe: DraftRecipe) => DraftRecipe) => applyDiscrete(history(s), next);
+const history = (s: EditorState): History<VersionSnapshot | null> => ({
+  recipe: s.recipe,
+  past: s.past,
+  future: s.future,
+  checkpoint: s.checkpoint,
+  context: s.versionContext,
+  pastContexts: s.pastVersionContexts,
+  futureContexts: s.futureVersionContexts,
+  checkpointContext: s.checkpointVersionContext,
+});
+const editorHistoryFields = (value: History<VersionSnapshot | null>) => ({
+  recipe: value.recipe,
+  past: value.past,
+  future: value.future,
+  checkpoint: value.checkpoint,
+  versionContext: value.context,
+  pastVersionContexts: value.pastContexts,
+  futureVersionContexts: value.futureContexts,
+  checkpointVersionContext: value.checkpointContext,
+});
+const startEditorHistory = (recipe: DraftRecipe, context: VersionSnapshot | null = null) => editorHistoryFields(startHistory(recipe, context));
+const discrete = (s: EditorState, next: (recipe: DraftRecipe) => DraftRecipe) => editorHistoryFields(applyDiscrete(history(s), next));
 
 function partColourAt(s: EditorState, index: number): { name: string; hex: string } | null {
   const group = s.partsReport?.groups.find((part) => part.index === index);
@@ -415,12 +458,18 @@ function activeAfterFilter(s: EditorState, recipe: DraftRecipe, selections: Sele
   return keepSelection(s, recipe) ?? selections.at(-1) ?? null;
 }
 
+function withoutSourceVersion(recipe: DraftRecipe): DraftRecipe {
+  const next = { ...recipe };
+  delete next.source_version_id;
+  return next;
+}
+
 /** Clears the selection when the thing it points at is the one being removed. */
 const withoutSelected = (s: EditorState, kind: SelectionKind, id: string): Selection | null =>
   s.selection && s.selection.kind === kind && s.selection.id === id ? null : s.selection;
 
 export const useEditorStore = create<EditorState>((set) => ({
-  ...startHistory(emptyRecipe()),
+  ...startEditorHistory(emptyRecipe()),
   selection: null,
   multiSelection: [],
   hoveredPartIndex: null,
@@ -457,12 +506,12 @@ export const useEditorStore = create<EditorState>((set) => ({
   localModel: null,
   modelMaterialOverride: null,
   localCatalogueSnapshot: null,
-  initialize: (recipe, hydratedFor) =>
+  initialize: (recipe, hydratedFor, versionContext = null) =>
     set((s) => {
       releaseLocalModel(s.localModel);
       releaseMaterialOverride(s.modelMaterialOverride);
       return {
-        ...startHistory(recipe),
+        ...startEditorHistory(recipe, versionContext),
         ...resetModelState,
         previewHiddenParts: [],
         localModel: null,
@@ -477,6 +526,11 @@ export const useEditorStore = create<EditorState>((set) => ({
   // The selection goes: a reloaded version's layers are not the ones that were
   // on screen, even where an id happens to survive.
   loadRecipe: (recipe) => set((s) => ({ ...discrete(s, () => recipe), ...syncLocalAppearance(s, recipe), selection: null, multiSelection: [], hoveredPartIndex: null, paintZoneId: null, zoneDraft: null, zonePicking: false })),
+  loadVersion: (recipe, snapshot, versionId) => {
+    const versionRecipe = { ...recipe, source_version_id: versionId };
+    set((s) => ({ ...editorHistoryFields(applyDocumentDiscrete(history(s), versionRecipe, snapshot)), ...syncLocalAppearance(s, versionRecipe), selection: null, multiSelection: [], hoveredPartIndex: null, paintZoneId: null, zoneDraft: null, zonePicking: false }));
+  },
+  clearVersionContext: () => set((s) => editorHistoryFields(applyDocumentDiscrete(history(s), withoutSourceVersion(s.recipe), null))),
   setSizeVariantId: (id, ratio = 1) =>
     set((s) => ({ ...discrete(s, (r) => ({ ...r, size_variant_id: id, layers: scaleLayers(r.layers, ratio) })), zoneDraft: null, zonePicking: false, paintZoneId: null })),
   setFinishId: (id) => set((s) => {
@@ -500,6 +554,14 @@ export const useEditorStore = create<EditorState>((set) => ({
   }))),
   setRuler: (ruler) => set((s) => discrete(s, (r) => ({ ...r, view: { ...r.view, ruler } }))),
   setBaseColourHex: (hex) => set((s) => isColourLocked(s.recipe, null) ? s : { recipe: applyScopedColour(s.recipe, null, hex) }),
+  setBaseOpacity: (opacity) => set((s) => {
+    if (!Number.isFinite(opacity)) return s;
+    const value = Math.max(0, Math.min(1, opacity));
+    const recipe = { ...s.recipe };
+    if (value < 1) recipe.base_opacity = value;
+    else delete recipe.base_opacity;
+    return { recipe };
+  }),
   setColourForTarget: (target, hex) => set((s) => {
     if (isColourLocked(s.recipe, target)) return s;
     if (target?.kind === "part" && s.matchedPartIndices.includes(Number(target.id))) {
@@ -590,7 +652,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   }),
   applyCustomColourToSelection: (custom, rasterLayerIds) => set(s => {
     const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
-    const resolution = resolveBulkFinishTargets(selection, { id: "", processCode: "PAINT" }, s.partsReport?.groups ?? [], s.recipe.hidden_groups ?? [], s.recipe, new Set(rasterLayerIds));
+    const resolution = resolveBulkFinishTargets(selection, { id: "", processCode: "PAINT" }, s.partsReport?.groups ?? [], s.recipe.hidden_groups ?? [], s.recipe, new Set(rasterLayerIds), true);
     if (!resolution.eligible.length) return s;
     return discrete(s, recipe => applyBulkCustomColour(recipe, custom, resolution.eligible, randomUUID));
   }),
@@ -608,17 +670,39 @@ export const useEditorStore = create<EditorState>((set) => ({
     const assignments = planLayerOpacityGradient(targets, from, to, reverse);
     return discrete(s, recipe => applyBulkLayerOpacity(recipe, assignments));
   }),
-  applyLayerAppearanceAssignmentsToSelection: (colours, opacityFrom, opacityTo, reverseOpacity = false) => set(s => {
+  applyLayerAppearanceAssignmentsToSelection: (colours, opacityFrom, opacityTo, reverseOpacity = false, roughness = [], metalness = [], ior = [], clearcoat = [], clearcoatRoughness = []) => set(s => {
     const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
     const targets = resolveBulkLayerOpacityTargets(selection, s.recipe).eligibleLayerIds;
     if (targets.length < 2 || colours.length !== targets.length) return s;
     const targetSet = new Set(targets);
     const assignmentIds = new Set(colours.map(item => item.id));
     if (assignmentIds.size !== colours.length || [...assignmentIds].some(id => !targetSet.has(id))) return s;
+    const roughnessTargets = resolveBulkLayerRoughnessTargets(selection, s.recipe).eligibleLayerIds;
+    if (roughness.length && (roughness.length !== roughnessTargets.length || roughnessTargets.length < 2 || new Set(roughness.map(item => item.id)).size !== roughness.length || roughness.some(item => !roughnessTargets.includes(item.id)))) return s;
+    if (metalness.length && (metalness.length !== roughnessTargets.length || roughnessTargets.length < 2 || new Set(metalness.map(item => item.id)).size !== metalness.length || metalness.some(item => !roughnessTargets.includes(item.id)))) return s;
+    if (ior.length && (ior.length < 2 || new Set(ior.map(item => item.id)).size !== ior.length || ior.some(item => !roughnessTargets.includes(item.id)))) return s;
     const opacities = opacityFrom !== undefined && opacityTo !== undefined
       ? planLayerOpacityGradient(targets, opacityFrom, opacityTo, reverseOpacity)
       : [];
-    return discrete(s, recipe => applyBulkLayerAppearanceGradient(recipe, colours, opacities));
+    if (clearcoat.length && (clearcoat.length !== roughnessTargets.length || roughnessTargets.length < 2 || new Set(clearcoat.map(item => item.id)).size !== clearcoat.length || clearcoat.some(item => !roughnessTargets.includes(item.id)))) return s;
+    if (clearcoatRoughness.length && (clearcoatRoughness.length !== roughnessTargets.length || roughnessTargets.length < 2 || new Set(clearcoatRoughness.map(item => item.id)).size !== clearcoatRoughness.length || clearcoatRoughness.some(item => !roughnessTargets.includes(item.id)))) return s;
+    return discrete(s, recipe => applyBulkLayerAppearanceGradient(recipe, colours, opacities, roughness, metalness, ior, clearcoat, clearcoatRoughness));
+  }),
+  applyScopedMaterialGradientToSelection: (assignments, availableFinishIds, rasterLayerIds = []) => set(s => {
+    const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
+    const resolution = resolveBulkScopedMaterialTargets(selection, s.recipe, s.partsReport?.groups ?? [], s.recipe.hidden_groups ?? [], new Set(availableFinishIds), new Set(rasterLayerIds));
+    if (resolution.eligible.length < 2) return s;
+    const eligibleKeys = new Set(resolution.eligible.map(item => `${item.kind}:${item.id}`));
+    const assignmentKeys = new Set(assignments.map(item => `${item.target.kind}:${item.target.id}`));
+    if (assignmentKeys.size !== assignments.length || assignmentKeys.size !== eligibleKeys.size || [...assignmentKeys].some(key => !eligibleKeys.has(key))) return s;
+    if (assignments.some(item => (item.opacity === undefined && item.roughness === undefined && item.metalness === undefined && item.ior === undefined && item.clearcoat === undefined && item.clearcoatRoughness === undefined)
+      || item.opacity !== undefined && (!Number.isFinite(item.opacity) || item.opacity < 0 || item.opacity > 1)
+      || item.roughness !== undefined && (!Number.isFinite(item.roughness) || item.roughness < 0 || item.roughness > 1)
+      || item.metalness !== undefined && (!Number.isFinite(item.metalness) || item.metalness < 0 || item.metalness > 1)
+      || item.ior !== undefined && (!Number.isFinite(item.ior) || item.ior < 1 || item.ior > 2.333)
+      || item.clearcoat !== undefined && (!Number.isFinite(item.clearcoat) || item.clearcoat < 0 || item.clearcoat > 1)
+      || item.clearcoatRoughness !== undefined && (!Number.isFinite(item.clearcoatRoughness) || item.clearcoatRoughness < 0 || item.clearcoatRoughness > 1))) return s;
+    return discrete(s, recipe => applyBulkScopedMaterialGradient(recipe, assignments));
   }),
   clearCopiedPartStyle: () => set({ copiedPartStyle: null, partStylePastedOn: null, partStylePastedCount: null }),
   setViewportBackgroundHex: (hex) => set((s) => {
@@ -668,15 +752,43 @@ export const useEditorStore = create<EditorState>((set) => ({
     const multiSelection = matched.map(partIndex => ({ kind: "part" as const, id: String(partIndex) }));
     return { selection: { kind: "part", id: String(index) }, multiSelection, matchedPartIndices: matched, hoveredPartIndex: null, paintTargetName: null };
   }),
-  applyLayerStyleToOthers: (id, rasterLayerIds) =>
+  applyLayerStyleToSelection: (id, rasterLayerIds) =>
     set((s) => {
       const raster = new Set(rasterLayerIds);
+      const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
+      const resolution = resolveBulkLayerStyleTargets(id, selection, s.recipe);
+      if (!resolution.eligibleLayerIds.length) return s;
       return discrete(s, (recipe) => {
         const source = recipe.layers.find((layer) => layer.id === id);
-        if (!source || recipe.layers.length < 2) return recipe;
+        if (!source) return recipe;
         const style = copyLayerStyle(source);
-        return { ...recipe, layers: recipe.layers.map((layer) => (layer.id === id ? layer : applyLayerStyle(layer, style, raster.has(layer.id)))) };
+        const targets = new Set(resolution.eligibleLayerIds);
+        return { ...recipe, layers: recipe.layers.map((layer) => (targets.has(layer.id) ? applyLayerStyle(layer, style, raster.has(layer.id)) : layer)) };
       });
+    }),
+  applyZoneStyleToSelection: (id) =>
+    set((s) => {
+      const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
+      const resolution = resolveBulkZoneStyleTargets(id, selection, s.recipe);
+      if (!resolution.eligibleZoneIds.length) return s;
+      return discrete(s, (recipe) => {
+        const source = recipe.zones?.find((zone) => zone.id === id);
+        if (!source) return recipe;
+        const appearance = {
+          ...source.appearance,
+          ...(source.appearance.custom ? { custom: { ...source.appearance.custom } } : {}),
+          ...(source.appearance.gradient ? { gradient: { ...source.appearance.gradient, ...(source.appearance.gradient.brightness ? { brightness: { ...source.appearance.gradient.brightness } } : {}) } } : {}),
+        };
+        const targets = new Set(resolution.eligibleZoneIds);
+        return { ...recipe, zones: recipe.zones?.map((zone) => targets.has(zone.id) ? { ...zone, appearance: { ...appearance } } : zone) };
+      });
+    }),
+  applyPaintGroupStyleToSelection: (id, rasterLayerIds) =>
+    set((s) => {
+      const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
+      const resolution = resolveBulkPaintGroupStyleTargets(id, selection, s.recipe, s.partsReport?.groups ?? [], s.recipe.hidden_groups ?? [], new Set(rasterLayerIds));
+      if (!resolution.eligibleGroupIds.length) return s;
+      return discrete(s, recipe => applyBulkPaintGroupStyle(recipe, id, resolution.eligibleGroupIds));
     }),
   removeLayer: (id) =>
     set((s) => {
@@ -757,21 +869,21 @@ export const useEditorStore = create<EditorState>((set) => ({
   }),
   clearSelection: () => set({ selection: null, multiSelection: [], matchedPartIndices: [], hoveredPartIndex: null }),
   setHoveredPart: (index) => set((s) => s.hoveredPartIndex === index ? s : { hoveredPartIndex: index }),
-  commit: () => set((s) => commitHistory(history(s))),
+  commit: () => set((s) => editorHistoryFields(commitHistory(history(s)))),
   beginDrag: () => set({ dragging: true }),
-  endDrag: () => set((s) => ({ ...commitHistory(history(s)), dragging: false, flushSeq: s.flushSeq + 1 })),
+  endDrag: () => set((s) => ({ ...editorHistoryFields(commitHistory(history(s))), dragging: false, flushSeq: s.flushSeq + 1 })),
   undo: () =>
     set((s) => {
       if (s.zoneDraft) return { zoneDraft: null, zonePicking: false, paintZoneId: null, dragging: false };
       const h = undoHistory(history(s));
       const multiSelection = keepSelections(s, h.recipe);
-      return { ...h, ...syncLocalAppearance(s, h.recipe), selection: activeAfterFilter(s, h.recipe, multiSelection), multiSelection, zonePicking: false, paintZoneId: null };
+      return { ...editorHistoryFields(h), ...syncLocalAppearance(s, h.recipe), selection: activeAfterFilter(s, h.recipe, multiSelection), multiSelection, zonePicking: false, paintZoneId: null };
     }),
   redo: () =>
     set((s) => {
       const h = redoHistory(history(s));
       const multiSelection = keepSelections(s, h.recipe);
-      return { ...h, ...syncLocalAppearance(s, h.recipe), selection: activeAfterFilter(s, h.recipe, multiSelection), multiSelection, zonePicking: false, paintZoneId: null };
+      return { ...editorHistoryFields(h), ...syncLocalAppearance(s, h.recipe), selection: activeAfterFilter(s, h.recipe, multiSelection), multiSelection, zonePicking: false, paintZoneId: null };
     }),
   setHiddenGroups: (indices) =>
     set((s) => ({
@@ -855,7 +967,7 @@ export const useEditorStore = create<EditorState>((set) => ({
         };
       }
       const localCatalogueSnapshot = s.localCatalogueSnapshot ?? {
-        ...history(s),
+        ...editorHistoryFields(history(s)),
         selection: s.selection,
         pendingLogos: s.pendingLogos,
         flushSeq: s.flushSeq,
@@ -863,7 +975,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       const recipe = emptyRecipe();
       recipe.view.ruler = s.recipe.view.ruler;
       return {
-        ...startHistory(recipe),
+        ...startEditorHistory(recipe),
         ...resetModelState,
         pendingLogos: {},
         localModel: { ...localModel, appearanceMode: localModel.hasSourceAppearance ? "source" : "finish" },

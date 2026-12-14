@@ -14,6 +14,8 @@ export function cylinderFixture(radius: number, height: number) {
     frame[i * 2 + 1] = (uv.getY(i) - 0.5) * height;
   }
   geometry.setAttribute("g1SurfaceMm", new Float32BufferAttribute(frame, 2));
+  geometry.setAttribute("g1ProductMm", geometry.getAttribute("position").clone());
+  geometry.setAttribute("g1ProductNormal", geometry.getAttribute("normal").clone());
   return { geometry, halfSizeMm: new Vector2(Math.PI * radius, height / 2), centreMm: new Vector2(Math.PI * radius, 0) };
 }
 
@@ -37,5 +39,7 @@ export function periodicPitch(radius: number, requested: number) {
 export function prepareVolumeFixture(source: BufferGeometry) {
   const geometry = source.clone();
   geometry.setAttribute("g1ProductMm", geometry.getAttribute("position").clone());
+  if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
+  geometry.setAttribute("g1ProductNormal", geometry.getAttribute("normal").clone());
   return geometry;
 }

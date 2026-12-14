@@ -3,15 +3,16 @@
  * value (addendum §7). The recipe stores unrounded floats; only the display
  * rounds.
  */
-export type ValueUnit = "mm" | "deg" | "pct";
+export type ValueUnit = "mm" | "deg" | "pct" | "ratio";
 
-export const UNIT_SUFFIX: Record<ValueUnit, string> = { mm: "mm", deg: "°", pct: "%" };
+export const UNIT_SUFFIX: Record<ValueUnit, string> = { mm: "mm", deg: "°", pct: "%", ratio: "" };
 
 /** Decimal places at rest and while the field is focused. */
 export const DISPLAY_DP: Record<ValueUnit, { rest: number; focused: number }> = {
   mm: { rest: 2, focused: 3 },
   deg: { rest: 1, focused: 2 },
   pct: { rest: 0, focused: 0 },
+  ratio: { rest: 2, focused: 3 },
 };
 
 /** Arrow / Shift+Arrow / Alt+Arrow. */
@@ -19,6 +20,7 @@ export const KEY_STEPS: Record<ValueUnit, { base: number; shift: number; alt: nu
   mm: { base: 0.01, shift: 0.1, alt: 0.001 },
   deg: { base: 0.1, shift: 1, alt: 0.01 },
   pct: { base: 1, shift: 10, alt: 1 },
+  ratio: { base: 0.01, shift: 0.1, alt: 0.001 },
 };
 
 export function keyStep(unit: ValueUnit, event: { shiftKey: boolean; altKey: boolean }): number {

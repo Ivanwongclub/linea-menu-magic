@@ -11,8 +11,8 @@ import { disposePreviewScene } from "@/features/editor/lib/localModelPreview";
 const BUCKET = "product-models";
 type ProductModelScaleUpdate = Database["public"]["Tables"]["products"]["Update"];
 
-/** New imports own a UUID directory; legacy uploads own only their one file. */
-async function removeModelFiles(path: string) {
+/** Discard only a newly uploaded, uncommitted object after its product update fails. */
+async function discardUncommittedModelFiles(path: string) {
   if (!/^models\/[^/]+\/[0-9a-f-]{36}\/model\.(obj|stl)$/i.test(path)) {
     await supabase.storage.from(BUCKET).remove([path]);
     return;
@@ -102,7 +102,7 @@ export function useProductModel(productId: string) {
           uploaded.push(entry.path);
         }
       } catch (error) {
-        if (uploaded.length) await storage.remove(uploaded);
+        if (uploaded.length) await discardUncommittedModelFiles(path);
         throw error;
       }
 
@@ -116,17 +116,16 @@ export function useProductModel(productId: string) {
         const current = await supabase.from("products").select("model_storage_path").eq("id", productId).single();
         if (current.error) throw updateError;
         if (current.data.model_storage_path !== path) {
-          await storage.remove(uploaded);
+          await discardUncommittedModelFiles(path);
           throw updateError;
         }
       } else if (!data) {
-        await storage.remove(uploaded);
+        await discardUncommittedModelFiles(path);
         throw new Error("The product model changed. Reload the product and try again.");
       }
 
-      if (previousPath) {
-        await removeModelFiles(previousPath);
-      }
+      // Keep the previous model bytes: saved design versions may still refer
+      // to this path. Safe historical cleanup needs a revision/reference ledger.
       return { path, warnings };
     },
     onSuccess: () => invalidate(queryClient, productId),
@@ -138,7 +137,8 @@ export function useProductModel(productId: string) {
         .eq("id", productId).eq("model_storage_path", path).select("id").maybeSingle();
       if (updateError) throw updateError;
       if (!data) throw new Error("The product model changed. Reload the product and try again.");
-      await removeModelFiles(path);
+      // Removing the product's current binding must not delete bytes that an
+      // existing design version may still need to replay.
     },
     onSuccess: () => invalidate(queryClient, productId),
   });

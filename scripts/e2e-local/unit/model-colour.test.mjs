@@ -1,7 +1,7 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { MeshPhongMaterial, Texture } from "three";
-import { finishMaterial } from "../../../src/features/editor/lib/finishMaterial.ts";
+import { MeshPhongMaterial, MeshPhysicalMaterial, Texture } from "three";
+import { applyModelOpacity, finishMaterial } from "../../../src/features/editor/lib/finishMaterial.ts";
 import { sourcePhysicalMaterial } from "../../../src/features/editor/lib/modelMaterials.ts";
 import { emptyRecipe, normalizeRecipe } from "../../../src/features/editor/lib/recipe.ts";
 import { useEditorStore } from "../../../src/features/editor/store/useEditorStore.ts";
@@ -74,4 +74,39 @@ test("temporary OBJ colour edits preserve source mode and restore the catalogue 
   assert.equal(state().recipe.base_colour_hex, "#E84567");
   state().setLocalModel(null);
   assert.equal(state().recipe.base_colour_hex, "#102030");
+});
+
+test("whole-model opacity is clamped, persisted, and undoable without changing material identity", () => {
+  state().setFinishId("rose-gold");
+  state().setBaseOpacity(0.45);
+  assert.equal(state().recipe.finish_id, "rose-gold");
+  assert.equal(state().recipe.base_opacity, 0.45);
+  state().commit();
+  assert.equal(normalizeRecipe(JSON.parse(JSON.stringify(state().recipe))).base_opacity, 0.45);
+  state().undo();
+  assert.equal(state().recipe.base_opacity, undefined);
+  state().redo();
+  assert.equal(state().recipe.base_opacity, 0.45);
+  state().setBaseOpacity(1.4);
+  assert.equal(state().recipe.base_opacity, undefined, "100% resets the optional override");
+  state().setBaseOpacity(-0.2);
+  assert.equal(state().recipe.base_opacity, 0);
+  assert.equal(normalizeRecipe({ ...emptyRecipe(), base_opacity: 1 }).base_opacity, undefined);
+  assert.equal(normalizeRecipe({ ...emptyRecipe(), base_opacity: "0.5" }).base_opacity, undefined);
+});
+
+test("whole-model opacity multiplies authored alpha and restores source blending state", () => {
+  const material = new MeshPhysicalMaterial({ opacity: 0.8, transparent: false, depthWrite: true });
+  try {
+    applyModelOpacity(material, 0.5);
+    assert.equal(material.opacity, 0.4);
+    assert.equal(material.transparent, true);
+    assert.equal(material.depthWrite, false);
+    applyModelOpacity(material, 0.25);
+    assert.equal(material.opacity, 0.2, "repeated edits use the original alpha rather than multiplying cumulatively");
+    applyModelOpacity(material, 1);
+    assert.equal(material.opacity, 0.8);
+    assert.equal(material.transparent, false);
+    assert.equal(material.depthWrite, true);
+  } finally { material.dispose(); }
 });

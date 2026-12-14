@@ -57,19 +57,25 @@ export function AppearanceControl({
   const group: AppearanceFinishGroup = appearance.mode === "plated" ? "plated" : "paint";
   const options = useMemo(() => finishesForGroup(finishes ?? [], group), [finishes, group]);
   const selected = (finishes ?? []).find((f) => f.id === appearance.finish_id) ?? null;
+  const sourceFinish = !selected && appearance.source_finish_mode === appearance.mode
+    ? (finishes ?? []).find((f) => f.id === appearance.source_finish_id) ?? null
+    : null;
   const wantsColour = appearance.mode !== "part" && !colourDisabled;
-  const swatchHex = appearanceSwatchHex(appearance, selected);
+  const swatchHex = appearanceSwatchHex(appearance, selected ?? sourceFinish);
 
   const setMode = (mode: AppearanceMode) => {
     // Leaving a colour behind clears it: plating never carries a custom colour
     // (6a R3), and the part's own finish carries none either.
     const custom = mode === "paint" || mode === "printed" ? appearance.custom : null;
     const finish_id = mode === "part" ? null : appearance.finish_id;
-    onChange({ mode, custom, finish_id });
+    const leavingSourceFamily = !!appearance.source_finish_mode && appearance.source_finish_mode !== mode;
+    onChange({ mode, custom, finish_id, ...(mode === "part" || leavingSourceFamily ? { opacity_override: undefined, roughness_override: undefined, metalness_override: undefined, ior_override: undefined, clearcoat_override: undefined, clearcoat_roughness_override: undefined, source_finish_id: undefined, source_finish_mode: undefined } : {}) });
   };
 
   const summary = selected
     ? finishMarketingName(selected, language)
+    : sourceFinish
+      ? t("editor.appearance.modifiedFrom", { finish: finishMarketingName(sourceFinish, language) })
     : appearance.custom
       ? t("editor.appearance.customSummary", { colour: appearance.custom.pantone ?? appearance.custom.hex })
       : t("editor.appearance.choose");
@@ -150,7 +156,7 @@ export function AppearanceControl({
               finishes={options}
               selectedId={appearance.finish_id}
               onSelect={(finish) => {
-                onChange({ finish_id: finish.id, custom: null, source_finish_id: undefined, source_finish_mode: undefined, colour_hex: undefined, gradient: undefined });
+                onChange({ finish_id: finish.id, custom: null, source_finish_id: undefined, source_finish_mode: undefined, colour_hex: undefined, gradient: undefined, opacity_override: undefined, roughness_override: undefined, metalness_override: undefined, ior_override: undefined, clearcoat_override: undefined, clearcoat_roughness_override: undefined });
                 setPickerOpen(false);
               }}
             />

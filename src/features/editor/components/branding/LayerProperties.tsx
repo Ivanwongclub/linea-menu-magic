@@ -2,12 +2,12 @@ import { useI18n } from "@/features/i18n/I18nProvider";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useEditorStore } from "../../store/useEditorStore";
 import { BUNDLED_FONTS } from "../../lib/fonts";
-import { isLogoLayer, layerOpacity, type Layer, type TextLayout } from "../../lib/recipe";
+import { isLogoLayer, layerAppearance, layerOpacity, type Layer, type TextLayout } from "../../lib/recipe";
+import { usePublicFinishes } from "../../hooks/usePublicFinishes";
 import { ValueSlider } from "../controls/ValueSlider";
 import { cn } from "@/lib/utils";
 import { PositionAndCurve } from "./PositionAndCurve";
 import { LayerTextInput } from "./LayerTextInput";
-import { CopyLayerStyleButton } from "./CopyLayerStyleButton";
 
 /**
  * Everything about the *selected* layer (E2 U2): its words, its font, its
@@ -28,7 +28,18 @@ function LayerLook({ layer }: { layer: Layer }) {
   const commit = useEditorStore((s) => s.commit);
   const beginDrag = useEditorStore((s) => s.beginDrag);
   const endDrag = useEditorStore((s) => s.endDrag);
+  const { data: finishes = [] } = usePublicFinishes();
   const centered = layer.placement.centre_mm.x === 0;
+  const appearance = layerAppearance(layer);
+  const sourceFinishId = appearance.finish_id ?? (appearance.source_finish_mode === appearance.mode ? appearance.source_finish_id : undefined);
+  const sourceFinish = finishes.find((finish) => finish.id === sourceFinishId);
+  const hasMaterial = appearance.mode !== "part" && (!!appearance.custom || !!sourceFinish);
+  const sourceRoughness = sourceFinish?.roughness ?? 0.6;
+  const sourceMetalness = sourceFinish?.metalness ?? 0;
+  const effectiveMetalness = appearance.metalness_override ?? sourceMetalness;
+  const sourceClearcoat = sourceFinish?.clearcoat ?? 0;
+  const effectiveClearcoat = appearance.clearcoat_override ?? sourceClearcoat;
+  const sourceClearcoatRoughness = sourceFinish?.clearcoat_roughness ?? 0;
 
   return (
     <div className="space-y-3">
@@ -48,6 +59,141 @@ function LayerLook({ layer }: { layer: Layer }) {
         onDragStart={beginDrag}
         onDragEnd={endDrag}
       />
+      {hasMaterial && <ValueSlider
+        id={`roughness-${layer.id}`}
+        testId="layer-roughness"
+        label={t("editor.branding.roughness")}
+        unit="pct"
+        value={Math.round((appearance.roughness_override ?? sourceRoughness) * 100)}
+        min={0}
+        max={100}
+        hardMin={0}
+        hardMax={100}
+        step={1}
+        onChange={(percent) => {
+          const provenanceId = appearance.finish_id ?? appearance.source_finish_id;
+          const provenanceMode = appearance.finish_id ? appearance.mode : appearance.source_finish_mode ?? (appearance.mode !== "part" ? appearance.mode : undefined);
+          updateLayer(layer.id, {
+            appearance: {
+              ...appearance,
+              finish_id: null,
+              ...(provenanceId && provenanceMode ? { source_finish_id: provenanceId, source_finish_mode: provenanceMode } : {}),
+              roughness_override: percent / 100,
+            },
+          });
+        }}
+        onCommit={commit}
+        onDragStart={beginDrag}
+        onDragEnd={endDrag}
+      />}
+      {hasMaterial && <ValueSlider
+        id={`clearcoat-${layer.id}`}
+        testId="layer-clearcoat"
+        label={t("editor.branding.clearcoat")}
+        unit="pct"
+        value={Math.round(effectiveClearcoat * 100)}
+        min={0}
+        max={100}
+        hardMin={0}
+        hardMax={100}
+        step={1}
+        onChange={(percent) => {
+          const provenanceId = appearance.finish_id ?? appearance.source_finish_id;
+          const provenanceMode = appearance.finish_id ? appearance.mode : appearance.source_finish_mode ?? (appearance.mode !== "part" ? appearance.mode : undefined);
+          updateLayer(layer.id, {
+            appearance: {
+              ...appearance,
+              finish_id: null,
+              ...(provenanceId && provenanceMode ? { source_finish_id: provenanceId, source_finish_mode: provenanceMode } : {}),
+              clearcoat_override: percent / 100,
+            },
+          });
+        }}
+        onCommit={commit}
+        onDragStart={beginDrag}
+        onDragEnd={endDrag}
+      />}
+      {hasMaterial && effectiveClearcoat > 0 && <ValueSlider
+        id={`clearcoat-roughness-${layer.id}`}
+        testId="layer-clearcoat-roughness"
+        label={t("editor.branding.clearcoatRoughness")}
+        unit="pct"
+        value={Math.round((appearance.clearcoat_roughness_override ?? sourceClearcoatRoughness) * 100)}
+        min={0}
+        max={100}
+        hardMin={0}
+        hardMax={100}
+        step={1}
+        onChange={(percent) => {
+          const provenanceId = appearance.finish_id ?? appearance.source_finish_id;
+          const provenanceMode = appearance.finish_id ? appearance.mode : appearance.source_finish_mode ?? (appearance.mode !== "part" ? appearance.mode : undefined);
+          updateLayer(layer.id, {
+            appearance: {
+              ...appearance,
+              finish_id: null,
+              ...(provenanceId && provenanceMode ? { source_finish_id: provenanceId, source_finish_mode: provenanceMode } : {}),
+              clearcoat_roughness_override: percent / 100,
+            },
+          });
+        }}
+        onCommit={commit}
+        onDragStart={beginDrag}
+        onDragEnd={endDrag}
+      />}
+      {hasMaterial && effectiveMetalness < 1 && <ValueSlider
+        id={`ior-${layer.id}`}
+        testId="layer-ior"
+        label={t("editor.branding.ior")}
+        unit="ratio"
+        value={appearance.ior_override ?? 1.5}
+        min={1}
+        max={2.333}
+        hardMin={1}
+        hardMax={2.333}
+        step={0.01}
+        onChange={(ior) => {
+          const provenanceId = appearance.finish_id ?? appearance.source_finish_id;
+          const provenanceMode = appearance.finish_id ? appearance.mode : appearance.source_finish_mode ?? (appearance.mode !== "part" ? appearance.mode : undefined);
+          updateLayer(layer.id, {
+            appearance: {
+              ...appearance,
+              finish_id: null,
+              ...(provenanceId && provenanceMode ? { source_finish_id: provenanceId, source_finish_mode: provenanceMode } : {}),
+              ior_override: ior,
+            },
+          });
+        }}
+        onCommit={commit}
+        onDragStart={beginDrag}
+        onDragEnd={endDrag}
+      />}
+      {hasMaterial && <ValueSlider
+        id={`metalness-${layer.id}`}
+        testId="layer-metalness"
+        label={t("editor.branding.metalness")}
+        unit="pct"
+        value={Math.round((appearance.metalness_override ?? sourceMetalness) * 100)}
+        min={0}
+        max={100}
+        hardMin={0}
+        hardMax={100}
+        step={1}
+        onChange={(percent) => {
+          const provenanceId = appearance.finish_id ?? appearance.source_finish_id;
+          const provenanceMode = appearance.finish_id ? appearance.mode : appearance.source_finish_mode ?? (appearance.mode !== "part" ? appearance.mode : undefined);
+          updateLayer(layer.id, {
+            appearance: {
+              ...appearance,
+              finish_id: null,
+              ...(provenanceId && provenanceMode ? { source_finish_id: provenanceId, source_finish_mode: provenanceMode } : {}),
+              metalness_override: percent / 100,
+            },
+          });
+        }}
+        onCommit={commit}
+        onDragStart={beginDrag}
+        onDragEnd={endDrag}
+      />}
       <button
         type="button"
         data-testid="align-center-line"
@@ -81,7 +227,6 @@ export function LayerProperties({ layer, faceDiameterMm }: { layer: Layer; faceD
     // A logo has no content to type: its placement is all there is (4k R3).
     return (
       <div className="space-y-4 pt-1" data-testid="logo-layer-editor">
-        <CopyLayerStyleButton layerId={layer.id} />
         <LayerLook layer={layer} />
         <PositionAndCurve layer={layer} faceDiameterMm={faceDiameterMm} />
       </div>
@@ -90,7 +235,6 @@ export function LayerProperties({ layer, faceDiameterMm }: { layer: Layer; faceD
 
   return (
     <div className="space-y-4 pt-1" data-testid="text-layer-editor">
-      <CopyLayerStyleButton layerId={layer.id} />
       <LayerLook layer={layer} />
       <div className="space-y-1">
         <label htmlFor={`text-${layer.id}`} className={FIELD_LABEL}>

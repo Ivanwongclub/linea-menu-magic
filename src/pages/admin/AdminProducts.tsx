@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Globe, Plus, Search, X } from "lucide-react";
@@ -31,6 +31,7 @@ import {
 } from "@/features/admin/hooks/useAdminProducts";
 
 const ALL = "__all__";
+const DISPLAY_PAGE_SIZE = 50;
 
 /**
  * One column answers "can anyone see this?" — visibility depends on status
@@ -110,6 +111,7 @@ export default function AdminProducts() {
   const [status, setStatusFilter] = useState(ALL);
   const [materialId, setMaterialId] = useState(ALL);
   const [model3d, setModel3d] = useState<string>(ALL);
+  const [page, setPage] = useState(0);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pendingArchive, setPendingArchive] = useState<AdminProductRow[] | null>(null);
@@ -139,17 +141,27 @@ export default function AdminProducts() {
     });
   }, [products, search, familyId, categoryId, status, materialId, model3d]);
 
+  useEffect(() => {
+    setPage(0);
+  }, [search, familyId, categoryId, status, materialId, model3d]);
+
+  const pageCount = Math.max(1, Math.ceil(visible.length / DISPLAY_PAGE_SIZE));
+  const pageRows = useMemo(
+    () => visible.slice(page * DISPLAY_PAGE_SIZE, (page + 1) * DISPLAY_PAGE_SIZE),
+    [visible, page],
+  );
+
   const selectedRows = useMemo(() => products.filter((p) => selected.has(p.id)), [products, selected]);
-  const allVisibleSelected = visible.length > 0 && visible.every((p) => selected.has(p.id));
+  const allVisibleSelected = pageRows.length > 0 && pageRows.every((p) => selected.has(p.id));
 
   const toggleAll = () =>
     setSelected((prev) => {
       if (allVisibleSelected) {
         const next = new Set(prev);
-        visible.forEach((p) => next.delete(p.id));
+        pageRows.forEach((p) => next.delete(p.id));
         return next;
       }
-      return new Set([...prev, ...visible.map((p) => p.id)]);
+      return new Set([...prev, ...pageRows.map((p) => p.id)]);
     });
   const toggleOne = (id: string) =>
     setSelected((prev) => {
@@ -409,7 +421,7 @@ export default function AdminProducts() {
                 </TableCell>
               </TableRow>
             ) : (
-              visible.map((p) => {
+              pageRows.map((p) => {
                 const isSelected = selected.has(p.id);
                 const family = familyName(p.primary_category?.family_id ?? null);
                 const category = p.primary_category ? localizedName(p.primary_category, language) : null;
@@ -457,6 +469,30 @@ export default function AdminProducts() {
             )}
           </TableBody>
         </Table>
+      </div>
+
+      <div className="flex items-center justify-end gap-3" data-testid="admin-products-pagination">
+          <span className="text-sm text-muted-foreground" data-testid="admin-products-page-status">
+            {t("admin.products.pageStatus", { page: page + 1, total: pageCount })}
+          </span>
+          <Button
+            variant={page === 0 ? "ghost" : "outline"}
+            size="sm"
+            className="rounded-none"
+            disabled={page === 0}
+            onClick={() => setPage((current) => Math.max(0, current - 1))}
+          >
+            {t("admin.products.previousPage")}
+          </Button>
+          <Button
+            variant={page >= pageCount - 1 ? "ghost" : "outline"}
+            size="sm"
+            className="rounded-none"
+            disabled={page >= pageCount - 1}
+            onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}
+          >
+            {t("admin.products.nextPage")}
+          </Button>
       </div>
 
       <AlertDialog open={!!pendingArchive} onOpenChange={(open) => !open && setPendingArchive(null)}>

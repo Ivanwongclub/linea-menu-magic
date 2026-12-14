@@ -27,7 +27,8 @@ import { ProceduralStudio } from "./ProceduralStudio";
 import { CameraReport } from "./CameraReport";
 import { HandleProjector, HandlesOverlay, newHandleBridge, newHandleElements } from "./branding/Handles";
 import { EMPTY_ZONES, hiddenGroupsForView, selectHiddenGroups, selectSelectedLayerId, selectSelectedPartIndex, selectZones, useEditorStore } from "../store/useEditorStore";
-import { modelFormatFromName } from "../lib/modelFormat";
+import { exportFormatForSource, modelFormatFromName } from "../lib/modelFormat";
+import type { PaintGroup } from "../lib/paintGroups";
 import { groupFromGlbData, groupFromModelData, ModelFileLoader, validateModelSurfaces } from "../lib/ModelFileLoader";
 import { prepareModelImport, prepareMaterialImport, MaterialImportError, modelFilesFromDrop, type ModelImport, type MaterialImport } from "../lib/modelImport";
 import { hasSourceAppearance } from "../lib/modelMaterials";
@@ -41,11 +42,15 @@ import { zonesSentence } from "../lib/zones";
 import { finishMarketingName } from "@/features/finishes/finishAxisLine";
 import { SelectionAppearancePanel } from "./workspace/SelectionAppearancePanel";
 import { ZoneCreationPanel } from "./workspace/ZoneCreationPanel";
-import { hasSourceMaterials, modelFormat as formatFromPath, type ModelFormat } from "../lib/catalogueModel";
+import { hasSourceMaterials, type ModelFormat } from "../lib/catalogueModel";
 import { ModelFormatSelect } from "./ModelFormatSelect";
 import type { useModelChoice } from "../hooks/useProductModelFormats";
-import { exportDesign, inspectExportContent, type DesignExportResult } from "../lib/exportScene";
+import { exportDesign, exportFixedSceneImage, exportViewportImage, FIXED_PREVIEW_IMAGE_SIZE, inspectExportContent, resolveDesignExportSelection, type DesignExportResult, type PreviewImageMode, type ViewportImageExportResult, type ViewportImageFormat } from "../lib/exportScene";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useWorkspace } from "./workspace/WorkspaceContext";
 
+const EMPTY_EXPORT_PAINT_GROUPS: readonly PaintGroup[] = [];
+const EMPTY_EXPORT_ZONE_INDICES: ReadonlyMap<string, number> = new Map();
 
 interface EditorViewportProps {
   modelStoragePath: string | null;
@@ -182,17 +187,22 @@ export function EditorViewport({
   process,
   modelChoice,
 }: EditorViewportProps) {
+  const [searchParams] = useSearchParams();
+  const workspace = useWorkspace();
+  const freezeCameraForTest = import.meta.env.DEV && searchParams.get("freezeCamera") === "1";
   const localModel = useEditorStore((s) => s.localModel);
+  const versionContext = useEditorStore((s) => s.versionContext);
   const setLocalModel = useEditorStore((s) => s.setLocalModel);
   const setModelMaterialOverride = useEditorStore((s) => s.setModelMaterialOverride);
   const hydratedFor = useEditorStore((s) => s.hydratedFor);
-  const alternate = localModel ? null : modelChoice.alternate;
-  const path = alternate?.storage_path ?? modelStoragePath;
+  const alternate = localModel || versionContext ? null : modelChoice.alternate;
+  const path = versionContext ? versionContext.model.storage_path : alternate?.storage_path ?? modelStoragePath;
   const catalogUrl = path ? supabase.storage.from("product-models").getPublicUrl(path).data.publicUrl : null;
   const url = localModel?.url ?? catalogUrl;
   const [reportedUrl, setReportedUrl] = useState(url);
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const exportContentRef = useRef<Group>(null);
+  const viewportElementRef = useRef<HTMLDivElement>(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const [showEditingGuides, setShowEditingGuides] = useState(true);
   const [rulerMeasurements, setRulerMeasurements] = useState<RulerMeasurements | null>(null);
@@ -257,6 +267,7 @@ export function EditorViewport({
   const savedZones = useEditorStore(selectZones);
   const zones = alternate ? EMPTY_ZONES : savedZones;
   const baseColourHex = useEditorStore((s) => s.recipe.base_colour_hex ?? s.recipe.base_colour?.hex);
+  const baseOpacity = useEditorStore((s) => s.recipe.base_opacity ?? 1);
   const baseGradient = useEditorStore(s => s.recipe.base_gradient);
   const originalLettering = useEditorStore((s) => s.recipe.view.original_lettering === true);
 
@@ -272,10 +283,33 @@ export function EditorViewport({
   const [bakeStats, setBakeStats] = useState<{ mainThreadMs: number; totalMs: number } | null>(null);
   const [exportPanelOpen, setExportPanelOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [capturingPreview, setCapturingPreview] = useState(false);
+  const [previewImageFormat, setPreviewImageFormat] = useState<ViewportImageFormat>("png");
+  const [previewImageMode, setPreviewImageMode] = useState<PreviewImageMode>("studio-render");
+  const [previewImageResult, setPreviewImageResult] = useState<Pick<ViewportImageExportResult, "filename" | "width" | "height"> | null>(null);
+  const [exportScope, setExportScope] = useState<"all" | "selection">("all");
   const [exportResult, setExportResult] = useState<Pick<DesignExportResult, "filename"> | null>(null);
-  const exportFormat: ModelFormat | null = localModel
-    ? (localModel.name.toLowerCase().endsWith(".glb") ? "glb" : modelFormatFromName(localModel.name))
-    : modelChoice.active ?? (modelStoragePath ? formatFromPath(modelStoragePath) : null);
+  const selectedItems = useEditorStore((s) => s.multiSelection);
+  const paintGroups = useEditorStore((s) => s.recipe.paint_groups) ?? EMPTY_EXPORT_PAINT_GROUPS;
+  const exportableZoneIndices = useMemo(
+    () => zones.some((zone) => zone.method === "plane") || partsReport?.zoneExportSupported !== true
+      ? EMPTY_EXPORT_ZONE_INDICES
+      : new Map(zones.map((zone, index) => [zone.id, index] as const)),
+    [zones, partsReport?.zoneExportSupported],
+  );
+  const selectedExport = useMemo(() => resolveDesignExportSelection(
+    selectedItems,
+    paintGroups,
+    new Set((partsReport?.groups ?? []).map((part) => String(part.index))),
+    new Set(layers.map((layer) => layer.id)),
+    exportableZoneIndices,
+  ), [selectedItems, paintGroups, partsReport?.groups, layers, exportableZoneIndices]);
+  const selectedExportItems = selectedExport.selection;
+  const selectedExportUnsupported = selectedExport.unsupported;
+  const selectedPaintGroup = selectedItems.some((item) => item.kind === "group");
+  const selectedZone = selectedItems.some((item) => item.kind === "zone");
+  const activeFormat = versionContext ? modelFormatFromName(path) : modelChoice.active;
+  const exportFormat: ModelFormat | null = exportFormatForSource(localModel?.name, activeFormat, path);
   const exportPreflight = exportContentRef.current ? inspectExportContent(exportContentRef.current) : null;
   const formatWarnings = exportFormat === "stl"
     ? [t("editor.export.stlWarning")]
@@ -286,10 +320,12 @@ export function EditorViewport({
   const downloadDesign = useCallback(async () => {
     const root = exportContentRef.current;
     if (!root || !exportFormat) return;
+    const selection = exportScope === "selection" ? selectedExportItems : undefined;
+    if (exportScope === "selection" && (selectedExportUnsupported || !selection?.length)) return;
     setExporting(true);
     try {
       const basename = localModel?.name ?? exportName ?? modelStoragePath?.split("/").pop() ?? "wincyc-design";
-      const result = await exportDesign(root, exportFormat, basename);
+      const result = await exportDesign(root, exportFormat, basename, selection);
       setExportResult({ filename: result.filename });
       const href = URL.createObjectURL(result.blob);
       const anchor = document.createElement("a");
@@ -302,7 +338,91 @@ export function EditorViewport({
     } finally {
       setExporting(false);
     }
-  }, [exportFormat, exportName, localModel?.name, modelStoragePath, t]);
+  }, [exportFormat, exportName, exportScope, localModel?.name, modelStoragePath, selectedExportItems, selectedExportUnsupported, t]);
+  const downloadViewportImage = useCallback(async () => {
+    const canvas = viewportElementRef.current?.querySelector("canvas");
+    const root = exportContentRef.current;
+    if (previewImageMode === "studio-render" ? !root : !canvas || canvas.width < 1 || canvas.height < 1) return;
+    setCapturingPreview(true);
+    try {
+      const basename = localModel?.name ?? exportName ?? modelStoragePath?.split("/").pop() ?? "wincyc-design";
+      const result = previewImageMode === "studio-render"
+        ? await exportFixedSceneImage(root!, basename, previewImageFormat)
+        : await exportViewportImage(canvas!, basename, previewImageFormat);
+      setPreviewImageResult({ filename: result.filename, width: result.width, height: result.height });
+      const href = URL.createObjectURL(result.blob);
+      const anchor = document.createElement("a");
+      anchor.href = href;
+      anchor.download = result.filename;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("editor.export.previewFailed"));
+    } finally {
+      setCapturingPreview(false);
+    }
+  }, [exportName, localModel?.name, modelStoragePath, previewImageFormat, previewImageMode, t]);
+  const renderExportPanel = (mobile: boolean) => (
+    <section
+      className={mobile
+        ? "flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-left"
+        : "max-h-[min(80vh,42rem)] w-72 max-w-[calc(100vw-1.5rem)] overflow-hidden border border-border bg-background text-left shadow-lg"}
+      data-testid="design-export-panel"
+    >
+      <div className={mobile ? "min-h-0 flex-1 overflow-y-auto px-4 pb-3" : "max-h-[min(80vh,42rem)] overflow-y-auto p-3"}>
+        {!mobile && <h3 className="text-sm font-medium text-foreground">{t("editor.export.title", { format: exportFormat?.toUpperCase() })}</h3>}
+        <p className={mobile ? "text-xs leading-relaxed text-muted-foreground" : "mt-1 text-xs leading-relaxed text-muted-foreground"}>{t(`editor.export.${exportFormat}Units`)}</p>
+        <fieldset className="mt-3 space-y-2 text-xs">
+          <legend className="mb-1 font-medium text-foreground">{t("editor.export.scope")}</legend>
+          <label className="flex items-center gap-2 text-foreground">
+            <input type="radio" name="design-export-scope" checked={exportScope === "all"} onChange={() => setExportScope("all")} />
+            {t("editor.export.scopeAll")}
+          </label>
+          <label className={`flex items-center gap-2 ${selectedExportUnsupported ? "text-muted-foreground" : "text-foreground"}`}>
+            <input type="radio" name="design-export-scope" checked={exportScope === "selection"} disabled={selectedExportUnsupported} onChange={() => setExportScope("selection")} />
+            {t("editor.export.scopeSelection", { count: selectedExportItems.length })}
+          </label>
+          {selectedExportUnsupported && <p className="text-muted-foreground">{t("editor.export.scopeSelectionUnavailable")}</p>}
+          {!selectedExportUnsupported && selectedZone && <p className="text-muted-foreground">{t("editor.export.scopeZoneHint")}</p>}
+          {!selectedExportUnsupported && selectedPaintGroup && <p className="text-muted-foreground">{t("editor.export.scopeGroupHint")}</p>}
+        </fieldset>
+        <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-foreground">
+          {formatWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+          {exportFormat !== "stl" && exportPreflight?.unsupported.map((item) => <li key={`${item.code}:${item.objectName ?? ""}:${item.materialName ?? ""}`}>{item.message}</li>)}
+        </ul>
+        <div className="mt-3 space-y-2 border-t border-border pt-3" data-testid="preview-image-export">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-medium">{t("editor.export.previewTitle")}</p>
+              <p className="text-[10px] text-muted-foreground">{t("editor.export.previewResolution", { width: previewImageMode === "studio-render" ? FIXED_PREVIEW_IMAGE_SIZE : viewportElementRef.current?.querySelector("canvas")?.width ?? 0, height: previewImageMode === "studio-render" ? FIXED_PREVIEW_IMAGE_SIZE : viewportElementRef.current?.querySelector("canvas")?.height ?? 0 })}</p>
+            </div>
+            <div className="flex shrink-0 gap-1">
+              <select data-testid="preview-image-mode" aria-label={t("editor.export.previewMode")} value={previewImageMode} onChange={(event) => { setPreviewImageMode(event.currentTarget.value as PreviewImageMode); setPreviewImageResult(null); }} className="border border-border bg-background px-2 py-1 text-xs">
+                <option value="studio-render">{t("editor.export.previewStudio")}</option><option value="current-view">{t("editor.export.previewCurrentView")}</option>
+              </select>
+              <select data-testid="preview-image-format" aria-label={t("editor.export.previewFormat")} value={previewImageFormat} onChange={(event) => { setPreviewImageFormat(event.currentTarget.value as ViewportImageFormat); setPreviewImageResult(null); }} className="border border-border bg-background px-2 py-1 text-xs">
+                <option value="png">PNG</option><option value="jpeg">JPEG</option>
+              </select>
+            </div>
+          </div>
+          <p className="text-[10px] leading-relaxed text-muted-foreground">{t(previewImageMode === "studio-render" ? "editor.export.previewStudioNotice" : "editor.export.previewNotice")}</p>
+          <button type="button" data-testid="preview-image-download" disabled={capturingPreview || importing || (previewImageMode === "studio-render" ? !exportContentRef.current : !viewportElementRef.current?.querySelector("canvas"))} onClick={() => void downloadViewportImage()} className="w-full border border-border px-2 py-1.5 text-xs text-foreground disabled:opacity-50">
+            {capturingPreview ? t("editor.export.previewWorking") : t("editor.export.previewDownload", { format: previewImageFormat.toUpperCase() })}
+          </button>
+          {previewImageResult && <p className="text-[10px] text-muted-foreground" role="status" data-testid="preview-image-ready">{t("editor.export.previewReady", { name: previewImageResult.filename, width: previewImageResult.width, height: previewImageResult.height })}</p>}
+        </div>
+        {exportResult && <p className="mt-2 text-xs text-muted-foreground" role="status">{t("editor.export.ready", { name: exportResult.filename })}</p>}
+      </div>
+      <div className={mobile
+        ? "flex shrink-0 justify-end gap-2 border-t border-border bg-background px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]"
+        : "flex shrink-0 justify-end gap-2 border-t border-border bg-background p-3 pt-2"}>
+        <button type="button" className="px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground" onClick={() => setExportPanelOpen(false)}>{t("editor.export.cancel")}</button>
+        <button type="button" data-testid="design-export-download" disabled={exporting || !exportContentRef.current || (exportScope === "selection" && (selectedExportUnsupported || selectedExportItems.length === 0))}
+          className="border border-foreground bg-foreground px-2.5 py-1.5 text-xs text-background disabled:opacity-50"
+          onClick={() => void downloadDesign()}>{exporting ? t("editor.export.working") : t("editor.export.download")}</button>
+      </div>
+    </section>
+  );
   const zoneStyles = useMemo(() => {
     const byId = new Map((publicFinishes ?? []).map((f) => [f.id, f]));
     return zones.map((zone) => ({ ...(zoneStyleFor(zone.appearance, byId, baseColourHex, baseGradient) ?? { colorHex: "#FFFFFF", metalness: 0, roughness: 1, preserveMaterial: true, preserveColour: true }), ...(zone.method === "plane" && zone.plane ? { plane: zone.plane } : {}) }));
@@ -326,7 +446,7 @@ export function EditorViewport({
   const selectedPartIndex = useEditorStore(selectSelectedPartIndex);
   const selectedPartBounds = selectedPartIndex == null ? null : partsReport?.groups.find((group) => group.index === selectedPartIndex)?.bounds ?? null;
   // Calibration screenshots composite any DOM over the canvas; `?calibration=1` hides the viewport chrome.
-  const calibration = useSearchParams()[0].get("calibration") === "1";
+  const calibration = searchParams.get("calibration") === "1";
 
   // E2 U9. Reset view is the framing saved on load (`controls.saveState()`).
   // Double-click is reserved for selecting/clearing an item. Zoom to fit keeps the
@@ -407,7 +527,7 @@ export function EditorViewport({
         const file = modelBundle.model;
         const data = format === "obj" ? await file.text() : await file.arrayBuffer();
         if (!isCurrent()) return;
-        parsed = format === "glb" ? await groupFromGlbData(data as ArrayBuffer) : groupFromModelData(data, format, bundle.materialText);
+        parsed = format === "glb" ? await groupFromGlbData(data as ArrayBuffer, { coalescePrimitiveMeshes: true }) : groupFromModelData(data, format, bundle.materialText);
         validateModelSurfaces(parsed);
         if (!isCurrent()) return;
         setExportResult(null);
@@ -503,7 +623,7 @@ export function EditorViewport({
     return <EmptyModelState />;
   }
   const sourceName = localModel?.name ?? path;
-  const drawnScaleFactor = localModel ? (localModel.name.toLowerCase().endsWith(".glb") ? 1000 : 1) : (alternate?.scale_factor ?? scaleFactor ?? 1);
+  const drawnScaleFactor = localModel ? (localModel.name.toLowerCase().endsWith(".glb") ? 1000 : 1) : (versionContext ? scaleFactor ?? 1 : alternate?.scale_factor ?? scaleFactor ?? 1);
   const canShowSourceMaterials = !!path && !localModel && hasSourceMaterials(path) && zones.length === 0;
   const sourceMaterials = canShowSourceMaterials && modelAppearanceMode === "source";
 
@@ -512,6 +632,7 @@ export function EditorViewport({
   return (
     <>
     <div
+      ref={viewportElementRef}
       className="relative flex-1 min-h-0 overflow-hidden"
       style={{ background: viewportBackgroundHex }}
       data-viewport-bg={viewportBackgroundHex}
@@ -527,7 +648,7 @@ export function EditorViewport({
         e.preventDefault();
         void modelFilesFromDrop(e.dataTransfer).then(openLocalFile).catch((error) => toast.error(error.message));
       }}
-      data-model-format={modelChoice.active}
+      data-model-format={activeFormat}
       data-material-mode={sourceAppearance ? "source" : "catalogue"}
       data-model-size-mm={modelSizeMm != null ? modelSizeMm.toFixed(2) : undefined}
       // Scene read-backs for the text scenarios: the rendered glyphs and the no-mirroring check.
@@ -547,6 +668,7 @@ export function EditorViewport({
       // Phase 6b: the model's own parts, the zones drawn on it, and whether
       // the occlusion bake is still running in its worker.
       data-parts={partsReport ? JSON.stringify(partsReport.groups) : undefined}
+      data-zone-faces={partsReport ? JSON.stringify(partsReport.zoneFaces) : undefined}
       data-zones={
         partsReport
           ? JSON.stringify(
@@ -593,7 +715,10 @@ export function EditorViewport({
         <Canvas
           camera={{ fov: 35, position: [20, 20, 60] }}
           dpr={[1, 2]}
-          gl={GL_SETTINGS}
+          // Image downloads read the live drawing buffer. WebGL clears its
+          // default framebuffer after presentation unless preservation is set
+          // when the context is created; without this the download is blank.
+          gl={{ ...GL_SETTINGS, preserveDrawingBuffer: true }}
           onPointerMissed={onEmptyDoubleClick}
         >
           <ProceduralStudio />
@@ -610,6 +735,7 @@ export function EditorViewport({
             finish={finish}
             colour={colour}
             baseColourHex={baseColourHex}
+            baseOpacity={baseOpacity}
             sourceMaterials={sourceMaterials}
             controlsRef={controlsRef}
             exportContentRef={exportContentRef}
@@ -654,7 +780,7 @@ export function EditorViewport({
             enableDamping
             dampingFactor={0.08}
             // Selecting a layer is an interaction too: nothing turns under a handle drag (4i).
-            autoRotate={autoRotate && !isInspecting}
+            autoRotate={autoRotate && !isInspecting && !freezeCameraForTest}
             autoRotateSpeed={0.6}
             onStart={() => { setAutoRotate(false); setHoveredPart(null); }}
           />
@@ -704,7 +830,8 @@ export function EditorViewport({
         </div>
       )}
       {viewportTools}
-      {!alternate && showEditingGuides && (zoneDraft ? <ZoneCreationPanel key={zoneDraft.id} /> : !calibration && <SelectionAppearancePanel originalHex={originalHex} sourceAppearance={sourceAppearance} />)}
+      {!alternate && showEditingGuides && zoneDraft && <ZoneCreationPanel key={zoneDraft.id} />}
+      {!alternate && !calibration && !zoneDraft && <SelectionAppearancePanel active={showEditingGuides} originalHex={originalHex} sourceAppearance={sourceAppearance} />}
       {!calibration && canShowSourceMaterials && (
         <button
           type="button"
@@ -718,7 +845,7 @@ export function EditorViewport({
       {!calibration && (exportFormat || (!localModel && modelChoice.formats.length > 0)) && (
         <div className="absolute right-3 top-3 z-30 flex flex-col items-end gap-2">
           <div className="flex items-center gap-2 border border-border bg-background/95 p-2">
-            {!localModel && <ModelFormatSelect formats={modelChoice.formats} active={modelChoice.active} unavailable={modelChoice.formatsUnavailable} onChange={(format) => {
+            {!localModel && !versionContext && <ModelFormatSelect formats={modelChoice.formats} active={modelChoice.active} unavailable={modelChoice.formatsUnavailable} onChange={(format) => {
               const store = useEditorStore.getState();
               store.cancelZoneDraft();
               store.setEditorTool("select");
@@ -734,24 +861,26 @@ export function EditorViewport({
               <Download className="h-3.5 w-3.5" />{t("editor.export.button", { format: exportFormat.toUpperCase() })}
             </button>}
           </div>
-          {exportPanelOpen && exportFormat && <section className="w-72 max-w-[calc(100vw-1.5rem)] border border-border bg-background p-3 text-left shadow-lg" data-testid="design-export-panel">
-            <h3 className="text-sm font-medium text-foreground">{t("editor.export.title", { format: exportFormat.toUpperCase() })}</h3>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t(`editor.export.${exportFormat}Units`)}</p>
-            <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-foreground">
-              {formatWarnings.map((warning) => <li key={warning}>{warning}</li>)}
-              {exportFormat !== "stl" && exportPreflight?.unsupported.map((item) => <li key={`${item.code}:${item.objectName ?? ""}:${item.materialName ?? ""}`}>{item.message}</li>)}
-            </ul>
-            {exportResult && <p className="mt-2 text-xs text-muted-foreground" role="status">{t("editor.export.ready", { name: exportResult.filename })}</p>}
-            <div className="mt-3 flex justify-end gap-2">
-              <button type="button" className="px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground" onClick={() => setExportPanelOpen(false)}>{t("editor.export.cancel")}</button>
-              <button type="button" data-testid="design-export-download" disabled={exporting || !exportContentRef.current}
-                className="border border-foreground bg-foreground px-2.5 py-1.5 text-xs text-background disabled:opacity-50"
-                onClick={() => void downloadDesign()}>{exporting ? t("editor.export.working") : t("editor.export.download")}</button>
-            </div>
-          </section>}
+          {workspace.wide && exportPanelOpen && exportFormat && renderExportPanel(false)}
         </div>
       )}
       </div>
+      {!workspace.wide && exportFormat && (
+        <Sheet open={exportPanelOpen} onOpenChange={setExportPanelOpen} modal={false}>
+          <SheetContent
+            side="bottom"
+            overlay={false}
+            onEscapeKeyDown={() => setExportPanelOpen(false)}
+            data-testid="design-export-mobile-sheet"
+            className="flex h-[58dvh] max-h-[58dvh] w-full flex-col gap-0 overflow-hidden px-0 pb-0 pt-4"
+          >
+            <SheetHeader className="shrink-0 px-4 pb-3 text-left">
+              <SheetTitle className="text-sm font-medium">{t("editor.export.title", { format: exportFormat.toUpperCase() })}</SheetTitle>
+            </SheetHeader>
+            {renderExportPanel(true)}
+          </SheetContent>
+        </Sheet>
+      )}
     </>
   );
 }

@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { chromium } from "playwright";
+
+const base = process.env.G1_BASE_URL ?? "http://127.0.0.1:4185";
+const evidence = process.env.G1_EVIDENCE_DIR;
+if (!evidence) throw new Error("Set G1_EVIDENCE_DIR to a unique evidence directory");
+await mkdir(evidence, { recursive: true });
+const imageUrl = "https://ahbrass.co.uk/cdn/shop/files/brushed-antique-brass_400x.jpg?v=1201931445627000779";
+const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (/shader error|WebGL: INVALID|THREE\.WebGLProgram/i.test(message.text())) errors.push(message.text()); });
+  await page.addInitScript(() => localStorage.setItem("wincyc_cookie_consent", JSON.stringify({ status: "rejected_all", consent: { necessary: true, analytics: false, marketing: false, functional: false }, savedAt: new Date().toISOString() })));
+  await page.route("**/*", route => { const url = new URL(route.request().url()); return url.origin === new URL(base).origin || url.href === imageUrl ? route.continue() : route.abort(); });
+  await page.goto(new URL("/designer-studio/calibration/g1", base).href, { waitUntil: "domcontentloaded" });
+  await page.getByRole("heading", { name: "Material & Finish Lab" }).waitFor();
+  await page.locator('[data-testid="calibration-finish"][data-code="WINC-ANTIQUE-BRASS"]').click();
+  await page.getByTestId("load-curated-reference").click();
+  await page.getByLabel("Preview geometry", { exact: true }).selectOption("disc");
+  await page.getByLabel("Lighting", { exact: true }).selectOption("balanced");
+  await page.waitForFunction(url => { const image = document.querySelector('[data-testid="calibration-reference-pane"] img'); return image?.complete && image.naturalWidth === 400 && image.currentSrc === url; }, imageUrl);
+  await page.getByRole("button", { name: "Reset recipe" }).click();
+  await page.getByRole("button", { name: "Advanced", exact: true }).click();
+  const colour = page.locator("details.fl-group").filter({ has: page.locator("summary", { hasText: "Colour and reflection" }) });
+  await colour.getByLabel("Tone", { exact: true }).fill("-0.8");
+  await colour.getByLabel("Tone", { exact: true }).blur();
+  await page.getByRole("button", { name: "Compare A/B" }).click();
+  await page.getByRole("button", { name: "Save A baseline" }).click();
+  const a = JSON.parse(await page.locator('[data-testid="coupon-A"]').getAttribute("data-calibration-state"));
+  assert.equal(a.recipe.tone, -0.8);
+  assert.equal(a.recipe.oxideCoverage, 0.65);
+  assert.deepEqual(a.recipe.conductorF0, [0.91, 0.778, 0.423]);
+  await page.getByRole("button", { name: "Simple", exact: true }).click();
+  await page.getByLabel("Oxidation look", { exact: true }).selectOption({ label: "Edge-aged" });
+  await page.waitForFunction(() => ["A", "B"].every(side => { const view = document.querySelector(`[data-testid="coupon-${side}"]`); return view?.querySelector("canvas")?.dataset.calibrationFrame === view.dataset.calibrationState; }));
+  const b = JSON.parse(await page.locator('[data-testid="coupon-B"]').getAttribute("data-calibration-state"));
+  assert.equal(b.recipe.tone, a.recipe.tone);
+  assert.equal(b.recipe.oxideCoverage, a.recipe.oxideCoverage);
+  assert.deepEqual(b.recipe.conductorF0, a.recipe.conductorF0);
+  const allowed = new Set(["patinaMode", "patinaMask", "patinaFieldModel", "patinaDetail", "patinaMorphology", "patinaMorphologyScale", "patinaBoundarySoftness", "patinaBoundaryRoughness", "patinaPatchContribution", "patinaEdgeWidthMm"]);
+  const changes = Object.keys({ ...a.recipe, ...b.recipe }).filter(key => JSON.stringify(a.recipe[key]) !== JSON.stringify(b.recipe[key]));
+  assert.ok(changes.length > 0 && changes.every(key => allowed.has(key)), `only the selected Lab oxidation look may change recipe keys; got ${changes.join(", ")}`);
+  assert.equal(b.recipe.patinaMode, "linearBlend");
+  assert.equal(b.recipe.patinaMask, "edge");
+  assert.equal(b.recipe.patinaFieldModel, "organic");
+  assert.equal(b.recipe.patinaEdgeWidthMm, 0.5);
+  assert.equal(b.recipe.patinaPatchContribution, 0);
+  const effect = await page.evaluate(() => {
+    const get = side => { const canvas = document.querySelector(`[data-testid="coupon-${side}"] canvas`); const temp = document.createElement("canvas"); temp.width = canvas.width; temp.height = canvas.height; const ctx = temp.getContext("2d", { willReadFrequently: true }); ctx.drawImage(canvas, 0, 0); return ctx.getImageData(0, 0, canvas.width, canvas.height).data; };
+    const x = get("A"), y = get("B"); let changed = 0, max = 0, mean = 0;
+    for (let i = 0; i < x.length; i += 4) { let local = 0; for (let c = 0; c < 3; c += 1) { const d = Math.abs(x[i+c] - y[i+c]); local = Math.max(local, d); max = Math.max(max, d); mean += d; } if (local > 2) changed++; }
+    return { changedPixelsOver2: changed, maxChannelDelta: max, meanAbsoluteChannelDelta: Number((mean / (x.length / 4 * 3)).toFixed(4)) };
+  });
+  assert.ok(effect.changedPixelsOver2 > 1000 && effect.maxChannelDelta > 5, `selected oxidation look must affect actual render: ${JSON.stringify(effect)}`);
+  const paths = ["antique-brass-tone-minus-080-custom", "antique-brass-tone-minus-080-edge-aged"].map(name => path.join(evidence, `${name}.png`));
+  await page.locator('[data-testid="coupon-A"]').screenshot({ path: paths[0] });
+  await page.locator('[data-testid="coupon-B"]').screenshot({ path: paths[1] });
+  const full = path.join(evidence, "antique-brass-ah-tone-edge-aged-ab-1440x900.png");
+  await page.screenshot({ path: full, fullPage: true, animations: "disabled" });
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ status: "PASS", finish: "WINC-ANTIQUE-BRASS", reference: "A&H selected online appearance target", conditions: { geometry: "30 mm disc", lighting: "Neutral finish-match studio", exposure: 0.92, environment: 1, camera: "synchronized" }, baselineA: { tone: a.recipe.tone, ownerF0: a.recipe.conductorF0, oxideCoverage: a.recipe.oxideCoverage, oxidationLook: "current profile/custom" }, candidateB: { tone: b.recipe.tone, patinaMode: b.recipe.patinaMode, patinaFieldModel: b.recipe.patinaFieldModel, patinaMask: b.recipe.patinaMask, edgeWidthMm: b.recipe.patinaEdgeWidthMm, patchContribution: b.recipe.patinaPatchContribution, detail: b.recipe.patinaDetail, morphology: b.recipe.patinaMorphology, morphologyScale: b.recipe.patinaMorphologyScale, boundarySoftness: b.recipe.patinaBoundarySoftness }, changedRecipeKeys: changes, rendererEffect: effect, browserAndShaderErrors: errors.length, profilePersisted: false, screenshots: [...paths, full], limitation: "measures a bounded renderer effect; visual suitability must be reviewed against the A&H photo, where relief and lighting confound patina distribution" }, null, 2));
+} finally { await browser.close(); }

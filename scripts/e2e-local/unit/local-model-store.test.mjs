@@ -141,8 +141,8 @@ afterEach(() => {
 });
 
 function catalogueState() {
-  const { recipe, checkpoint, past, future, selection, pendingLogos, flushSeq } = state();
-  return { recipe, checkpoint, past, future, selection, pendingLogos, flushSeq };
+  const { recipe, checkpoint, past, future, versionContext, pastVersionContexts, futureVersionContexts, checkpointVersionContext, selection, pendingLogos, flushSeq } = state();
+  return { recipe, checkpoint, past, future, versionContext, pastVersionContexts, futureVersionContexts, checkpointVersionContext, selection, pendingLogos, flushSeq };
 }
 
 function populatedCatalogue() {
@@ -302,6 +302,41 @@ test("loading a local recipe synchronizes appearance mode and retains undo to th
   assert.equal(state().localModel.appearanceMode, "finish", "older recipes default to finish mode");
   state().redo();
   assert.equal(state().localModel.appearanceMode, "colour");
+});
+
+test("loading and leaving a saved version keeps its render context aligned with recipe Undo/Redo", () => {
+  state().addLayer(newTextLayer('live-layer', 10, 'Live'));
+  const liveRecipe = state().recipe;
+  const snapshot = {
+    snapshot_version: 2,
+    saved_at: '2026-12-05T00:00:00.000Z',
+    product: { id: 'product-1', slug: 'button', name: 'Button', item_code: 'BTN', is_metal: true },
+    finish: null,
+    size_variant: null,
+    colour: null,
+    model: { storage_path: 'models/product-1/old.obj', sha256: 'a'.repeat(64), scale_factor: 1, scale_status: 'confirmed', scale_reference_variant_id: null, scale_reference_size_primary_mm: null, branding_group_indices: [] },
+  };
+  const savedRecipe = emptyRecipe();
+  savedRecipe.size_variant_id = null;
+  state().loadVersion(savedRecipe, snapshot, 'version-1');
+  assert.equal(state().versionContext, snapshot);
+  assert.equal(state().recipe.source_version_id, 'version-1');
+  state().undo();
+  assert.equal(state().versionContext, null);
+  assert.deepEqual(state().recipe, liveRecipe);
+  state().redo();
+  assert.equal(state().versionContext, snapshot);
+  assert.deepEqual(state().recipe, { ...savedRecipe, source_version_id: 'version-1' });
+
+  state().clearVersionContext();
+  assert.equal(state().versionContext, null);
+  assert.equal(state().recipe.source_version_id, undefined);
+  state().undo();
+  assert.equal(state().versionContext, snapshot, 'Undo returns to the pinned historical model');
+  assert.equal(state().recipe.source_version_id, 'version-1');
+  state().redo();
+  assert.equal(state().versionContext, null, 'Redo returns to the live product binding');
+  assert.equal(state().recipe.source_version_id, undefined);
 });
 
 test("initializing another product discards the local snapshot and all geometry state without leaking local logos", () => {

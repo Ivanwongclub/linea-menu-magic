@@ -112,7 +112,7 @@ export default function ProductModelStage(props: SceneProps) {
   return (
     <div className={cn(
       "relative grid place-items-center overflow-hidden border border-border bg-secondary",
-      props.compactMobile ? "aspect-[5/4] sticky top-[calc(var(--site-header-height)_+_0.5rem)] z-20 sm:static sm:aspect-square lg:aspect-square" : "aspect-square",
+      props.compactMobile ? "aspect-[16/9] sticky top-[calc(var(--site-header-height)_+_0.5rem)] z-20 sm:static sm:aspect-square lg:aspect-square" : "aspect-square",
     )} data-testid="product-model-stage">
       <StageBoundary key={props.url} fallback={fallback}>
         <Canvas camera={{ fov: 37 }} gl={GL_SETTINGS} frameloop="demand" dpr={[1, 1.5]} fallback={fallback}>

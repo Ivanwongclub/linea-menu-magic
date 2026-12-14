@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BufferGeometry, Float32BufferAttribute, Mesh, MeshBasicMaterial } from "three";
 import { detectModelParts, expandPartIndices, matchesPart, sourceFace } from "../../../src/features/editor/lib/modelParts.ts";
+import { groupFromModelData } from "../../../src/features/editor/lib/ModelFileLoader.ts";
 
 function mesh(positions, material) {
   const geometry = new BufferGeometry();
@@ -42,4 +43,18 @@ test("material regions combine repeated assignments while preserving source attr
   assert.deepEqual([sourceFace(parts[0], 1), sourceFace(parts[1], 0), sourceFace(parts[2], 0)], [2, 1, 3]);
   assert.deepEqual([...expandPartIndices([0, 1], parts)], [1, 2, 3]);
   assert.equal(original.geometry.groups.length, 3);
+});
+
+test("OBJ + MTL material segments become independently selectable Editor parts", () => {
+  const obj = `v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nusemtl Brass\nf 1 2 3\nusemtl Enamel\nf 1 3 4\n`;
+  const mtl = "newmtl Brass\nKd 0.8 0.4 0.1\nnewmtl Enamel\nKd 0.9 0.9 0.9\n";
+  const imported = groupFromModelData(obj, "obj", mtl);
+  const parts = detectModelParts(imported.children, "materials");
+
+  assert.equal(imported.userData.hasSourceMaterials, true);
+  assert.deepEqual(parts.map(({ index, sourceIndex, mesh }) => [index, sourceIndex, mesh.name, mesh.material.name]), [
+    [0, 0, "Brass", "Brass"],
+    [1, 1, "Enamel", "Enamel"],
+  ]);
+  assert.deepEqual(parts.map(({ mesh }) => mesh.geometry.getAttribute("position").count / 3), [1, 1]);
 });

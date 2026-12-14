@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Focus, Palette, X } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -14,22 +14,25 @@ import { useEditorStore, type Selection } from "../../store/useEditorStore";
 import { ModelColourControl } from "../ModelColourControl";
 import { PaintGroupDetails } from "./PaintGroupsSection";
 import { ZoneRegionControls } from "../branding/ZoneRegionControls";
-import { CopyLayerStyleButton } from "../branding/CopyLayerStyleButton";
 import { CopyPartStyleButton } from "../CopyPartStyleButton";
+import { useWorkspace } from "./WorkspaceContext";
 
 interface Props {
   originalHex: string | null | undefined;
   sourceAppearance: boolean;
+  active?: boolean;
 }
 
 /** Non-modal: selecting another part, orbiting and typing remain available. */
-export function SelectionAppearancePanel(props: Props) {
+export function SelectionAppearancePanel({ active = true, ...props }: Props) {
   const selection = useEditorStore(s => s.selection);
-  return selection ? <SelectedAppearance key={`${selection.kind}:${selection.id}`} selection={selection} {...props} /> : null;
+  return selection ? <SelectedAppearance key={`${selection.kind}:${selection.id}`} selection={selection} active={active} {...props} /> : null;
 }
 
-function SelectedAppearance({ selection, originalHex, sourceAppearance }: Props & { selection: Selection }) {
+function SelectedAppearance({ selection, originalHex, sourceAppearance, active }: Props & { selection: Selection; active: boolean }) {
   const { t, language } = useI18n();
+  const { wide, setTab } = useWorkspace();
+  const autoRoutedSelection = useRef<string | null>(null);
   const recipe = useEditorStore(s => s.recipe);
   const parts = useEditorStore(s => s.partsReport?.groups);
   const { data: finishes = [] } = usePublicFinishes();
@@ -45,7 +48,23 @@ function SelectedAppearance({ selection, originalHex, sourceAppearance }: Props 
   const selectedFinish = finishes.find(finish => finish.id === appearance.finish_id);
   const name = group?.name ?? part?.name ?? zone?.name ?? (layer ? isLogoLayer(layer) ? t("editor.branding.logoLayer") : layer.content.value || t("editor.branding.emptyLayer") : "");
 
-  if (!part && !layer && !zone && !group) return null;
+  useEffect(() => {
+    // On phones the Properties dock is the editing surface; selecting an
+    // object should reveal it without laying a card over the live model. Keep
+    // the Layers dock open when selection came from focusing a text editor.
+    if (wide) {
+      autoRoutedSelection.current = null;
+      return;
+    }
+    const selectionKey = `${selection.kind}:${selection.id}`;
+    if (autoRoutedSelection.current === selectionKey) return;
+    autoRoutedSelection.current = selectionKey;
+    const active = document.activeElement;
+    const editingText = active instanceof HTMLElement && active.matches("input, textarea, select, [contenteditable='true']");
+    if (!editingText) setTab("properties");
+  }, [selection.kind, selection.id, setTab, wide]);
+
+  if (!active || (!part && !layer && !zone && !group)) return null;
 
   const changeAppearance = (patch: Partial<LayerAppearance>) => {
     const state = useEditorStore.getState();
@@ -71,7 +90,7 @@ function SelectedAppearance({ selection, originalHex, sourceAppearance }: Props 
       data-testid="selection-appearance-panel"
       data-kind={selection.kind}
       data-target-id={selection.id}
-      className="absolute right-3 top-14 z-20 max-h-[calc(100%_-_7rem)] w-64 max-w-[calc(100%_-_1.5rem)] overflow-y-auto border border-border bg-background p-4 shadow-lg lg:w-72"
+      className="absolute right-3 top-14 z-20 hidden max-h-[calc(100%_-_7rem)] w-64 max-w-[calc(100%_-_1.5rem)] overflow-y-auto border border-border bg-background p-4 shadow-lg lg:block lg:w-72"
       onPointerEnter={() => useEditorStore.getState().setHoveredPart(null)}
       onKeyDown={event => {
         if (event.key === "Escape" && !event.nativeEvent.isComposing && !pickerOpen) {
@@ -81,7 +100,7 @@ function SelectedAppearance({ selection, originalHex, sourceAppearance }: Props 
       }}
     >
       <div className="mb-3 flex items-start gap-2">
-        <Palette className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" strokeWidth={1.5} />
+        <Palette className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-medium text-foreground">{t("editor.quickAppearance.title")}</h3>
           <p className="truncate text-xs text-muted-foreground" title={name} data-testid="selection-appearance-name">{name}</p>
@@ -93,7 +112,6 @@ function SelectedAppearance({ selection, originalHex, sourceAppearance }: Props 
 
       {part && <div className="mb-3"><CopyPartStyleButton index={part.index} /></div>}
       {part && <IsolatePartButton index={part.index} />}
-      {layer && <div className="mb-3"><CopyLayerStyleButton layerId={layer.id} /></div>}
       {zone && <div className="mb-3 border-b border-border pb-3"><ZoneRegionControls zone={zone} /></div>}
       <ModelColourControl originalHex={originalHex} sourceAppearance={sourceAppearance} />
 

@@ -54,7 +54,8 @@ export function ProductModelFormats({ productId, primaryPath, primaryMm }: {
           throw error ?? new PreviewFileError("editor.format.changed");
         }
       }
-      if (prior) await storage.remove([prior.storage_path]);
+      // Keep the previous object: saved design versions may still reference
+      // its exact format path. Safe cleanup requires a revision/reference ledger.
     },
     onSuccess: async () => { await refresh(); toast.success(t("editor.format.uploaded")); },
     onError: showError,
@@ -78,8 +79,8 @@ export function ProductModelFormats({ productId, primaryPath, primaryMm }: {
         .eq("product_id", productId).eq("format", row.format).eq("storage_path", row.storage_path)
         .select("storage_path").maybeSingle();
       if (error || !data) throw error ?? new PreviewFileError("editor.format.changed");
-      const removed = await storage.remove([row.storage_path]);
-      if (removed.error) throw removed.error;
+      // Removing the current format binding must not delete bytes that a saved
+      // design version may still need to replay. See the revision-ledger gate.
     },
     onSettled: refresh,
     onError: showError,

@@ -28,7 +28,7 @@ interface WorkspaceShellProps {
    * this component owns — two `useWorkspaceLayout` callers would be two
    * independent layouts.
    */
-  document?: { name: string; saveStatus?: AutosaveStatus; designsLink?: boolean };
+  document?: { name: string; saveStatus?: AutosaveStatus; designsLink?: boolean; onLoadLatest?: () => void; onOverwrite?: () => Promise<boolean> };
 }
 
 /**
@@ -105,6 +105,8 @@ export function WorkspaceShell({ banner, viewport, panel, strip, document }: Wor
             name={document.name}
             saveStatus={document.saveStatus}
             designsLink={document.designsLink}
+            onLoadLatest={document.onLoadLatest}
+            onOverwrite={document.onOverwrite}
             side={layout.side}
             onDock={() => setSide(layout.side === "right" ? "left" : "right")}
             onCollapse={() => setCollapsed(true)}

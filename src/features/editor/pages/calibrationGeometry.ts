@@ -5,7 +5,7 @@ export const PREVIEW_GEOMETRIES = {
   plate: "Rounded Rectangular Plate",
   cylinder: "Engineering Cylinder",
   sphere: "Material Sphere",
-  product: "Actual WIN-CYC Product · 20 mm Shank Button",
+  product: "Actual Product · public catalogue model",
   coupon: "Original Calibration Coupon",
 } as const;
 

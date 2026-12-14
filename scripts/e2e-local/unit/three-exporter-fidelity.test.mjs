@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as THREE from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import sharp from "sharp";
 import { OBJExporter } from "three/addons/exporters/OBJExporter.js";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { unzipSync } from "fflate";
 import { groupFromGlbData } from "../../../src/features/editor/lib/ModelFileLoader.ts";
-import { createGlbExportScene, exportDesign, EXPORT_EXCLUDE_USER_DATA_KEY, inspectExportContent } from "../../../src/features/editor/lib/exportScene.ts";
+import { detectModelParts } from "../../../src/features/editor/lib/modelParts.ts";
+import { createGlbExportScene, createSelectedExportScene, exportDesign, exportViewportImage, EXPORT_EXCLUDE_USER_DATA_KEY, EXPORT_PART_ID_USER_DATA_KEY, inspectExportContent, resolveDesignExportSelection } from "../../../src/features/editor/lib/exportScene.ts";
+import { applyModelOpacity, colourMaterial } from "../../../src/features/editor/lib/finishMaterial.ts";
 
 function fixtureScene() {
   const scene = new THREE.Group();
@@ -33,6 +40,36 @@ function fixtureScene() {
   scene.updateMatrixWorld(true);
   return scene;
 }
+
+test("viewport image export encodes requested format, dimensions and safe filename", async () => {
+  for (const [format, mime, extension] of [["png", "image/png", ".png"], ["jpeg", "image/jpeg", ".jpg"]]) {
+    let actualMime;
+    let actualQuality;
+    const canvas = {
+      width: 640,
+      height: 360,
+      toBlob(callback, requestedMime, quality) {
+        actualMime = requestedMime;
+        actualQuality = quality;
+        callback(new Blob(["encoded-preview"], { type: requestedMime }));
+      },
+    };
+    const result = await exportViewportImage(canvas, "button model.obj", format);
+    assert.equal(actualMime, mime);
+    assert.equal(actualQuality, format === "jpeg" ? 0.92 : undefined);
+    assert.equal(result.blob.type, mime);
+    assert.equal(result.width, 640);
+    assert.equal(result.height, 360);
+    assert.equal(result.filename, `button_model-3d-preview${extension}`);
+  }
+});
+
+test("viewport image export rejects an unavailable canvas or empty encoder result", async () => {
+  await assert.rejects(exportViewportImage({ width: 0, height: 360 }, "button", "png"), /not ready/);
+  await assert.rejects(exportViewportImage({ width: 640, height: 360, toBlob: callback => callback(null) }, "button", "png"), /could not be created/);
+  await assert.rejects(exportViewportImage({ width: 640, height: 360, toBlob: callback => callback(new Blob([], { type: "image/jpeg" })) }, "button", "png"), /requested preview image format/);
+  await assert.rejects(exportViewportImage({ width: 640, height: 360, toBlob: () => { throw new DOMException("tainted", "SecurityError"); } }, "button", "png"), /cannot be exported/);
+});
 
 function glbJson(arrayBuffer) {
   const view = new DataView(arrayBuffer);
@@ -67,6 +104,11 @@ function installFileReader() {
   };
 }
 
+function worldSize(object) {
+  object.updateMatrixWorld(true);
+  return new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3()).toArray();
+}
+
 test("installed Three.js STL exporter writes triangles without object/material fields", () => {
   const output = new STLExporter().parse(fixtureScene(), { binary: true });
   const bytes = Buffer.from(new Uint8Array(output.buffer, output.byteOffset, output.byteLength));
@@ -88,6 +130,45 @@ test("installed Three.js OBJ exporter writes object names but no MTL reference o
   assert.doesNotMatch(output, /^usemtl\s/m);
   assert.doesNotMatch(output, /^mtllib\s/m);
   assert.doesNotMatch(output, /^newmtl\s/m);
+});
+
+test("OBJ+MTL export reloads through independent OBJ/MTL parsers with object geometry and assignments", async () => {
+  const source = fixtureScene();
+  const output = await exportDesign(source, "obj", "roundtrip");
+  const entries = unzipSync(new Uint8Array(await output.blob.arrayBuffer()));
+  const objText = new TextDecoder().decode(entries["design.obj"]);
+  const mtlText = new TextDecoder().decode(entries["design.mtl"]);
+  const materials = new MTLLoader().parse(mtlText, "");
+  materials.preload();
+  const reloaded = new OBJLoader().setMaterials(materials).parse(objText);
+  reloaded.updateMatrixWorld(true);
+
+  assert.ok(reloaded.getObjectByName("button-body"));
+  assert.ok(reloaded.getObjectByName("logo-layer"));
+  assert.deepEqual(worldSize(reloaded), worldSize(source), "OBJ coordinates preserve the Editor millimetre bounds");
+  const importedMeshes = [];
+  reloaded.traverse(object => { if (object.isMesh) importedMeshes.push(object); });
+  assert.equal(importedMeshes.length, 2);
+  assert.ok(importedMeshes.every(mesh => mesh.material), "MTL assignments resolve on each imported object");
+  assert.ok(mtlText.includes("newmtl button-body_"));
+  assert.ok(mtlText.includes("newmtl logo-layer_"));
+});
+
+test("STL export reloads geometry bounds but intentionally has no object or material identity", async () => {
+  const source = fixtureScene();
+  const output = await exportDesign(source, "stl", "roundtrip");
+  const bytes = new Uint8Array(await output.blob.arrayBuffer());
+  const exactBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const geometry = new STLLoader().parse(exactBuffer);
+  geometry.computeBoundingBox();
+  const reloaded = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
+
+  assert.deepEqual(worldSize(reloaded), worldSize(source), "STL coordinates preserve the Editor millimetre bounds");
+  assert.ok(geometry.getAttribute("position").count > 0);
+  assert.equal(reloaded.name, "", "STL has no object-name field");
+  assert.ok(output.warnings.some(warning => warning.includes("geometry only")));
+  geometry.dispose();
+  reloaded.material.dispose();
 });
 
 test("installed Three.js GLB exporter preserves standard PBR material values and object nodes", async () => {
@@ -146,6 +227,47 @@ test("GLB millimetre scene converts once to metres and reloads at the original p
   }
 });
 
+test("ephemeral GLB import coalesces sibling primitives while preserving selectable material regions", async () => {
+  const restoreFileReader = installFileReader();
+  const previousProgressEvent = globalThis.ProgressEvent;
+  globalThis.ProgressEvent ??= class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } };
+  const sourceGeometry = new THREE.BufferGeometry();
+  sourceGeometry.setAttribute("position", new THREE.Float32BufferAttribute([
+    -1, -1, 0, 1, -1, 0, 0, 1, 0,
+    -1, -1, 1, 1, -1, 1, 0, 1, 1,
+  ], 3));
+  sourceGeometry.setAttribute("normal", new THREE.Float32BufferAttribute(Array(18).fill(0).map((_, i) => i % 3 === 2 ? 1 : 0), 3));
+  sourceGeometry.setAttribute("uv", new THREE.Float32BufferAttribute([0,0, 1,0, .5,1, 0,0, 1,0, .5,1], 2));
+  sourceGeometry.addGroup(0, 3, 0);
+  sourceGeometry.addGroup(3, 3, 1);
+  const sourceMaterials = [
+    new THREE.MeshStandardMaterial({ name: "Brass", color: "#b58942", metalness: 1, roughness: 0.35 }),
+    new THREE.MeshStandardMaterial({ name: "Enamel", color: "#f2eee6", metalness: 0, roughness: 0.3 }),
+  ];
+  try {
+    const part = new THREE.Mesh(sourceGeometry, sourceMaterials);
+    part.name = "Sample part";
+    const bytes = await new GLTFExporter().parseAsync(part, { binary: true, onlyVisible: true });
+    const original = await groupFromGlbData(bytes);
+    const preview = await groupFromGlbData(bytes, { coalescePrimitiveMeshes: true });
+    const selectableRegions = detectModelParts(preview.children, "materials");
+
+    assert.equal(original.children.length, 2, "default GLB import keeps its existing primitive topology");
+    assert.equal(preview.children.length, 1, "ephemeral preview combines primitives from the same glTF mesh node");
+    assert.equal(preview.children[0].geometry.getAttribute("position").count, 6);
+    assert.equal(preview.children[0].geometry.groups.length, 2, "combined geometry retains the material draw ranges");
+    assert.deepEqual(selectableRegions.map(region => region.mesh.material.name), ["Brass", "Enamel"]);
+    assert.deepEqual(selectableRegions.map(region => region.sourceFaces.length), [1, 1]);
+    assert.equal(selectableRegions.reduce((sum, region) => sum + region.sourceFaces.length, 0), 2);
+  } finally {
+    restoreFileReader();
+    if (previousProgressEvent === undefined) delete globalThis.ProgressEvent;
+    else globalThis.ProgressEvent = previousProgressEvent;
+    sourceGeometry.dispose();
+    sourceMaterials.forEach(material => material.dispose());
+  }
+});
+
 test("export content excludes editor guides and reports unsupported shader appearance", () => {
   const content = new THREE.Group();
   const bodyMaterial = new THREE.MeshPhysicalMaterial({ color: "#b87333" });
@@ -189,6 +311,313 @@ test("export content excludes editor guides and reports unsupported shader appea
   assert.equal(exportScene.scale.x, 0.001);
 });
 
+test("selected export keeps only selected part meshes and artwork layers", () => {
+  const scene = fixtureScene();
+  const body = scene.getObjectByName("button-body");
+  body.userData[EXPORT_PART_ID_USER_DATA_KEY] = 7;
+  const unselectedPart = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial());
+  unselectedPart.name = "other-part";
+  unselectedPart.userData[EXPORT_PART_ID_USER_DATA_KEY] = 8;
+  scene.add(unselectedPart);
+  const artworkContainer = new THREE.Group();
+  artworkContainer.userData.layerId = "logo-layer-id";
+  const artwork = scene.getObjectByName("logo-layer");
+  scene.remove(artwork);
+  artworkContainer.add(artwork);
+  scene.add(artworkContainer);
+
+  const selected = createSelectedExportScene(scene, [
+    { kind: "part", id: "7" },
+    { kind: "layer", id: "logo-layer-id" },
+  ], true);
+  assert.ok(selected.getObjectByName("button-body"));
+  assert.ok(selected.getObjectByName("logo-layer"));
+  assert.equal(selected.getObjectByName("other-part"), undefined);
+  assert.equal(selected.scale.x, 0.001, "selected GLB scene keeps millimetre-to-metre conversion");
+  assert.equal(scene.getObjectByName("other-part")?.visible, true, "selection export does not mutate the editor scene");
+});
+
+test("selected export scene rejects unresolved zones and groups instead of silently exporting a different scope", () => {
+  const scene = fixtureScene();
+  scene.getObjectByName("button-body").userData[EXPORT_PART_ID_USER_DATA_KEY] = 7;
+  assert.throws(() => createSelectedExportScene(scene, [{ kind: "zone", id: "zone-a", zoneIndex: 0 }]), /no current face map/);
+});
+
+test("face-based zone selection resolves only as a standalone export scope", () => {
+  const zones = new Map([["zone-a", 0], ["zone-b", 1]]);
+  const supported = resolveDesignExportSelection(
+    [{ kind: "zone", id: "zone-b" }], [], new Set(["7"]), new Set(), zones,
+  );
+  assert.deepEqual(supported, { selection: [{ kind: "zone", id: "zone-b", zoneIndex: 1 }], unsupported: false });
+  assert.deepEqual(resolveDesignExportSelection(
+    [{ kind: "zone", id: "zone-a" }, { kind: "part", id: "7" }], [], new Set(["7"]), new Set(), zones,
+  ), { selection: [], unsupported: true }, "zone geometry cannot be mixed with another selected scope");
+  assert.deepEqual(resolveDesignExportSelection(
+    [{ kind: "zone", id: "zone-a" }], [], new Set(["7"]), new Set(), new Map(),
+  ), { selection: [], unsupported: true }, "unavailable zones fail closed");
+  assert.deepEqual(resolveDesignExportSelection(
+    [{ kind: "zone", id: "zone-a" }], [], new Set(["7"]), new Set(), new Map([["zone-a", -1]]),
+  ), { selection: [], unsupported: true }, "invalid face slots fail closed");
+});
+
+test("zone export extracts only currently mapped faces without mutating the live model", () => {
+  const scene = fixtureScene();
+  const body = scene.getObjectByName("button-body");
+  body.userData[EXPORT_PART_ID_USER_DATA_KEY] = 7;
+  body.geometry = body.geometry.toNonIndexed();
+  const faceCount = body.geometry.getAttribute("position").count / 3;
+  const selectedFaces = Math.floor(faceCount / 3);
+  const slots = new Float32Array(faceCount * 3);
+  for (let face = 0; face < faceCount; face++) {
+    const slot = face < selectedFaces ? 1 : 0;
+    slots.fill(slot, face * 3, face * 3 + 3);
+  }
+  body.geometry.setAttribute("zoneIndex", new THREE.BufferAttribute(slots, 1));
+  const sourceGeometry = body.geometry;
+  const logo = scene.getObjectByName("logo-layer");
+  const sourceZone = resolveDesignExportSelection(
+    [{ kind: "zone", id: "zone-a" }], [], new Set(["7"]), new Set(), new Map([["zone-a", 0]]),
+  );
+
+  const selected = createSelectedExportScene(scene, sourceZone.selection);
+  const exportedBody = selected.getObjectByName("button-body");
+  assert.ok(exportedBody);
+  assert.equal(exportedBody.geometry.getAttribute("position").count / 3, selectedFaces);
+  assert.equal(exportedBody.geometry.getAttribute("zoneIndex"), undefined, "editor-only mask is not serialized as model geometry");
+  assert.equal(selected.getObjectByName("logo-layer"), undefined, "artwork is outside the selected zone geometry scope");
+  assert.equal(scene.getObjectByName("button-body").geometry, sourceGeometry, "live model geometry remains untouched");
+  assert.equal(scene.getObjectByName("logo-layer"), logo);
+  assert.equal(exportedBody.geometry.userData.wincycExportOwned, true);
+  exportedBody.geometry.dispose();
+});
+
+test("indexed face zones export when every triangle has a uniform map and reject shared conflicting vertices", () => {
+  const scene = new THREE.Group();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([
+    0, 0, 0, 1, 0, 0, 0, 1, 0,
+    2, 0, 0, 3, 0, 0, 2, 1, 0,
+  ], 3));
+  geometry.setIndex([0, 1, 2, 3, 4, 5]);
+  geometry.setAttribute("zoneIndex", new THREE.Float32BufferAttribute([1, 1, 1, 0, 0, 0], 1));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
+  mesh.name = "indexed-part";
+  mesh.userData[EXPORT_PART_ID_USER_DATA_KEY] = 7;
+  scene.add(mesh);
+  const selected = createSelectedExportScene(scene, [{ kind: "zone", id: "zone-a", zoneIndex: 0 }]);
+  assert.equal(selected.getObjectByName("indexed-part").geometry.getAttribute("position").count, 3);
+  selected.getObjectByName("indexed-part").geometry.dispose();
+
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0, 1,1,0], 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute("zoneIndex", new THREE.Float32BufferAttribute([1, 1, 1, 0], 1));
+  assert.throws(
+    () => createSelectedExportScene(scene, [{ kind: "zone", id: "zone-a", zoneIndex: 0 }]),
+    /shares vertices across different zone faces/,
+  );
+});
+
+test("Paint Group export expands current valid members and deduplicates direct selections", () => {
+  const resolved = resolveDesignExportSelection(
+    [{ kind: "group", id: "gp-1" }, { kind: "part", id: "7" }],
+    [{ id: "gp-1", name: "Face", members: [{ kind: "part", id: "7" }, { kind: "layer", id: "logo-layer-id" }] }],
+    new Set(["7", "8"]),
+    new Set(["logo-layer-id"]),
+  );
+  assert.equal(resolved.unsupported, false);
+  assert.deepEqual(resolved.selection, [
+    { kind: "part", id: "7" },
+    { kind: "layer", id: "logo-layer-id" },
+  ]);
+});
+
+test("expanded Paint Group members select only the corresponding export geometry", () => {
+  const scene = fixtureScene();
+  scene.getObjectByName("button-body").userData[EXPORT_PART_ID_USER_DATA_KEY] = 7;
+  const otherPart = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+  otherPart.name = "unselected-part";
+  otherPart.userData[EXPORT_PART_ID_USER_DATA_KEY] = 8;
+  scene.add(otherPart);
+  const logo = scene.getObjectByName("logo-layer");
+  scene.remove(logo);
+  const layer = new THREE.Group();
+  layer.userData.layerId = "logo-layer-id";
+  layer.add(logo);
+  scene.add(layer);
+
+  const resolved = resolveDesignExportSelection(
+    [{ kind: "group", id: "gp-1" }],
+    [{ id: "gp-1", name: "Face", members: [{ kind: "part", id: "7" }, { kind: "layer", id: "logo-layer-id" }] }],
+    new Set(["7"]),
+    new Set(["logo-layer-id"]),
+  );
+  const exportScene = createSelectedExportScene(scene, resolved.selection);
+  assert.ok(exportScene.getObjectByName("button-body"));
+  assert.ok(exportScene.getObjectByName("logo-layer"));
+  assert.equal(exportScene.getObjectByName("unselected-part"), undefined);
+});
+
+test("Paint Group export fails closed for zones, stale members, missing groups and empty groups", () => {
+  const groups = [{ id: "empty", name: "Empty", members: [] }];
+  const partIds = new Set(["7"]);
+  const layerIds = new Set(["logo-layer-id"]);
+  for (const selection of [
+    [{ kind: "zone", id: "zone-a" }],
+    [{ kind: "group", id: "missing" }],
+    [{ kind: "group", id: "empty" }],
+  ]) {
+    assert.deepEqual(resolveDesignExportSelection(selection, groups, partIds, layerIds), { selection: [], unsupported: true });
+  }
+  assert.deepEqual(resolveDesignExportSelection(
+    [{ kind: "group", id: "stale" }],
+    [{ id: "stale", name: "Stale", members: [{ kind: "part", id: "99" }] }],
+    partIds,
+    layerIds,
+  ), { selection: [], unsupported: true });
+});
+
+test("GLB, OBJ+MTL and STL exports honor expanded Paint Group member scope", async () => {
+  const restoreFileReader = installFileReader();
+  try {
+    const scene = fixtureScene();
+    const body = scene.getObjectByName("button-body");
+    body.userData[EXPORT_PART_ID_USER_DATA_KEY] = 7;
+    const unselectedPart = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial());
+    unselectedPart.name = "unselected-part";
+    unselectedPart.userData[EXPORT_PART_ID_USER_DATA_KEY] = 8;
+    scene.add(unselectedPart);
+    const logo = scene.getObjectByName("logo-layer");
+    scene.remove(logo);
+    const layer = new THREE.Group();
+    layer.userData.layerId = "logo-layer-id";
+    layer.add(logo);
+    scene.add(layer);
+    const resolution = resolveDesignExportSelection(
+      [{ kind: "group", id: "gp-1" }],
+      [{ id: "gp-1", name: "Face", members: [{ kind: "part", id: "7" }, { kind: "layer", id: "logo-layer-id" }] }],
+      new Set(["7", "8"]),
+      new Set(["logo-layer-id"]),
+    );
+    assert.equal(resolution.unsupported, false);
+    const selection = resolution.selection;
+
+    const glb = await exportDesign(scene, "glb", "selected-group", selection);
+    const glbJsonData = glbJson(await glb.blob.arrayBuffer());
+    const glbNames = (glbJsonData.nodes ?? []).map(node => node.name).filter(Boolean);
+    assert.ok(glbNames.includes("button-body"));
+    assert.ok(glbNames.includes("logo-layer"));
+    assert.ok(!glbNames.includes("unselected-part"), "GLB omits geometry outside the group");
+
+    const obj = await exportDesign(scene, "obj", "selected-group", selection);
+    const objFiles = unzipSync(new Uint8Array(await obj.blob.arrayBuffer()));
+    const objText = new TextDecoder().decode(objFiles["design.obj"]);
+    assert.match(objText, /^o button-body$/m);
+    assert.match(objText, /^o logo-layer$/m);
+    assert.doesNotMatch(objText, /^o unselected-part$/m);
+    assert.ok(objFiles["design.mtl"]);
+
+    const stl = await exportDesign(scene, "stl", "selected-group", selection);
+    const stlBuffer = await stl.blob.arrayBuffer();
+    const selectedTriangles = body.geometry.index.count / 3 + logo.geometry.index.count / 3;
+    assert.equal(stlBuffer.byteLength, 84 + selectedTriangles * 50, "binary STL contains only the group's part and artwork triangles");
+  } finally {
+    restoreFileReader();
+  }
+});
+
+test("GLB, OBJ+MTL and STL serialize only selected zone faces", async () => {
+  const restoreFileReader = installFileReader();
+  try {
+    const scene = fixtureScene();
+    const body = scene.getObjectByName("button-body");
+    body.userData[EXPORT_PART_ID_USER_DATA_KEY] = 7;
+    body.material.userData.shaderPatch = { zones: [{ colour: "#ffffff" }] };
+    body.geometry = body.geometry.toNonIndexed();
+    const faceCount = body.geometry.getAttribute("position").count / 3;
+    const selectedFaces = Math.floor(faceCount / 2);
+    const slots = new Float32Array(faceCount * 3);
+    for (let face = 0; face < selectedFaces; face++) slots.fill(1, face * 3, face * 3 + 3);
+    body.geometry.setAttribute("zoneIndex", new THREE.BufferAttribute(slots, 1));
+    const selection = [{ kind: "zone", id: "zone-a", zoneIndex: 0 }];
+
+    const glb = await exportDesign(scene, "glb", "selected-zone", selection);
+    const glbData = glbJson(await glb.blob.arrayBuffer());
+    const positionAccessor = glbData.meshes[0].primitives[0].attributes.POSITION;
+    assert.equal(glbData.accessors[positionAccessor].count, selectedFaces * 3);
+
+    const obj = await exportDesign(scene, "obj", "selected-zone", selection);
+    const objFiles = unzipSync(new Uint8Array(await obj.blob.arrayBuffer()));
+    const objText = new TextDecoder().decode(objFiles["design.obj"]);
+    assert.equal((objText.match(/^f /gm) ?? []).length, selectedFaces);
+    assert.ok(obj.warnings.some(warning => warning.includes("Shader-based material zones are not baked")));
+
+    const stl = await exportDesign(scene, "stl", "selected-zone", selection);
+    const stlBytes = new Uint8Array(await stl.blob.arrayBuffer());
+    assert.equal(new DataView(stlBytes.buffer, stlBytes.byteOffset, stlBytes.byteLength).getUint32(80, true), selectedFaces);
+  } finally {
+    restoreFileReader();
+  }
+});
+
+test("zone opacity is disclosed and is not silently serialized as standard material alpha", async () => {
+  const scene = new THREE.Group();
+  const material = colourMaterial("#FFFFFF", [{ colorHex: "#CC3311", metalness: 0, roughness: 0.5, opacity: 0.35 }]);
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 12), material);
+  sphere.name = "translucent-zone-sphere";
+  scene.add(sphere);
+
+  const obj = await exportDesign(scene, "obj", "zone-opacity");
+  const objFiles = unzipSync(new Uint8Array(await obj.blob.arrayBuffer()));
+  const mtl = new TextDecoder().decode(objFiles["design.mtl"]);
+  assert.ok(obj.warnings.some(warning => warning.includes("Shader-based material zones are not baked")), "OBJ/MTL identifies the shader appearance loss");
+  assert.match(mtl, /^d 1$/m, "OBJ/MTL does not pretend that zone alpha became a material-wide opacity value");
+  assert.doesNotMatch(mtl, /^d 0\.35$/m);
+
+  const stl = await exportDesign(scene, "stl", "zone-opacity");
+  assert.ok(stl.warnings.some(warning => warning.includes("STL contains geometry only")), "STL explicitly discloses that appearance is absent");
+  const stlBytes = new Uint8Array(await stl.blob.arrayBuffer());
+  assert.ok(stlBytes.byteLength > 84);
+
+  const restoreFileReader = installFileReader();
+  try {
+    const glb = await exportDesign(scene, "glb", "zone-opacity");
+    assert.ok(glb.warnings.some(warning => warning.includes("Shader-based material zones are not baked")), "GLB identifies the shader appearance loss");
+    const json = glbJson(await glb.blob.arrayBuffer());
+    const alpha = json.materials?.[0]?.pbrMetallicRoughness?.baseColorFactor?.[3] ?? 1;
+    assert.equal(alpha, 1, "GLB does not claim the 0.35 zone uniform is a standard material alpha");
+  } finally {
+    restoreFileReader();
+    material.dispose();
+  }
+});
+
+test("whole-model opacity is represented by standard OBJ/MTL and GLB alpha, while STL discloses geometry-only output", async () => {
+  const scene = new THREE.Group();
+  const material = new THREE.MeshPhysicalMaterial({ color: "#B87333" });
+  applyModelOpacity(material, 0.45);
+  scene.add(new THREE.Mesh(new THREE.BoxGeometry(2, 1, 2), material));
+
+  const obj = await exportDesign(scene, "obj", "model-opacity");
+  const objFiles = unzipSync(new Uint8Array(await obj.blob.arrayBuffer()));
+  const mtl = new TextDecoder().decode(objFiles["design.mtl"]);
+  assert.match(mtl, /^d 0\.45$/m);
+
+  const restoreFileReader = installFileReader();
+  try {
+    const glb = await exportDesign(scene, "glb", "model-opacity");
+    const json = glbJson(await glb.blob.arrayBuffer());
+    assert.equal(json.materials?.[0]?.alphaMode, "BLEND");
+    assert.equal(json.materials?.[0]?.pbrMetallicRoughness?.baseColorFactor?.[3], 0.45);
+  } finally {
+    restoreFileReader();
+    material.dispose();
+  }
+
+  const stl = await exportDesign(scene, "stl", "model-opacity");
+  assert.ok(stl.warnings.some(warning => warning.includes("STL contains geometry only")));
+  assert.ok(new Uint8Array(await stl.blob.arrayBuffer()).byteLength > 84);
+});
+
 test("Editor OBJ export downloads an OBJ+MTL package with named material assignments", async () => {
   const scene = fixtureScene();
   const result = await exportDesign(scene, "obj", "Shank Button.obj");
@@ -208,27 +637,104 @@ test("Editor OBJ export downloads an OBJ+MTL package with named material assignm
 });
 
 test("OBJ export packages raster material maps as MTL diffuse sidecars", async () => {
-  const texture = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+  const png = new Uint8Array(readFileSync(new URL("../fixtures/logo-raster.png", import.meta.url)));
+  const { data: sourcePixels, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const semiTransparentPixel = (Math.floor(info.height / 2) * info.width + 15) * 4;
+  sourcePixels[semiTransparentPixel] = 225;
+  sourcePixels[semiTransparentPixel + 1] = 0;
+  sourcePixels[semiTransparentPixel + 2] = 152;
+  sourcePixels[semiTransparentPixel + 3] = 128;
+  const texture = new THREE.DataTexture(new Uint8Array(sourcePixels), info.width, info.height, THREE.RGBAFormat);
   texture.needsUpdate = true;
   const scene = new THREE.Group();
   scene.add(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ map: texture })));
   const originalDocument = globalThis.document;
-  const png = new Uint8Array([137, 80, 78, 71]);
-  globalThis.document = {
-    createElement: () => ({
+  globalThis.document = { createElement: () => {
+    let pixels;
+    return {
       set width(_value) {},
       set height(_value) {},
-      getContext: () => ({ drawImage() {} }),
-      toBlob: (callback) => callback(new Blob([png], { type: "image/png" })),
-    }),
-  };
+      getContext: () => ({
+        drawImage: () => { pixels = new Uint8ClampedArray(sourcePixels); },
+        getImageData: () => ({ data: new Uint8ClampedArray(pixels), width: info.width, height: info.height }),
+        createImageData: (width, height) => ({ data: new Uint8ClampedArray(width * height * 4), width, height }),
+        putImageData: (imageData) => { pixels = new Uint8ClampedArray(imageData.data); },
+      }),
+      toBlob: async (callback) => {
+        const output = await sharp(Buffer.from(pixels), { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
+        callback(new Blob([output], { type: "image/png" }));
+      },
+    };
+  } };
   try {
     const result = await exportDesign(scene, "obj", "raster-logo");
     const entries = unzipSync(new Uint8Array(await result.blob.arrayBuffer()));
+    const obj = new TextDecoder().decode(entries["design.obj"]);
     const mtl = new TextDecoder().decode(entries["design.mtl"]);
-    assert.deepEqual([...entries["textures/texture_1.png"]], [...png]);
+    assert.ok(entries["textures/texture_1.png"]);
+    assert.ok(entries["textures/opacity_1.png"]);
     assert.match(mtl, /^map_Kd textures\/texture_1\.png$/m);
+    assert.match(mtl, /^map_d textures\/opacity_1\.png$/m);
     assert.ok(!result.warnings.some((warning) => warning.includes("textures were omitted")));
+
+    const diffuse = await sharp(entries["textures/texture_1.png"]).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const opacity = await sharp(entries["textures/opacity_1.png"]).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    assert.equal(diffuse.info.format, "raw");
+    assert.equal(diffuse.info.width, info.width);
+    assert.equal(diffuse.data[3], 255, "diffuse PNG alpha is made opaque so opacity is not multiplied twice");
+    assert.equal(opacity.data[0], 0, "transparent source pixels become zero-valued map_d opacity");
+    assert.equal(opacity.data[1], 0);
+    assert.equal(opacity.data[2], 0);
+    assert.equal(opacity.data[3], 255, "map_d carries opacity in its grayscale channels");
+    assert.equal(opacity.data[semiTransparentPixel], 128, "partial source alpha is preserved by grayscale map_d");
+    assert.equal(diffuse.data[semiTransparentPixel + 3], 255, "partial alpha is not duplicated in map_Kd");
+    const center = (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * 4;
+    assert.equal(opacity.data[center], 255, "opaque source pixels become fully opaque map_d values");
+
+    // Exercise the installed Three.js 162 MTL and OBJ parsers independently
+    // from the Editor exporter. Stub only image decoding, which is a browser API.
+    const loadedTextureUrls = [];
+    const materialCreator = new MTLLoader().parse(mtl, "");
+    materialCreator.loadTexture = (url) => {
+      loadedTextureUrls.push(url);
+      return new THREE.Texture();
+    };
+    materialCreator.preload();
+    const imported = new OBJLoader().setMaterials(materialCreator).parse(obj);
+    const importedMesh = imported.children.find((child) => child.isMesh);
+    assert.ok(importedMesh, "the OBJ loader reconstructs mesh geometry");
+    assert.ok(importedMesh.geometry.getAttribute("uv").count > 0, "the OBJ loader reconstructs texture coordinates");
+    assert.ok(importedMesh.material.map, "the MTL loader binds a diffuse map to the imported material");
+    assert.ok(importedMesh.material.transparent, "the MTL loader enables blending for a map_d material");
+    assert.ok(importedMesh.material.alphaMap, "the MTL loader binds the map_d opacity map");
+    assert.deepEqual(loadedTextureUrls, ["textures/texture_1.png", "textures/opacity_1.png"], "both MTL maps resolve to their packaged sidecars");
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+    texture.dispose();
+  }
+});
+
+test("OBJ export keeps fully opaque raster maps as a single diffuse sidecar", async () => {
+  const pixel = new Uint8Array([50, 130, 200, 255]);
+  const texture = new THREE.DataTexture(pixel, 1, 1, THREE.RGBAFormat);
+  texture.needsUpdate = true;
+  const scene = new THREE.Group();
+  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: texture })));
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      getContext: () => ({ drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(pixel), width: 1, height: 1 }) }),
+      toBlob: async (callback) => callback(new Blob([await sharp(Buffer.from(pixel), { raw: { width: 1, height: 1, channels: 4 } }).png().toBuffer()], { type: "image/png" })),
+    }),
+  };
+  try {
+    const result = await exportDesign(scene, "obj", "opaque-raster");
+    const entries = unzipSync(new Uint8Array(await result.blob.arrayBuffer()));
+    const mtl = new TextDecoder().decode(entries["design.mtl"]);
+    assert.match(mtl, /^map_Kd textures\/texture_1\.png$/m);
+    assert.doesNotMatch(mtl, /^map_d /m);
+    assert.equal(entries["textures/opacity_1.png"], undefined);
   } finally {
     if (originalDocument === undefined) delete globalThis.document;
     else globalThis.document = originalDocument;
@@ -241,9 +747,16 @@ test("OBJ export warns when a raster material map cannot be encoded", async () =
   texture.needsUpdate = true;
   const scene = new THREE.Group();
   scene.add(new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ map: texture })));
-  const result = await exportDesign(scene, "obj", "raster-logo");
-  assert.ok(result.warnings.some((warning) => warning.includes("textures could not be read as PNG")));
-  texture.dispose();
+  const originalDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => null }) };
+  try {
+    const result = await exportDesign(scene, "obj", "raster-logo");
+    assert.ok(result.warnings.some((warning) => warning.includes("textures could not be read as PNG")));
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+    texture.dispose();
+  }
 });
 
 test("all Editor formats retain non-empty extruded text and vector artwork geometry", async () => {
@@ -370,6 +883,9 @@ test("Editor GLB export applies metre conversion and excludes hidden editor help
     editorModel.scale.setScalar(1000); // EditorModel's local GLB scale factor.
     const editorSize = new THREE.Box3().setFromObject(editorModel).getSize(new THREE.Vector3());
     assert.ok(Math.abs(editorSize.x - 20) < 1e-4, "the Editor import converts GLB metres back to millimetres");
+    const editorParts = detectModelParts(editorModel.children, "materials");
+    assert.deepEqual(editorParts.map(({ index, mesh }) => [index, mesh.name]), [[0, "button-body"], [1, "logo-layer"]]);
+    assert.notEqual(editorParts[0].mesh, editorParts[1].mesh, "GLB node meshes remain independently selectable");
   } finally {
     restoreFileReader();
   }

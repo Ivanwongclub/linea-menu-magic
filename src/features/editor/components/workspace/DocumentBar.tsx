@@ -13,6 +13,8 @@ export interface DocumentBarProps {
   saveStatus?: AutosaveStatus;
   /** Anonymous buyers have no designs to go back to, so they get no link. */
   designsLink?: boolean;
+  onLoadLatest?: () => void;
+  onOverwrite?: () => Promise<boolean>;
   side: DockSide;
   onDock: () => void;
   onCollapse: () => void;
@@ -37,9 +39,11 @@ export interface DocumentBarProps {
  * `WorkspaceShell` does not render this under `?calibration=1`: it has height,
  * and every render baseline is measured in pixels.
  */
-export function DocumentBar({ name, saveStatus, designsLink = false, side, onDock, onCollapse, onReset }: DocumentBarProps) {
+export function DocumentBar({ name, saveStatus, designsLink = false, onLoadLatest, onOverwrite, side, onDock, onCollapse, onReset }: DocumentBarProps) {
   const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
+  const [overwriteBusy, setOverwriteBusy] = useState(false);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
   const canUndo = useEditorStore(selectCanUndo);
@@ -51,7 +55,7 @@ export function DocumentBar({ name, saveStatus, designsLink = false, side, onDoc
   return (
     <div
       data-testid="document-bar"
-      className="relative flex shrink-0 items-center gap-2 border-b border-border bg-background px-3 py-1.5"
+      className="relative flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-1.5"
     >
       {designsLink && (
         <Link
@@ -70,7 +74,7 @@ export function DocumentBar({ name, saveStatus, designsLink = false, side, onDoc
 
       {saving && (
         <span className="shrink-0 text-[11px] text-muted-foreground" data-testid="autosave-status" data-status={saving}>
-          {saving === "saving" ? t("editor.autosave.saving") : saving === "error" ? t("editor.autosave.notSaved") : t("editor.autosave.saved")}
+          {saving === "saving" ? t("editor.autosave.saving") : saving === "error" || saving === "conflict" ? t("editor.autosave.notSaved") : t("editor.autosave.saved")}
         </span>
       )}
 
@@ -118,6 +122,34 @@ export function DocumentBar({ name, saveStatus, designsLink = false, side, onDoc
             </MenuItem>
           </div>
         </>
+      )}
+
+      {saveStatus === "conflict" && (
+        <div role="alert" data-testid="autosave-conflict" className="flex w-full flex-wrap items-center gap-2 border-t border-border pt-2 text-xs">
+          <span className="mr-auto text-muted-foreground">{t("editor.autosave.conflict")}</span>
+          <button type="button" data-testid="autosave-load-latest" onClick={onLoadLatest} className="border border-border px-2 py-1 text-foreground hover:bg-secondary">
+            {t("editor.autosave.loadLatest")}
+          </button>
+          {confirmOverwrite ? <>
+            <span className="text-muted-foreground">{t("editor.autosave.confirmOverwrite")}</span>
+            <button type="button" data-testid="autosave-confirm-overwrite" disabled={overwriteBusy} onClick={async () => {
+              if (!onOverwrite) return;
+              setOverwriteBusy(true);
+              try {
+                if (await onOverwrite()) setConfirmOverwrite(false);
+              } finally {
+                setOverwriteBusy(false);
+              }
+            }} className="border border-foreground bg-foreground px-2 py-1 text-background disabled:opacity-50">
+              {t("editor.autosave.confirmOverwriteAction")}
+            </button>
+            <button type="button" data-testid="autosave-cancel-overwrite" onClick={() => setConfirmOverwrite(false)} className="px-2 py-1 text-muted-foreground hover:text-foreground">
+              {t("editor.autosave.cancel")}
+            </button>
+          </> : <button type="button" data-testid="autosave-overwrite" onClick={() => setConfirmOverwrite(true)} className="border border-border px-2 py-1 text-foreground hover:bg-secondary">
+            {t("editor.autosave.overwrite")}
+          </button>}
+        </div>
       )}
     </div>
   );

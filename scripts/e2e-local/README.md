@@ -9,14 +9,16 @@ role so scenarios can assert on what was actually stored.
 
 ## Running everything
 
-`npm run e2e:suite` (`suite.sh`) is the way to run the whole suite. It boots
-the stack once, then runs every scenario in `scenarios/`, sorted, one at a
+`npm run e2e:suite` (`suite.sh`) is the way to run the whole suite. It allocates
+a unique Supabase project ID, scratch directory and service ports, boots that
+isolated stack once, then runs every scenario in `scenarios/`, sorted, one at a
 time, recording pass/fail per scenario and exiting non-zero if any fails. A
 scenario that asserts on `E2E_BUILD` is given build mode automatically and
 marked `[build]` in the output, so a plain sweep is not silently red.
 
-It **leaves the stack up** when it finishes — pair it with `npm run e2e:down`
-by hand when you are done.
+It **leaves the stack up** when it finishes. The output prints the exact
+environment and `e2e:down` command for that isolated stack; use those values
+to stop it when done.
 
 Two environment knobs matter:
 
@@ -32,6 +34,12 @@ Two environment knobs matter:
   pick-up probe keeps its own 2000 ms exemption, as commented at that call.
 - `E2E_SUITE_SKIP_UP=1` — reuse an already-booted stack instead of bringing
   one up.
+- `E2E_PROJECT_ID` and `E2E_PORT_BASE` — required by manual `e2e:up`,
+  `e2e:run`, and `e2e:down` commands. The ID must differ from the repository
+  project's ID. The stack refuses to start/reset/stop without this explicit
+  isolation identity and matching service ports. `e2e:suite` generates both
+  automatically; when using `E2E_SUITE_SKIP_UP=1`, provide both values for
+  the already-running stack.
 
 **Baseline: 47/47 on 2026-09-23**, 19m 18s, default action timeout, port 8123.
 That is the *first* mechanical full-suite figure. Every earlier "47/47" was
@@ -40,13 +48,14 @@ The numbers live in `docs/3d-editor/STATUS.md`.
 
 ## What it does
 
-- `npm run e2e:up` — copies `supabase/` to a scratch directory
-  (`$TMPDIR/linea-e2e-local`, override with `E2E_LOCAL_DIR`), slots the seed
+- `E2E_PROJECT_ID=wincyc-e2e-my-run E2E_PORT_BASE=55420 npm run e2e:up` — copies
+  `supabase/` to a project-specific scratch directory
+  (`$TMPDIR/linea-e2e-local-<project-id>`, override with `E2E_LOCAL_DIR`), slots the seed
   files from `seed/` into the migration order, runs `supabase start` and a
   forced `supabase db reset` (a plain `start` can silently restore a stale
   backup), writes `status.json`, and creates/grants the editor account
   `e2e-editor@local.test` / `E2eEditor!2026`.
-- `npm run e2e:run -- scenarios/<name>.mjs` — boots `npm run dev` on port
+- `E2E_PROJECT_ID=wincyc-e2e-my-run E2E_PORT_BASE=55420 npm run e2e:run -- scenarios/<name>.mjs` — boots `npm run dev` on port
   8080 (`E2E_PORT` to change) with `VITE_SUPABASE_URL`/`_PUBLISHABLE_KEY`
   pointed at the local stack, launches headless Chromium, runs the scenario,
   prints its return value as JSON (plus any browser console errors), and
@@ -55,7 +64,7 @@ The numbers live in `docs/3d-editor/STATUS.md`.
 - `npm run e2e:types` — regenerates `src/integrations/supabase/types.ts`
   from the running local stack, i.e. from the repo's migrations. Run it after
   adding a migration; it never talks to production.
-- `npm run e2e:down` — `supabase stop --no-backup` and deletes the scratch
+- `E2E_PROJECT_ID=wincyc-e2e-my-run E2E_PORT_BASE=55420 npm run e2e:down` — `supabase stop --no-backup` and deletes the scratch
   directory.
 - `node --test "scripts/e2e-local/unit/*.test.mjs"` — pure-function unit
   tests (no stack, no browser), e.g. `brandingRecovery` on synthetic geometry.

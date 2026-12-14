@@ -165,7 +165,7 @@ try {
   await page.keyboard.press("Meta+Shift+z");
   assert.equal(await currentRough(), afterDrag);
   await rough(.62);
-  await page.getByText("Reflectance tint", { exact: true }).locator("input").fill("#cfcfcf");
+  await page.getByLabel("Reflectance tint", { exact: true }).fill("#cfcfcf");
   assert.equal((await state(page)).recipe.baseColour.toLowerCase(), "#cfcfcf");
   await button(page, "Undo").click();
   assert.equal((await state(page)).recipe.baseColour.toUpperCase(), "#FFFFFF");

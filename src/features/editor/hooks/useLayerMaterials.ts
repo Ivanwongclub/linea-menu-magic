@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import type * as THREE from "three";
-import { customPaintMaterial, finishMaterial } from "../lib/finishMaterial.ts";
+import { applyClearcoatOverrides, applyIorOverride, applyMetalnessOverride, applyRoughnessOverride, customPaintMaterial, finishMaterial } from "../lib/finishMaterial.ts";
 import { layerAppearance, type Layer, type LayerAppearance } from "../lib/recipe.ts";
 import type { PickerFinish } from "./useFinishOptions";
 
@@ -15,13 +15,18 @@ import type { PickerFinish } from "./useFinishOptions";
  */
 export function appearanceKey(appearance: LayerAppearance): string | null {
   if (appearance.mode === "part") return null;
-  const sourcedFinish = !appearance.finish_id && appearance.custom && appearance.source_finish_mode === appearance.mode
+  const hasMaterialOverride = !!appearance.custom || !!appearance.colour_hex || appearance.roughness_override !== undefined || appearance.metalness_override !== undefined || appearance.ior_override !== undefined || appearance.clearcoat_override !== undefined || appearance.clearcoat_roughness_override !== undefined;
+  const sourcedFinish = !appearance.finish_id && hasMaterialOverride && appearance.source_finish_mode === appearance.mode
     ? appearance.source_finish_id
     : undefined;
   const finishId = appearance.finish_id ?? sourcedFinish;
-  if (finishId) return `${appearance.mode === "plated" ? "plated" : "paint"}:${finishId}`;
-  if (appearance.custom) return `custom:${appearance.custom.hex}`;
-  return null;
+  const baseKey = finishId
+    ? `${appearance.mode === "plated" ? "plated" : "paint"}:${finishId}`
+    : appearance.custom ? `custom:${appearance.custom.hex}` : null;
+  if (!baseKey) return null;
+  return appearance.roughness_override === undefined && appearance.metalness_override === undefined && appearance.ior_override === undefined && appearance.clearcoat_override === undefined && appearance.clearcoat_roughness_override === undefined
+    ? baseKey
+    : `${baseKey}:roughness:${appearance.roughness_override ?? "source"}:metalness:${appearance.metalness_override ?? "source"}:ior:${appearance.ior_override ?? "source"}:clearcoat:${appearance.clearcoat_override ?? "source"}:clearcoatRoughness:${appearance.clearcoat_roughness_override ?? "source"}`;
 }
 
 export function useLayerMaterials(layers: Layer[], finishes: PickerFinish[] | undefined): Record<string, THREE.MeshPhysicalMaterial> {
@@ -33,13 +38,18 @@ export function useLayerMaterials(layers: Layer[], finishes: PickerFinish[] | un
       const appearance = layerAppearance(layer);
       const key = appearanceKey(appearance);
       if (!key || materials.has(key)) continue;
-      const sourceId = !appearance.finish_id && appearance.custom && appearance.source_finish_mode === appearance.mode ? appearance.source_finish_id : undefined;
+      const hasMaterialOverride = !!appearance.custom || !!appearance.colour_hex || appearance.roughness_override !== undefined || appearance.metalness_override !== undefined || appearance.ior_override !== undefined || appearance.clearcoat_override !== undefined || appearance.clearcoat_roughness_override !== undefined;
+      const sourceId = !appearance.finish_id && hasMaterialOverride && appearance.source_finish_mode === appearance.mode ? appearance.source_finish_id : undefined;
       const finish = byId.get(appearance.finish_id ?? sourceId ?? "");
       if (finish) {
-        materials.set(key, finishMaterial(finish));
+        const material = applyClearcoatOverrides(applyIorOverride(applyMetalnessOverride(applyRoughnessOverride(finishMaterial(finish), appearance.roughness_override), appearance.metalness_override), appearance.ior_override), appearance.clearcoat_override, appearance.clearcoat_roughness_override);
+        materials.set(key, material);
         continue;
       }
-      if (appearance.custom) materials.set(key, customPaintMaterial(appearance.custom.hex));
+      if (appearance.custom) {
+        const material = applyClearcoatOverrides(applyIorOverride(applyMetalnessOverride(applyRoughnessOverride(customPaintMaterial(appearance.custom.hex), appearance.roughness_override), appearance.metalness_override), appearance.ior_override), appearance.clearcoat_override, appearance.clearcoat_roughness_override);
+        materials.set(key, material);
+      }
       // A finish the catalogue no longer offers renders as the part until the
       // buyer picks again — never as a guessed colour.
     }

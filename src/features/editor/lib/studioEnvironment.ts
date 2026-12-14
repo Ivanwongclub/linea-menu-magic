@@ -44,6 +44,25 @@ export const STUDIO: StudioConfig = {
   rim: { elevationDeg: 55, azimuthDeg: 180, widthDeg: 90, heightDeg: 8, intensity: 3, feather: 0.5 },
 };
 
+/** Shared neutral fill prevents reflective curved samples from going black while a weaker adjustable key inspects direction. */
+export const DIRECTIONAL_INSPECTION_STUDIO: StudioConfig = {
+  surround: 0.8,
+  key: { ...STUDIO.key, intensity: 3.5 },
+  fill: { ...STUDIO.fill, intensity: 2.8 },
+  rim: { ...STUDIO.rim, intensity: 1.1 },
+};
+
+/**
+ * Lab-only broad neutral reference environment for appearance matching.
+ * It is shared across recipes; material values and exposure stay independent.
+ */
+export const BALANCED_CALIBRATION_STUDIO: StudioConfig = {
+  surround: 0.32,
+  key: { ...STUDIO.key, widthDeg: 95, heightDeg: 78, intensity: 7.5 },
+  fill: { ...STUDIO.fill, widthDeg: 110, heightDeg: 105, intensity: 6 },
+  rim: { ...STUDIO.rim, widthDeg: 110, heightDeg: 18, intensity: 2 },
+};
+
 /** Softboxes sit at RADIUS; the surround sphere is far outside so large panels never clip into it. */
 const RADIUS = 10;
 const SURROUND_RADIUS = 200;
