@@ -30,6 +30,7 @@ import {
   type AdminProductStatus,
 } from "@/features/admin/hooks/useAdminProducts";
 
+const IntakeAdmin = lazy(() => import("@/features/admin/artwork/IntakeAdmin"));
 const ProcessingAdmin = lazy(() => import("@/features/admin/processing/ProcessingAdmin"));
 const ALL = "__all__";
 const DISPLAY_PAGE_SIZE = 50;
@@ -90,6 +91,7 @@ export function StatusBadge({ status, isPublic }: { status: string; isPublic: bo
 type SupabaseError = { message: string; code?: string };
 
 export default function AdminProducts() {
+  const [intake,setIntake] = useState(false);
   const [processing, setProcessing] = useState(false);
   const navigate = useNavigate();
   const { t, language } = useI18n();
@@ -272,12 +274,15 @@ export default function AdminProducts() {
 
   const busy = setStatus.isPending || publish.isPending;
 
+  if (intake) return <Suspense fallback={<p>…</p>}>
+    <IntakeAdmin products={products} close={()=>setIntake(false)} en={language==="en"}/>
+  </Suspense>;
   if (processing) return <Suspense fallback={<p>…</p>}>
     <ProcessingAdmin products={products} close={()=>setProcessing(false)} en={language==="en"}/>
   </Suspense>;
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-light tracking-wide text-foreground">{t("admin.products.title")}</h1>
           <p className="text-sm text-muted-foreground">
@@ -286,7 +291,10 @@ export default function AdminProducts() {
               : t("admin.products.countFiltered", { visible: visible.length, total: products.length })}
           </p>
         </div>
-        <Button size="sm" variant="outline" className="ml-auto" onClick={()=>setProcessing(true)}>
+        <Button size="sm" className="ml-auto" onClick={()=>setIntake(true)}>
+          {language==="en"?"Private artwork":language==="zh-Hans"?"私人原档上载":"私人原檔上載"}
+        </Button>
+        <Button size="sm" variant="outline" onClick={()=>setProcessing(true)}>
           {language==="en"?"Processing regions":language==="zh-Hans"?"加工区域管理":"加工區域管理"}
         </Button>
         <Button size="sm" className="rounded-none" onClick={() => navigate("/admin/products/new")}>

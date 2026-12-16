@@ -1661,6 +1661,12 @@ export type Database = {
         }
         Relationships: []
       }
+      artwork_intakes: {
+        Row: { fingerprint:string; sku:string; product_id:string|null; files:Json; created_at:string; created_by:string }
+        Insert: { fingerprint:string; sku:string; product_id:string|null; files:Json }
+        Update: never
+        Relationships: []
+      }
       product_processing_rules: {
         Row: { product_id: string; stage: string; storage_path: string; scale_factor: number; revision: number; rules: Json; updated_by: string; updated_at: string }
         Insert: { product_id: string; stage: string; storage_path: string; scale_factor: number; revision: number; rules: Json }
@@ -2043,6 +2049,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      artwork_access: { Args: Record<never,never>; Returns:boolean }
       finish_derive: {
         Args: { p: Database["public"]["Tables"]["finishes"]["Row"] }
         Returns: Record<string, unknown>
