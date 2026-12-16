@@ -1,3 +1,4 @@
+import { moveZones } from "../lib/zones.ts";
 import { withZoneDraft, type ZoneDraft } from "../lib/recipe.ts";
 import type { FaceCheck } from "../lib/faceSafety.ts";
 import { create } from "zustand";
@@ -198,6 +199,8 @@ interface EditorState {
   /** Per branding-layer outline. Never part of the recipe. */
   outlineLayers: Record<string, OutlineSettings>;
   /** Phase 6b R2: the zone the brush is painting into, and how wide the brush is. */
+  zoneTool: "brush" | "lasso" | "subtract" | "contour";
+  shiftZones: (ids: string[], direction: 1 | -1) => void;
   paintZoneId: string | null;
   /** An unconfirmed region is previewed on the model, never autosaved. */
   zoneDraft: ZoneDraft | null;
@@ -310,7 +313,7 @@ interface EditorState {
   setModelFrame: (frame: ModelFrame | null) => void;
   setModelSizeMm: (mm: number | null) => void;
   setPartsReport: (report: PartsReport | null) => void;
-  setPaintZone: (zoneId: string | null) => void;
+  setPaintZone: (zoneId: string | null, tool?: "brush" | "lasso" | "subtract" | "contour") => void;
   setBrushRadius: (mm: number) => void;
   /** Phase 6b R1: which OBJ groups the buyer has hidden. */
   setHiddenGroups: (indices: number[]) => void;
@@ -435,6 +438,7 @@ const resetModelState = {
   eyedropperNeedSelection: false,
   eyedropperNotice: null,
   paintTargetName: null,
+  zoneTool: "brush" as const,
   paintZoneId: null,
   zoneDraft: null,
   zonePicking: false,
@@ -510,6 +514,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   modelSizeMm: null,
   partsReport: null,
   previewHiddenParts: [],
+  zoneTool: "brush",
   resetPreviewParts: () => set({ previewHiddenParts: [], partsReport: null }),
   paintZoneId: null,
   zoneDraft: null,
@@ -954,8 +959,8 @@ export const useEditorStore = create<EditorState>((set) => ({
       }),
     ),
   addZone: (zone) =>
-    set((s) => ({ ...discrete(s, (r) => ({ ...r, zones: [...(r.zones ?? []), zone] })), selection: { kind: "zone", id: zone.id }, multiSelection: [{ kind: "zone", id: zone.id }] })),
-  startZoneDraft: zone => set({ zoneDraft: zone, selection: null, multiSelection: [], hoveredPartIndex: null, zonePreviewVisible: true, zonePicking: zone.method === "groups", paintZoneId: zone.method === "paint" ? zone.id : null }),
+    set((s) => ({ ...discrete(s, (r) => ({ ...r, zones: [...(r.zones ?? []), zone] })), paintZoneId: null, zonePicking: false, zonePreviewVisible: false, selection: { kind: "zone", id: zone.id }, multiSelection: [{ kind: "zone", id: zone.id }] })),
+  startZoneDraft: zone => set({ zoneTool: "brush", zoneDraft: zone, selection: null, multiSelection: [], hoveredPartIndex: null, zonePreviewVisible: true, zonePicking: zone.method === "groups", paintZoneId: zone.method === "paint" ? zone.id : null }),
   confirmZoneDraft: () => set(s => s.zoneDraft ? {
     ...discrete(s, recipe => withZoneDraft(recipe, s.zoneDraft!)),
     selection: { kind: "zone" as const, id: s.zoneDraft.id }, multiSelection: [{ kind: "zone" as const, id: s.zoneDraft.id }], zoneDraft: null, zonePicking: false, zonePreviewVisible: false, paintZoneId: null,
@@ -978,11 +983,17 @@ export const useEditorStore = create<EditorState>((set) => ({
   setModelFrame: (modelFrame) => set({ modelFrame }),
   setModelSizeMm: (modelSizeMm) => set({ modelSizeMm }),
   setPartsReport: (partsReport) => set({ partsReport }),
-  // Arming the brush is also a selection: the zone being painted is the zone
-  // being edited.
-  setPaintZone: (paintZoneId) => set((s) => {
+  shiftZones: (ids, direction) => set(s => {
+    if (s.zoneDraft) return s;
+    const zones = s.recipe.zones ?? [];
+    const next = moveZones(zones, ids, direction);
+    if (next.every((zone, i) => zone === zones[i])) return s;
+    return { ...discrete(s, recipe => ({ ...recipe, zones: next })), zonePreviewVisible: false, paintZoneId: null, zonePicking: false };
+  }),
+  // Arming a surface tool selects its zone.
+  setPaintZone: (paintZoneId, zoneTool = "brush") => set((s) => {
     const selection = paintZoneId && s.zoneDraft?.id !== paintZoneId ? { kind: "zone" as const, id: paintZoneId } : s.selection;
-    return { paintZoneId, hoveredPartIndex: null, zonePicking: false, selection, multiSelection: selection ? [selection] : [] };
+    return { paintZoneId, zoneTool, ...(paintZoneId ? {zonePreviewVisible:true} : {}), hoveredPartIndex: null, zonePicking: false, selection, multiSelection: selection ? [selection] : [] };
   }),
   setBrushRadius: (brushRadiusMm) => set({ brushRadiusMm }),
   setPendingLogos: (pendingLogos) => set({ pendingLogos }),

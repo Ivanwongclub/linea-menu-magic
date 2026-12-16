@@ -33,6 +33,7 @@ import { BrandingMeshes, type TextSceneReport } from "./branding/BrandingMeshes"
 import { cornersOf, fitDistance, homeDirection, type BoundsMm } from "../lib/framing";
 import { SelectionOutlinePass } from "./SelectionOutlinePass";
 import { WireframeOverlay, type OutlineMeshItem } from "./WireframeOverlay";
+import { ZoneLasso } from "./branding/ZoneLasso";
 import { ZonePlaneHandle, ZoneSelectionPreview } from "./branding/ZoneSelectionPreview";
 import { brandingLayerId } from "../lib/wireframeMeshes";
 import { boundedZonePlane } from "../lib/zones";
@@ -432,11 +433,11 @@ export function EditorModelScene({
   }, [artworkSurface]);
   const approvedMaterial = useMemo(() => {
     if (!approvedFinish || !artworkSurface || baseColourHex || baseGradient) return null;
-    if (zoneStyles?.some(z => !z.plane || !z.preserveColour || !z.preserveMaterial || (z.opacity ?? 1) !== 1)) return null;
+    if (zoneStyles?.some(z => z.gradient || !z.preserveMaterial || (z.opacity ?? 1) !== 1)) return null;
     // Some factory sheets have only one side, others mix winding directions.
     // Show and pick the supplied triangles from either side without rebuilding them.
     const result = compilePreviewFinish(approvedFinish,artworkSurface.relief);
-    // Keep the calibrated metal under unpainted relief, including while dragging.
+    // Keep the calibrated metal underneath solid tints and relief.
     if (zoneStyles?.length) {
       const compile = result.onBeforeCompile.bind(result);
       const key = result.customProgramCacheKey();
@@ -444,7 +445,7 @@ export function EditorModelScene({
         compile(shader, renderer);
         zonePatch(shader, zoneStyles);
       };
-      result.customProgramCacheKey = () => key + "-plane-" + zoneStyles.length;
+      result.customProgramCacheKey = () => key + "-zones-" + zoneStyles.map(z => z.contour?.points.length ?? 0).join("-");
     }
     result.side = THREE.DoubleSide;
     return result;
@@ -604,13 +605,19 @@ export function EditorModelScene({
     const { overlaps } = resolveZones(skipZones ? 0 : total, zoneRuns);
     // Part/brush masks remain face based; the shader evaluates plane masks precisely.
     const { slots } = resolveZones(skipZones ? 0 : total, zoneRuns.map((runs, index) => zones?.[index]?.method === "plane" ? [] : runs));
+    // Contours can only cover part of a triangle. Retain all underlying
+    // zone memberships so a lower colour survives outside a clipped stroke.
+    const membership = zones?.some(z => z.method === "paint" && z.contour) ? new Uint8Array(total) : null;
+    if (membership) zoneRuns.forEach((runs,i) => {
+      if (zones?.[i].method !== "plane") for (const face of decodeRuns(runs)) membership[face] |= 1 << i;
+    });
     let face = 0;
     meshes.forEach((mesh, group) => {
       if (skipZones) { mesh.geometry.deleteAttribute("zoneIndex"); return; }
       const count = counts[group];
       const attribute = new Float32Array(count * 3);
       for (let i = 0; i < count; i++) {
-        const slot = slots[sourceFace(parts[group], i)];
+        const slot = (membership ?? slots)[sourceFace(parts[group], i)];
         attribute[i * 3] = slot;
         attribute[i * 3 + 1] = slot;
         attribute[i * 3 + 2] = slot;
@@ -643,7 +650,7 @@ export function EditorModelScene({
       hasSourceAppearance: !!materialOverride || hasSourceAppearance(source),
       materialWarnings: materialOverride?.warnings ?? localModel?.warnings ?? source.userData.materialWarnings ?? [],
       zoneFaces: zoneRuns.map((runs) => decodeRuns(runs).length),
-      zoneExportSupported: !skipZones && hasSafeZoneExportMap(meshes),
+      zoneExportSupported: !membership && !skipZones && hasSafeZoneExportMap(meshes),
       overlaps,
       totalFaces: total,
     });
@@ -696,7 +703,9 @@ export function EditorModelScene({
    * brush's radius of the hit — across parts, so a stroke over a seam paints
    * both sides of it. Faces, not geometry: the model is never cut.
    */
-  const paintZoneId = useEditorStore((s) => s.paintZoneId);
+  const zoneTool = useEditorStore(s => s.zoneTool);
+  const armedZone = useEditorStore(s => s.paintZoneId);
+  const paintZoneId = zoneTool === "brush" ? armedZone : null;
   const brushRadiusMm = useEditorStore((s) => s.brushRadiusMm);
   const updateZone = useEditorStore((s) => s.updateZone);
   const commitZone = useEditorStore((s) => s.commit);
@@ -726,7 +735,7 @@ export function EditorModelScene({
       if (!paintZoneId) return;
       const state = useEditorStore.getState();
       const zone = state.zoneDraft?.id === paintZoneId ? state.zoneDraft : (state.recipe.zones ?? EMPTY_ZONES).find((z) => z.id === paintZoneId);
-      if (!zone) return;
+      if (!zone || zone.contour) return;
       const faces = new Set(decodeRuns(zone.faces ?? []));
       faceData.meshes.forEach((mesh, group) => {
         if (!mesh.visible) return;
@@ -926,8 +935,8 @@ export function EditorModelScene({
     };
   }, [faceData.meshes, outlineParts, outlineLayers, reliefKey]);
 
-  const batches = useMemo(() => artworkSurface && model.scale.x===1 && artworkSurface.meshes.length>=128
-    ? displayBatches(artworkSurface.meshes) : [], [artworkSurface,model]);
+  const batches = useMemo(() => !zones?.length && artworkSurface && model.scale.x===1 && artworkSurface.meshes.length>=128
+    ? displayBatches(artworkSurface.meshes) : [], [artworkSurface,model,zones?.length]);
   const proxy = useRef<THREE.Group>(null);
   useEffect(()=>()=>batches.forEach(b=>b.geometry.dispose()),[batches]);
   useLayoutEffect(()=>{
@@ -955,7 +964,7 @@ export function EditorModelScene({
         <primitive
           object={model}
           onClick={(event: ThreeEvent<MouseEvent>) => {
-            if (calibration || paintZoneId || event.delta > 4 || !(event.object instanceof THREE.Mesh) || !event.object.visible) return;
+            if (calibration || armedZone || zoneDraft || event.delta > 4 || !(event.object instanceof THREE.Mesh) || !event.object.visible) return;
             const part = partsByMesh.get(event.object);
             if (!part || markedGroupIndices.includes(part.sourceIndex)) return;
             event.stopPropagation();
@@ -975,6 +984,7 @@ export function EditorModelScene({
           }}
           onPointerDown={(event: ThreeEvent<PointerEvent>) => {
             if (!primaryParts || calibration) return;
+            if (armedZone && !paintZoneId) { event.stopPropagation(); return; }
             setHoveredPart(null);
             if (zonePicking) { event.stopPropagation(); return; }
             if (!paintZoneId) return;
@@ -1053,7 +1063,7 @@ export function EditorModelScene({
               useEditorStore.getState().setPaintZone(null);
               return;
             }
-            if (paintZoneId && primaryParts) return;
+            if (armedZone && primaryParts) return;
             event.stopPropagation();
             event.nativeEvent.stopPropagation();
             event.nativeEvent.preventDefault();
@@ -1079,10 +1089,12 @@ export function EditorModelScene({
               <pointsMaterial color="#dd6826" size={5} sizeAttenuation={false} depthTest={false} />
             </points>}
           {showEditingGuides && outlineItems.length > 0 && <WireframeOverlay items={outlineItems} />}
+          {primaryParts && !calibration && editingZone?.method === "paint" && armedZone === editingZone.id && zoneTool !== "brush" &&
+            <ZoneLasso key={editingZone.id + zoneTool} zone={editingZone} parts={parts} meshes={faceData.meshes} subtract={zoneTool === "subtract"} />}
           {zoneDraft?.method === "plane" && zoneDraft.reliefPreview && zoneDraft.plane &&
             <ZonePlaneHandle key={zoneDraft.id + zoneDraft.plane.axis} zoneId={zoneDraft.id} plane={zoneDraft.plane}
               bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
-          {editingZone && !(zoneDraft?.method === "plane" && zoneDraft.reliefPreview) && ((showEditingGuides && showRegionTools) || zoneDraft) && <ZoneSelectionPreview zone={editingZone} meshes={faceData.meshes} counts={faceData.counts} centroids={faceData.centroids} bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
+          {editingZone && !(zoneDraft?.method === "plane" && zoneDraft.reliefPreview) && ((showEditingGuides && showRegionTools) || zoneDraft) && <ZoneSelectionPreview parts={parts} zone={editingZone} meshes={faceData.meshes} counts={faceData.counts} centroids={faceData.centroids} bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
         </group>
         <SelectionOutlinePass
           selectedObjects={selectedOutlineObjects}

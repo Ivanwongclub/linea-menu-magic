@@ -156,3 +156,47 @@ export function resolveZones(faceCount: number, zoneRuns: (number[] | null | und
   });
   return { slots, overlaps };
 }
+
+/** Document order is back to front. Preserve relative order within selected blocks. */
+export function moveZones<T extends { id: string }>(zones: T[], ids: string[], direction: 1 | -1) {
+  const selected = new Set(ids);
+  const result = zones.slice();
+  const first = direction === 1 ? zones.length - 2 : 1;
+  for (let i = first; i >= 0 && i < zones.length && result[i + direction]; i -= direction) {
+    const j = i + direction;
+    if (selected.has(result[i].id) && !selected.has(result[j].id)) {
+      [result[i], result[j]] = [result[j], result[i]];
+    }
+  }
+  return result;
+}
+
+/** GPU IDs start at 1. The mask is top-down, WebGL rows are bottom-up.
+ * Count visible coverage so a glancing stroke cannot flood a large triangle. */
+export function lassoHits(pixels: Uint8Array, mask: Uint8ClampedArray, width: number, height: number, touched = false) {
+  const coverage = new Map<number, number>();
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = 4 * (y * width + x);
+      const id = pixels[at] + pixels[at+1]*256 + pixels[at+2]*65536 + pixels[at+3]*16777216;
+      if (!id) continue;
+      const inside = mask[4 * ((height - y - 1) * width + x) + 3] >= 128;
+      coverage.set(id, (coverage.get(id) ?? 0) + (inside ? 1 : touched ? 0 : -1));
+    }
+  }
+  const hits: number[] = [];
+  coverage.forEach((score, id) => { if (touched ? score > 0 : score >= 0) hits.push(id - 1); });
+  return hits;
+}
+
+export interface ZoneContour {
+  matrix: number[];
+  points: [number, number][];
+  size?: number;
+}
+
+export function scaleContour(contour: ZoneContour, size?: number | null): ZoneContour {
+  if (!size || !contour.size || size === contour.size) return contour;
+  const ratio = contour.size / size;
+  return { ...contour, size, matrix: contour.matrix.map((v,i) => i < 12 ? v * ratio : v) };
+}

@@ -64,7 +64,7 @@ export function ViewportTools({
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
   const { t } = useI18n();
-  const paintZoneId = useEditorStore((s) => s.paintZoneId);
+  const paintZoneId = useEditorStore((s) => s.zoneTool === "brush" ? s.paintZoneId : null);
   const brushRadiusMm = useEditorStore((s) => s.brushRadiusMm);
   const setBrushRadius = useEditorStore((s) => s.setBrushRadius);
   const [quickColourOpen, setQuickColourOpen] = useState(false);

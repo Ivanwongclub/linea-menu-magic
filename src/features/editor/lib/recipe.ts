@@ -222,6 +222,7 @@ export interface Zone {
   id: string;
   name: string;
   method: ZoneMethod;
+  contour?: import("./zones.ts").ZoneContour;
   plane?: ZonePlane | null;
   groups?: number[] | null;
   /** `[start, length, …]` over the model's global face order. */

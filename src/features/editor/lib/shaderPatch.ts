@@ -16,7 +16,8 @@ import * as THREE from "three";
 import { oxideColor, twoToneFragmentChunks, twoToneVertexChunks } from "./twoTone.ts";
 import { gradientShaderPatch } from "./gradientShader.ts";
 import type { ColourGradient, GradientBounds, GradientPaint } from "./gradient.ts";
-import type { ZonePlane } from "./zones.ts";
+import { contourShader } from "./zoneContour.ts";
+import type { ZoneContour, ZonePlane } from "./zones.ts";
 
 export type BrushKind = "linear" | "radial";
 
@@ -24,6 +25,7 @@ export type BrushKind = "linear" | "radial";
 export const MAX_ZONES = 8;
 
 export interface ZoneStyle {
+  contour?: ZoneContour;
   reliefPreview?: "emboss" | "deboss" | "split";
   colorHex: string;
   metalness: number;
@@ -126,7 +128,9 @@ export function zonePatch(shader: Shader, zones: ZoneStyle[]): void {
   shader.vertexShader = after(shader.vertexShader, "common", "attribute float zoneIndex;\nvarying float vZoneIndex;\nvarying vec3 vWincycZoneWorld;");
   shader.vertexShader = after(shader.vertexShader, "begin_vertex", "\tvZoneIndex = zoneIndex;");
   shader.vertexShader = after(shader.vertexShader, "project_vertex", "vWincycZoneWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
-  const declarations = `uniform vec3 zoneColor[ ${zones.length} ];
+  const contours = zones.map((z,i) => z.contour ? contourShader(z.contour, "outline"+i, uniforms) : "").filter(Boolean).join("\n");
+  const declarations = `${contours}
+uniform vec3 zoneColor[ ${zones.length} ];
 uniform float zoneMetalness[ ${zones.length} ];
 uniform float zoneRoughness[ ${zones.length} ];
 uniform float zoneOpacity[ ${zones.length} ];
@@ -151,7 +155,12 @@ varying vec3 vWincycZoneWorld;`;
 			if ( zone == int( wincycZoneSlot + 0.5 ) - 1 && ${physical ? "zonePreserveMaterial" : "zonePreserveColour"}[ zone ] < 0.5 ) ${target} = ${source}[ zone ];
 		}
 	}`;
-  const planeSlots = `float wincycZoneSlot = vZoneIndex;
+  const masks = contours ? zones.map((z,i) => {
+    const clip = z.contour ? " && outline"+i+"(vWincycZoneWorld)" : "";
+    return `if (mod(floor((vZoneIndex + 0.5) / ${1<<i}.0), 2.0) > 0.5${clip}) wincycZoneSlot = ${i+1}.0;`;
+  }).join("\n") : "";
+  const planeSlots = `float wincycZoneSlot = ${masks ? "0.0" : "vZoneIndex"};
+${masks}
 for ( int zone = 0; zone < ${zones.length}; zone ++ ) {
   if ( zoneIsPlane[ zone ] > 0.5 && dot( vec4( vWincycZoneWorld, 1.0 ), zonePlane[ zone ] ) >= 0.0 && float( zone + 1 ) > wincycZoneSlot ) wincycZoneSlot = float( zone + 1 );
 }`;
@@ -265,6 +274,7 @@ export function applyShaderPatches(material: THREE.MeshPhysicalMaterial, options
     if (zones) zonePatch(shader as Shader, zones);
     gradientShaderPatch(shader as Shader, options.gradient, zones, options.gradientBounds ?? [-0.5, -0.5, 0.5, 0.5]);
   };
+  if (zones?.some(z => z.contour)) features.push("outline-" + zones.map(z => z.contour?.points.length ?? 0).join("-"));
   material.customProgramCacheKey = () => `wincyc:${features.join("+")}`;
 }
 

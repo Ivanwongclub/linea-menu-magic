@@ -5,6 +5,9 @@ import * as THREE from "three";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { useEditorStore } from "../../store/useEditorStore";
 import { zoneAxisRange, snapPlanePosition, boundedZonePlane, decodeRuns, facesForGroups, facesForPlane, type ZoneBounds, type ZonePlane } from "../../lib/zones";
+import { contourShader } from "../../lib/zoneContour";
+import { scaleContour } from "../../lib/zones";
+import { sourceFace, type ModelPart } from "../../lib/modelParts";
 import type { Zone } from "../../lib/recipe";
 
 const VERTEX = `varying vec3 vRegionWorld;
@@ -18,7 +21,7 @@ void main() {
 }`;
 
 /** A temporary, low-opacity white mask. It never enters geometry, materials or exports. */
-export function ZoneSelectionPreview({ zone, meshes, counts, centroids, bounds }: { zone: Zone; meshes: THREE.Mesh[]; counts: number[]; centroids: Float32Array; bounds: ZoneBounds }) {
+export function ZoneSelectionPreview({ zone, meshes, counts, centroids, bounds, parts }: { parts: ModelPart[]; zone: Zone; meshes: THREE.Mesh[]; counts: number[]; centroids: Float32Array; bounds: ZoneBounds }) {
   const { gl } = useThree();
   const visible = useEditorStore(s => s.zonePreviewVisible);
   const runs = useMemo(() => zone.method === "groups" ? facesForGroups(counts, zone.groups ?? []) : zone.method === "plane" && zone.plane ? facesForPlane(centroids, zone.plane) : zone.faces ?? [], [zone, counts, centroids]);
@@ -31,7 +34,7 @@ export function ZoneSelectionPreview({ zone, meshes, counts, centroids, bounds }
       if (!mesh.visible) return [];
       if (zone.method === "plane") return [{ mesh, geometry: mesh.geometry, owned: false }];
       const source = mesh.geometry.getAttribute("position"), positions: number[] = [];
-      for (let face = 0; face < counts[index]; face++) if (selected.has(start + face)) {
+      for (let face = 0; face < counts[index]; face++) if (selected.has(zone.method === "paint" ? sourceFace(parts[index], face) : start + face)) {
         for (let vertex = 0; vertex < 3; vertex++) {
           const at = face * 3 + vertex;
           positions.push(source.getX(at), source.getY(at), source.getZ(at));
@@ -42,11 +45,18 @@ export function ZoneSelectionPreview({ zone, meshes, counts, centroids, bounds }
       geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
       return [{ mesh, geometry, owned: true }];
     });
-  }, [meshes, counts, runs, zone.method]);
+  }, [meshes, counts, runs, zone.method, parts]);
   useEffect(() => () => overlays.forEach(overlay => { if (overlay.owned) overlay.geometry.dispose(); }), [overlays]);
-  const material = useMemo(() => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide, uniforms: {
-    regionAxis: { value: new THREE.Vector3() }, regionAt: { value: 0 }, regionSide: { value: 1 }, regionPlane: { value: 0 },
-  } }), []);
+  const size = useEditorStore(s => s.modelSizeMm);
+  const contour = zone.method === "paint" ? zone.contour : undefined;
+  const material = useMemo(() => {
+    const uniforms: Record<string, {value:unknown}> = {};
+    const code = contour && contourShader(scaleContour(contour,size), "previewClip", uniforms);
+    const fragmentShader = code ? code + FRAGMENT.replace("void main() {", "void main() { if (!previewClip(vRegionWorld)) discard;") : FRAGMENT;
+    return new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide, uniforms: {
+    ...uniforms, regionAxis: { value: new THREE.Vector3() }, regionAt: { value: 0 }, regionSide: { value: 1 }, regionPlane: { value: 0 },
+  } });
+  }, [contour, size]);
   useEffect(() => () => material.dispose(), [material]);
   const plane = zone.method === "plane" ? zone.plane : null;
   material.uniforms.regionAxis.value.set(plane?.axis === "x" ? 1 : 0, plane?.axis === "y" ? 1 : 0, plane?.axis === "z" ? 1 : 0);

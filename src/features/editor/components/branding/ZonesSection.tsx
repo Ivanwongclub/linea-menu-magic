@@ -1,6 +1,6 @@
 import { randomUUID } from "@/lib/uuid";
 import { useRef, type PointerEvent } from "react";
-import { Layers2, X } from "lucide-react";
+import { Layers2, X, Copy, ArrowUp, ArrowDown } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { EMPTY_ZONES, selectZones, useEditorStore } from "../../store/useEditorStore";
@@ -40,8 +40,9 @@ export function AddZoneButton({ defaultPlaneMm }: { defaultPlaneMm: number }) {
 
 /** The zones on the part, each with the way it was made and what it is made of. */
 export function ZoneList() {
-  const { t } = useI18n();
-  const zones = useEditorStore(selectZones);
+  const { t, language } = useI18n();
+  const en = language === "en";
+  const zones = useEditorStore(selectZones).slice().reverse();
   const rangeAnchor = useRef<string | null>(null);
   const selectRange = useEditorStore(s => s.selectRange);
   // Since E2 U5 this is a section of the dock with a count of its own, so an
@@ -49,6 +50,7 @@ export function ZoneList() {
   if (zones.length === 0) return <p className="text-xs text-muted-foreground">{t("editor.zones.empty")}</p>;
   return (
     <ul className="space-y-1.5" data-testid="zones">
+      {zones.length > 1 && <li className="text-[11px] text-muted-foreground">{en ? "Top zone takes priority" : "上方區域優先"}</li>}
       {zones.map((zone) => (
         <ZoneRow key={zone.id} zone={zone} zones={zones} rangeAnchor={rangeAnchor} selectRange={selectRange} />
       ))}
@@ -64,7 +66,18 @@ function ZoneRow({ zone, zones, rangeAnchor, selectRange }: { zone: Zone; zones:
   const select = useEditorStore((s) => s.select);
   const multiSelection = useEditorStore(s => s.multiSelection);
   const selected = multiSelection.some(item => item.kind === "zone" && item.id === zone.id);
+  const en = useI18n().language === "en";
+  const drafting = useEditorStore(s => !!s.zoneDraft);
+  const ids = selected ? multiSelection.flatMap(item => item.kind === "zone" ? [item.id] : []) : [zone.id];
+  const canMove = (step: number) => !drafting && zones.some((z,i) => ids.includes(z.id) && zones[i+step] && !ids.includes(zones[i+step].id));
+  const duplicate = () => {
+    const base = zone.name + (en ? " copy" : " 副本");
+    let name = base;
+    for (let i = 2; zones.some(z => z.name === name); i++) name = base + " " + i;
+    useEditorStore.getState().addZone({ ...structuredClone(zone), id: randomUUID(), name });
+  };
   const selectZone = (event: PointerEvent<HTMLLIElement>) => {
+    if ((event.target as HTMLElement).closest("button")) return;
     if (event.shiftKey) {
       const anchor = rangeAnchor.current ?? (useEditorStore.getState().selection?.kind === "zone" ? useEditorStore.getState().selection.id : zone.id);
       const from = zones.findIndex(item => item.id === anchor);
@@ -109,7 +122,20 @@ function ZoneRow({ zone, zones, rangeAnchor, selectRange }: { zone: Zone; zones:
           <X className="h-3.5 w-3.5" strokeWidth={1.5} />
         </button>
       </div>
-
+      <div className="flex items-center gap-1">
+        <button type="button" data-testid="zone-copy" disabled={drafting || zones.length >= MAX_ZONES}
+          className="mr-auto flex items-center gap-1 rounded px-1 py-1 text-xs hover:bg-secondary disabled:opacity-40"
+          onClick={duplicate}>
+          <Copy size={14} />{en ? "Copy" : "複製"}
+        </button>
+        {([-1,1] as const).map(step => <button key={step} type="button" disabled={!canMove(step)}
+          data-testid={step < 0 ? "zone-up" : "zone-down"}
+          aria-label={step < 0 ? (en ? "Move up" : "上移") : (en ? "Move down" : "下移")}
+          className="rounded border p-1.5 hover:bg-secondary disabled:opacity-30"
+          onClick={() => useEditorStore.getState().shiftZones(ids, step < 0 ? 1 : -1)}>
+          {step < 0 ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
+        </button>)}
+      </div>
     </li>
   );
 }

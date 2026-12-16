@@ -1,4 +1,4 @@
-import { crossesPlane } from "../lib/zones";
+import { scaleContour, crossesPlane } from "../lib/zones";
 import { zoneTextPreview } from "../lib/recipe";
 import { useQuery as useRegionQuery } from "@tanstack/react-query";
 import { rulesSchema, template, type Rules } from "../lib/processingRules";
@@ -347,7 +347,7 @@ export function EditorViewport({
   const selectedItems = useEditorStore((s) => s.multiSelection);
   const paintGroups = useEditorStore((s) => s.recipe.paint_groups) ?? EMPTY_EXPORT_PAINT_GROUPS;
   const exportableZoneIndices = useMemo(
-    () => zones.some((zone) => zone.method === "plane") || partsReport?.zoneExportSupported !== true
+    () => zones.some((zone) => zone.method === "plane" || !!zone.contour) || partsReport?.zoneExportSupported !== true
       ? EMPTY_EXPORT_ZONE_INDICES
       : new Map(zones.map((zone, index) => [zone.id, index] as const)),
     [zones, partsReport?.zoneExportSupported],
@@ -481,8 +481,8 @@ export function EditorViewport({
   const zoneStyles = useMemo(() => {
     const byId = new Map((publicFinishes ?? []).map((f) => [f.id, f]));
     const preview = !alternate && zoneDraft?.method === "plane" && zoneDraft.reliefPreview ? [...zones, zoneDraft] : zones;
-    return preview.map((zone) => ({ ...(zoneStyleFor(zone.appearance, byId, baseColourHex, baseGradient) ?? { colorHex: "#FFFFFF", metalness: 0, roughness: 1, preserveMaterial: true, preserveColour: true }), ...(zone.method === "plane" && zone.plane ? { plane: zone.plane, reliefPreview: zone.reliefPreview } : {}) }));
-  }, [zones, alternate, zoneDraft, publicFinishes, baseColourHex, baseGradient]);
+    return preview.map((zone) => ({ ...(zoneStyleFor(zone.appearance, byId, baseColourHex, baseGradient) ?? { colorHex: "#FFFFFF", metalness: 0, roughness: 1, preserveMaterial: true, preserveColour: true }), ...(zone.method === "paint" && zone.contour ? { contour: scaleContour(zone.contour,modelSizeMm) } : {}), ...(zone.method === "plane" && zone.plane ? { plane: zone.plane, reliefPreview: zone.reliefPreview } : {}) }));
+  }, [zones, modelSizeMm, alternate, zoneDraft, publicFinishes, baseColourHex, baseGradient]);
   // R3: what the spec sheet will say — "rim: bright nickel; face: red copper".
   const zoneSentence = useMemo(() => {
     const byId = new Map((publicFinishes ?? []).map((f) => [f.id, f]));

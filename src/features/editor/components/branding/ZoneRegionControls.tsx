@@ -10,7 +10,9 @@ const METHOD_LABELS = { plane: "editor.zones.methodPlane", groups: "editor.zones
 
 /** The same region definition drives the popup, properties and on-model handle. */
 export function ZoneRegionControls({ zone, prefix = "zone-region", creating = false }: { zone: Zone; prefix?: string; creating?: boolean }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const en = language === "en";
+  const tool = useEditorStore(s => s.zoneTool);
   const report = useEditorStore(s => s.partsReport);
   const picking = useEditorStore(s => s.zonePicking);
   const paintZoneId = useEditorStore(s => s.paintZoneId);
@@ -22,7 +24,7 @@ export function ZoneRegionControls({ zone, prefix = "zone-region", creating = fa
   const range = bounds && plane ? zoneAxisRange(bounds, plane.axis) : [0, 1];
   const changeMethod = (method: ZoneMethod) => {
     updateZone(zone.id, { method, reliefPreview: undefined, ...(creating ? { textAction: undefined } : {}), plane: plane ?? { axis: "y", at_mm: bounds ? (bounds.minY + bounds.maxY) / 2 : 0, side: "above" }, groups: zone.groups ?? [], faces: zone.faces ?? [] });
-    setPaintZone(method === "paint" ? zone.id : null);
+    setPaintZone(method === "paint" && !zone.contour ? zone.id : null);
     setZonePicking(method === "groups");
     if (!creating) commit();
   };
@@ -63,9 +65,31 @@ export function ZoneRegionControls({ zone, prefix = "zone-region", creating = fa
       <p className="text-[11px] text-muted-foreground">{t("editor.zones.partsHint")}</p>
     </>}
     {zone.method === "paint" && <>
+      <button type="button" data-testid={prefix+"-contour-tool"} aria-pressed={paintZoneId === zone.id && tool === "contour"}
+        className="w-full rounded border py-2 text-xs aria-pressed:bg-foreground aria-pressed:text-background"
+        onClick={() => setPaintZone(paintZoneId === zone.id && tool === "contour" ? null : zone.id, "contour")}>
+        {en ? "Freehand outline" : "自由輪廓"}
+      </button>
+      {zone.contour && <button type="button" className="text-xs underline" onClick={() => {
+        updateZone(zone.id, { faces: [], contour: undefined }); if (!creating) commit();
+      }}>{en ? "Clear outline" : "清除輪廓"}</button>}
+      {!zone.contour && <div className="grid grid-cols-3 gap-1">
+        {(["brush","lasso","subtract"] as const).map((mode,i) => {
+          const active = paintZoneId === zone.id && tool === mode;
+          return <button type="button" key={mode} data-testid={prefix+"-"+mode+"-tool"}
+            className="rounded border py-2 text-xs aria-pressed:bg-foreground aria-pressed:text-background"
+            aria-pressed={active} onClick={() => setPaintZone(active ? null : zone.id, mode)}>
+            {(en ? ["Brush","Lasso +","Lasso −"] : ["筆刷","圈選 ＋","圈選 －"])[i]}
+          </button>;
+        })}
+      </div>}
+      {zone.contour || (tool !== "brush" && paintZoneId === zone.id) ? <p className="text-xs text-muted-foreground">
+        {zone.contour || tool === "contour" ? (en ? "Draw again to replace the outline." : "重畫會取代原有輪廓。") : en ? "Loop around visible faces. Tap the tool again to rotate." : "圈選可見三角面，再按工具可旋轉。"}
+      </p> : <>
       <ValueSlider id={`${prefix}-brush-${zone.id}`} testId={prefix === "zone" ? "zone-brush" : `${prefix}-brush`} label={t("editor.zones.brush")} unit="mm" value={brushRadiusMm} min={0.2} max={6} hardMin={0.05} onChange={setBrushRadius} />
       <button type="button" data-testid={prefix === "zone" ? "zone-paint-toggle" : `${prefix}-paint-toggle`} aria-pressed={paintZoneId === zone.id} onClick={() => setPaintZone(paintZoneId === zone.id ? null : zone.id)} className="w-full border border-border px-2 py-1.5 text-xs">{t(paintZoneId === zone.id ? "editor.zones.painting" : "editor.zones.paint")}</button>
-      <p className="text-[11px] text-muted-foreground" data-testid={prefix === "zone" ? "zone-face-count" : `${prefix}-face-count`}>{t("editor.zones.faces", { count: runsLength(zone.faces) })} · {t("editor.zones.brushHint")}</p>
+      </>}
+      <p className="text-[11px] text-muted-foreground" data-testid={prefix === "zone" ? "zone-face-count" : `${prefix}-face-count`}>{t("editor.zones.faces", { count: runsLength(zone.faces) })}{tool === "brush" && " · " + t("editor.zones.brushHint")}</p>
     </>}
     {!creating && <button type="button" data-testid={`${prefix}-preview-toggle`} aria-pressed={previewVisible} onClick={() => useEditorStore.getState().setZonePreviewVisible(!previewVisible)} className="w-full border border-border px-2 py-1.5 text-xs text-foreground">{t(previewVisible ? "editor.zones.hidePreview" : "editor.zones.showPreview")}</button>}
   </div>;
