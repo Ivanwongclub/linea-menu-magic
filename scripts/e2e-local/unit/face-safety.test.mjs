@@ -65,7 +65,7 @@ import { parseObjSurfaceParts } from "../../../src/features/editor/lib/objSurfac
 
 test("prototype masks apply to audited geometry, not a shared filename", () => {
   for (const [name, id] of [["button-4hole","button"],["metal-badge","plate"],["Polo_Button_10.8","polo"]]) {
-    const root = parseObjSurfaceParts(readFileSync(new URL("../../../public/models/"+name+".obj",import.meta.url),"utf8"));
+    const root = parseObjSurfaceParts(readFileSync(new URL("../fixtures/legacy-models/"+name+".obj",import.meta.url),"utf8"));
     const parts = root.children.map(c=>c.geometry);
     assert.equal(placementFixture(parts),id);
     parts[0].translate(1,0,0);

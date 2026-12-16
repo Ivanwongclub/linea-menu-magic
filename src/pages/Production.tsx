@@ -20,7 +20,6 @@ import valueInnovationImg from "@/assets/value-innovation.jpg";
 import valuePartnershipImg from "@/assets/value-partnership.jpg";
 import factoryProductionImg from "@/assets/factory-production.webp";
 
-const ObjGallery = lazy(() => import("@/components/production/ObjGallery"));
 const PrintGallery = lazy(() => import("@/components/production/PrintGallery"));
 
 // ─── Data ───────────────────────────────────────────────────────────────────
@@ -161,7 +160,6 @@ export default function Production() {
   const { ref: sustainRef, isVisible: sustainVisible } = useScrollAnimation({ threshold: 0.1 });
   const [activeTab, setActiveTab] = useState<MaterialCategory>("All");
   const [matIndex, setMatIndex] = useState(0);
-  const [galleryOpen, setGalleryOpen] = useState(false);
   const [printGalleryOpen, setPrintGalleryOpen] = useState(false);
 
   useEffect(() => {
@@ -271,13 +269,13 @@ export default function Production() {
                     </ul>
 
                     {(step as any).showGallery && (
-                      <button
-                        onClick={() => setGalleryOpen(true)}
+                      <Link
+                        to="/designer-studio/editor/new?artwork=030"
                         className="group mt-6 inline-flex items-center gap-3 px-5 py-3 border border-foreground/20 hover:border-foreground hover:bg-foreground hover:text-background transition-all duration-300 text-[13px] font-medium tracking-wide"
                       >
                         <Box size={16} />
                         View 3D Prototypes
-                      </button>
+                      </Link>
                     )}
 
                     {(step as any).showPrintGallery && (
@@ -533,16 +531,6 @@ export default function Production() {
             </div>
           </div>
         </section>
-
-        {/* 3D Gallery popup */}
-        {galleryOpen && (
-          <Suspense fallback={<GalleryLoadingOverlay label="Loading 3D gallery..." />}>
-            <ObjGallery
-              open={galleryOpen}
-              onClose={() => setGalleryOpen(false)}
-            />
-          </Suspense>
-        )}
 
         {/* Print Gallery popup */}
         {printGalleryOpen && (

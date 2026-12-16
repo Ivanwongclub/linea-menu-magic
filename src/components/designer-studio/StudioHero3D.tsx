@@ -4,11 +4,9 @@ import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/features/i18n/I18nProvider";
 
-const Model3DViewer = lazy(() => import("@/components/designer-studio/Model3DViewer"));
+const ArtworkStage = lazy(() => import("./ArtworkStage"));
 
-// Phase 2: the CTA opens the real editor at its product slug — the editor
-// loads the model, size and default finish itself (R3).
-export const HERO_EDITOR_URL = "/designer-studio/editor/new?product=metal-button";
+export const HERO_EDITOR_URL = "/designer-studio/editor/new?artwork=030";
 
 export default function StudioHero3D() {
   const { t } = useI18n();
@@ -41,12 +39,7 @@ export default function StudioHero3D() {
         <div className="absolute inset-0">
           {ready ? (
             <Suspense fallback={<PosterStage />}>
-              <Model3DViewer
-                hasModel
-                modelUrl="/models/Polo_Button_10.8.obj"
-                modelType="button"
-                showMetadata={false}
-              />
+              <ArtworkStage />
             </Suspense>
           ) : (
             <PosterStage />
