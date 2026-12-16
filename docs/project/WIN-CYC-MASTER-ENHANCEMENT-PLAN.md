@@ -5406,3 +5406,11 @@ Compared docs/project/WINC-10.json with 873deefb in G1. Only 04–07 changed. Ro
 Brass and Silver blend irregular patina into 2.6 mm and 2.4 mm edge regions respectively, without simulating recessed geometry. Copper uses a shifted oxide origin and broader broken-up patches. Contrast remains stronger on the lower half. Keep all four open for visual review. No factory values, seeds, F0 or metalness changed.
 
 Verified apply, reset, reapply and reload in isolated Chromium. All 20 targeted WINC and patina tests passed. Local Finishes.html loaded 33 images with ten source links. Local review captures are WINC-04-07.png and Rose-angles.png.
+
+### 25.561 M01 — Brass and Copper on a grooved Polo button — 2026-12-16
+
+Owner retained 04 and 07 and requested side-by-side previous/current visuals every round. Use the last delivered profiles as A. Only 05 and 06 changed relative to eedff5bd. Rejected the speckled Brass trial. The A&H Brass target has fine directional brushing on a clean face and brown recessed bands. Set Brass pattern strength to zero and retained soft edge shading on the disc. Reserve diffuse brown mottling for Antique Copper, varying patch size, origin and oxide colour.
+
+Used the G1 product loader with an isolated catalogue response serving public/models/Polo_Button_10.8.obj at the test fixture's 15 mm extent. No live catalogue change or physical sample measurement. Re-rendered the previous profiles on this same mesh for comparison. Captured neutral studio oblique and front views plus the 30 mm disc. Product mapping supports triplanar oxidation but does not use the disc edge mask or detect cavities. Groove contrast is influenced by geometry and reflections. Review product and disc together before approval.
+
+Verified apply/reset/reapply/reload of both edits, 20 targeted unit tests, unchanged other eight profiles, seeds, F0 and metalness. Local Finishes.html includes both product angles. WINC-05.png and WINC-06.png show the previous and new rounds.

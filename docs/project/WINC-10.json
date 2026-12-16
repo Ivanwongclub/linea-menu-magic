@@ -200,29 +200,29 @@
     "WINC-ANTIQUE-BRASS": {
       "recipe": {
         "schemaVersion": 1,
-        "baseColour": "#CFBFC4",
+        "baseColour": "#C6BBC7",
         "conductorF0": [
           0.91,
           0.778,
           0.423
         ],
-        "secondaryColour": "#28261F",
-        "tone": -0.43,
+        "secondaryColour": "#38251A",
+        "tone": -0.35,
         "metalness": 1,
-        "roughness": 0.48,
+        "roughness": 0.45,
         "anisotropy": 0.45,
         "brushMode": "linear",
-        "brushAngle": 15,
+        "brushAngle": 24,
         "brushOrigin": [
           0,
           0
         ],
         "groovePitch": 0.08,
         "grooveDepth": 0.04000000000000001,
-        "grainSize": 0.12,
+        "grainSize": 0.09,
         "grainStrength": 0,
-        "microRoughness": 0.055,
-        "oxideCoverage": 0.61,
+        "microRoughness": 0.085,
+        "oxideCoverage": 0.58,
         "patinaMode": "softCoverage",
         "oxideOrigin": [
           0,
@@ -237,15 +237,16 @@
         "patinaBoundaryRoughness": 0,
         "patinaMaterialBlend": 0.85,
         "patinaReflectanceRetention": 0,
-        "patinaPatternStrength": 0.39,
+        "patinaPatternStrength": 0,
         "patinaMask": "edge",
         "clearcoat": 0,
         "coatRoughness": 0.15,
         "ior": 1.5,
         "pearlAmount": 0,
         "seed": 1005,
-        "patinaEdgeWidthMm": 2.6,
-        "patinaPatchContribution": 0.86
+        "patinaEdgeWidthMm": 1.55,
+        "patinaPatchContribution": 0.76,
+        "patinaRoughness": 0.54
       }
     },
     "WINC-ANTIQUE-COPPER": {
@@ -257,10 +258,10 @@
           0.638,
           0.538
         ],
-        "secondaryColour": "#653622",
-        "tone": -1.09,
+        "secondaryColour": "#4C291D",
+        "tone": -1.06,
         "metalness": 1,
-        "roughness": 0.42,
+        "roughness": 0.4,
         "anisotropy": 0.16,
         "brushMode": "linear",
         "brushAngle": 150,
@@ -273,29 +274,29 @@
         "grainSize": 0.12,
         "grainStrength": 0,
         "microRoughness": 0.04,
-        "oxideCoverage": 0.49,
+        "oxideCoverage": 0.5,
         "patinaMode": "softCoverage",
         "oxideOrigin": [
-          2,
-          11
+          -1,
+          2
         ],
-        "patinaSpread": 0.24,
+        "patinaSpread": 0.14,
         "patinaFieldModel": "organic",
         "patinaDetail": 0.24,
-        "patinaMorphology": 0.35,
-        "patinaMorphologyScale": 0.53,
-        "patinaBoundarySoftness": 0.16,
+        "patinaMorphology": 0.48,
+        "patinaMorphologyScale": 0.35,
+        "patinaBoundarySoftness": 0.18,
         "patinaBoundaryRoughness": 0,
-        "patinaMaterialBlend": 0.72,
+        "patinaMaterialBlend": 0.82,
         "patinaReflectanceRetention": 0,
-        "patinaPatternStrength": 0.78,
+        "patinaPatternStrength": 0.84,
         "patinaMask": "uniform",
         "clearcoat": 0,
         "coatRoughness": 0.15,
         "ior": 1.5,
         "pearlAmount": 0,
         "seed": 1006,
-        "patinaRoughness": 0.61
+        "patinaRoughness": 0.64
       }
     },
     "WINC-ANTIQUE-SILVER": {
