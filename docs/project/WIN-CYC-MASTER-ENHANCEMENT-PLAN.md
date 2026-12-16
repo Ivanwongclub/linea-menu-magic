@@ -5390,3 +5390,11 @@ Local delivery includes Finishes.html (reference, owner start and candidate) and
 Feedback 1–6 remains production work. Existing radius checks and proportional layer resizing cannot certify containment against holes or irregular surfaces. Define per-component engrave, print, logo and exclusion masks, preserve physical clearances on resize, fit text paths to available regions, and validate full artwork again on export. Provide staff templates, batch proposals and exception review before a thousand-product rollout. The prototype blocked invalid drags at three sizes on a four-hole button, rectangular plaque and irregular pull. It uses authored outlines and example margins, without mesh extraction or manufacturing approval.
 
 Feedback 7. LayersDock now shows size and file restrictions and expands branding on Add logo. Browser checks verified guest SVG selection and insertion, plus PNG/JPEG availability with simulated sign-in. Live signed-in storage was not exercised.
+
+### 25.559 M01 — Second review of finishes 01–08 — 2026-12-16
+
+Revised docs/project/WINC-10.json against the eight owner comments. Compare with 1019a064 in the local Finishes.html gallery (attributed reference, previous candidate, revised candidate). Kept factory recipes, F0, metalness, seeds, Matt Black and Pearl Nickel unchanged. No shared renderer or user browser edits.
+
+Kept the 0.08 mm pitch. Wider pitches produced regular ridges at normal scale, so fine visible brushing also uses directional micro-roughness. Strengthened Light Gold vertical grain, warmed Bright Nickel without the brown cast of the first trial, rotated Gunmetal to 43°, and strengthened Rose Gold radial highlights. Restored soft Brass mottling, broke up Copper clouds and added subtle Silver wear. Rejected hard dark rings on flat coupons. Increased Brushed Nickel depth from 0.030 to 0.046 mm with 35° directional texture. Rose highlights still look brighter than the reference and the disc cannot show the stepped edges of the antique reference objects.
+
+Checked actual G1 30 mm disc captures, apply, factory reset, reapply and reload for all eight in isolated Chromium. All eight passed, as did 12 targeted recipe/patina tests and gallery loading (30 images). Pending owner appearance review.
