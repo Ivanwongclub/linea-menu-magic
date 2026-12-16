@@ -70,6 +70,11 @@ export function ZoneRegionControls({ zone, prefix = "zone-region", creating = fa
         onClick={() => setPaintZone(paintZoneId === zone.id && tool === "contour" ? null : zone.id, "contour")}>
         {en ? "Freehand outline" : "自由輪廓"}
       </button>
+      {zone.contour && <button type="button" data-testid={prefix+"-edit-outline"}
+        className="w-full rounded bg-teal-800 py-2 text-xs font-medium text-white hover:bg-teal-700"
+        onClick={() => setPaintZone(zone.id, "edit")}>
+        {en ? "Edit outline" : "編輯輪廓"}
+      </button>}
       {zone.contour && <button type="button" className="text-xs underline" onClick={() => {
         updateZone(zone.id, { faces: [], contour: undefined }); if (!creating) commit();
       }}>{en ? "Clear outline" : "清除輪廓"}</button>}

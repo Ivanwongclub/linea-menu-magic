@@ -16,6 +16,7 @@ const eyedropperCursor = `url("data:image/svg+xml,${encodeURIComponent("<svg xml
 const bucketCursor = `url("data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path fill='#fff' stroke='#111' stroke-width='1.5' d='M9 12h14l-1.4 13H10.4z'/><path fill='none' stroke='#111' stroke-width='1.5' d='M11 12c0-5 10-5 10 0'/><path fill='#111' d='M5 27h4v2H5z'/></svg>")}") 6 28, crosshair`;
 const eraserCursor = `url("data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path fill='#fff' stroke='#111' stroke-width='1.5' d='M7 19l8-8 8 8-4 4H11z'/><path fill='#111' d='M6 25h14v2H6z'/></svg>")}") 6 28, crosshair`;
 import { Link, useSearchParams } from "react-router-dom";
+import { useAuth } from "@/features/auth/AuthProvider";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { supabase } from "@/integrations/supabase/client";
 import { EditorModel, type PartsReport, type RulerMeasurements } from "./EditorModel";
@@ -364,7 +365,12 @@ export function EditorViewport({
   const selectedPaintGroup = selectedItems.some((item) => item.kind === "group");
   const selectedZone = selectedItems.some((item) => item.kind === "zone");
   const activeFormat = versionContext ? modelFormatFromName(path) : modelChoice.active;
-  const exportFormat: ModelFormat | null = display ? null : exportFormatForSource(localModel?.name, activeFormat, path);
+  const { user: member } = useAuth();
+  const memberId = member && !member.is_anonymous ? member.id : null;
+  const exportFormat: ModelFormat | null = display ? "glb" : exportFormatForSource(localModel?.name, activeFormat, path);
+  useEffect(() => {
+    if (display && !memberId) setExportPanelOpen(false);
+  }, [display, memberId]);
   const exportPreflight = exportContentRef.current ? inspectExportContent(exportContentRef.current) : null;
   const formatWarnings = exportFormat === "stl"
     ? [t("editor.export.stlWarning")]
@@ -379,7 +385,15 @@ export function EditorViewport({
     if (exportScope === "selection" && (selectedExportUnsupported || !selection?.length)) return;
     setExporting(true);
     try {
-      const basename = localModel?.name ?? exportName ?? modelStoragePath?.split("/").pop() ?? "wincyc-design";
+      if (display) {
+        const { data, error } = await supabase.auth.getUser();
+        if (error || !memberId || data.user?.id !== memberId || data.user.is_anonymous) {
+          toast.error(en ? "Sign in again to download." : "請重新登入後下載。");
+          return;
+        }
+        if (root !== exportContentRef.current) return;
+      }
+      const basename = display ? "WINC-artwork" : localModel?.name ?? exportName ?? modelStoragePath?.split("/").pop() ?? "wincyc-design";
       const result = await exportDesign(root, exportFormat, basename, selection);
       setExportResult({ filename: result.filename });
       const href = URL.createObjectURL(result.blob);
@@ -393,7 +407,7 @@ export function EditorViewport({
     } finally {
       setExporting(false);
     }
-  }, [unchecked, outside.length, preview, exportFormat, exportName, exportScope, localModel?.name, modelStoragePath, selectedExportItems, selectedExportUnsupported, t]);
+  }, [display, memberId, en, unchecked, outside.length, preview, exportFormat, exportName, exportScope, localModel?.name, modelStoragePath, selectedExportItems, selectedExportUnsupported, t]);
   const downloadViewportImage = useCallback(async () => {
     const canvas = viewportElementRef.current?.querySelector("canvas");
     const root = exportContentRef.current;
@@ -427,6 +441,10 @@ export function EditorViewport({
       <div className={mobile ? "min-h-0 flex-1 overflow-y-auto px-4 pb-3" : "max-h-[min(80vh,42rem)] overflow-y-auto p-3"}>
         {!mobile && <h3 className="text-sm font-medium text-foreground">{t("editor.export.title", { format: exportFormat?.toUpperCase() })}</h3>}
         <p className={mobile ? "text-xs leading-relaxed text-muted-foreground" : "mt-1 text-xs leading-relaxed text-muted-foreground"}>{t(`editor.export.${exportFormat}Units`)}</p>
+        {display && <p className="mt-2 text-xs text-muted-foreground">
+          {en ? "GLB includes visible geometry. For a visual record of Zone effects and finishes, also save a PNG."
+            : "GLB 包含可見模型。如需保留分區及表面處理的畫面效果，請一併下載 PNG。"}
+        </p>}
         <fieldset className="mt-3 space-y-2 text-xs">
           <legend className="mb-1 font-medium text-foreground">{t("editor.export.scope")}</legend>
           <label className="flex items-center gap-2 text-foreground">
@@ -957,7 +975,13 @@ export function EditorViewport({
             }} />}
             {exportFormat && <button type="button" data-testid="design-export-open" aria-expanded={exportPanelOpen}
               className="inline-flex items-center gap-1.5 border border-border bg-background px-2 py-1.5 text-xs text-foreground hover:border-foreground"
-              onClick={() => setExportPanelOpen((open) => !open)}>
+              onClick={() => {
+                if (display && !memberId) {
+                  toast.info(en ? "Please sign in to download." : "請登入會員後下載。");
+                  return;
+                }
+                setExportPanelOpen(open => !open);
+              }}>
               <Download className="h-3.5 w-3.5" />{t("editor.export.button", { format: exportFormat.toUpperCase() })}
             </button>}
           </div>

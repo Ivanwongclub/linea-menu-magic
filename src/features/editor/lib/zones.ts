@@ -190,6 +190,7 @@ export function lassoHits(pixels: Uint8Array, mask: Uint8ClampedArray, width: nu
 }
 
 export interface ZoneContour {
+  aspect?: number;
   matrix: number[];
   points: [number, number][];
   size?: number;

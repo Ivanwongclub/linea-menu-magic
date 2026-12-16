@@ -199,7 +199,7 @@ interface EditorState {
   /** Per branding-layer outline. Never part of the recipe. */
   outlineLayers: Record<string, OutlineSettings>;
   /** Phase 6b R2: the zone the brush is painting into, and how wide the brush is. */
-  zoneTool: "brush" | "lasso" | "subtract" | "contour";
+  zoneTool: "brush" | "lasso" | "subtract" | "contour" | "edit";
   shiftZones: (ids: string[], direction: 1 | -1) => void;
   paintZoneId: string | null;
   /** An unconfirmed region is previewed on the model, never autosaved. */
@@ -313,7 +313,7 @@ interface EditorState {
   setModelFrame: (frame: ModelFrame | null) => void;
   setModelSizeMm: (mm: number | null) => void;
   setPartsReport: (report: PartsReport | null) => void;
-  setPaintZone: (zoneId: string | null, tool?: "brush" | "lasso" | "subtract" | "contour") => void;
+  setPaintZone: (zoneId: string | null, tool?: "brush" | "lasso" | "subtract" | "contour" | "edit") => void;
   setBrushRadius: (mm: number) => void;
   /** Phase 6b R1: which OBJ groups the buyer has hidden. */
   setHiddenGroups: (indices: number[]) => void;

@@ -4,7 +4,8 @@ import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { useEditorStore } from "../../store/useEditorStore";
-import { decodeRuns, encodeRuns, lassoHits } from "../../lib/zones";
+import { ContourEditor } from "./ContourEditor";
+import { scaleContour, decodeRuns, encodeRuns, lassoHits } from "../../lib/zones";
 import { sourceFace, type ModelPart } from "../../lib/modelParts";
 import type { Zone } from "../../lib/recipe";
 
@@ -12,7 +13,7 @@ type Point = [number, number];
 
 // Render only visible product meshes with depth testing. Vertex IDs use the
 // same unshared triangle vertices as zoneIndex, even after BVH index sorting.
-function pickFaces(gl: THREE.WebGLRenderer, camera: THREE.Camera, parts: ModelPart[], meshes: THREE.Mesh[], mask: ImageData, contour: boolean) {
+function pickFaces(gl: THREE.WebGLRenderer, camera: THREE.Camera, parts: ModelPart[], meshes: THREE.Mesh[], mask: ImageData, contour: boolean, preview?: HTMLCanvasElement) {
   const { width, height, data } = mask;
   const target = new THREE.WebGLRenderTarget(width, height);
   const scene = new THREE.Scene();
@@ -35,11 +36,12 @@ function pickFaces(gl: THREE.WebGLRenderer, camera: THREE.Camera, parts: ModelPa
   let total = 0;
   for (const [i, mesh] of meshes.entries()) {
     const part = parts[i];
-    if (!mesh.visible) continue;
+    if (!mesh.visible || !part) continue;
     const start = total;
     ranges.push({ start, part });
     total += mesh.geometry.getAttribute("position").count / 3;
     const proxy = new THREE.Mesh(mesh.geometry, material);
+    proxy.frustumCulled = false;
     proxy.matrixAutoUpdate = false;
     proxy.matrix.copy(mesh.matrixWorld);
     proxy.onBeforeRender = () => {
@@ -55,6 +57,25 @@ function pickFaces(gl: THREE.WebGLRenderer, camera: THREE.Camera, parts: ModelPa
     gl.setClearColor(0, 0);
     gl.clear();
     gl.render(scene, camera);
+    if (preview) {
+      const shade = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
+      try {
+        scene.overrideMaterial = shade;
+        gl.clear();
+        gl.render(scene, camera);
+        gl.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+        const ctx = preview.getContext("2d")!;
+        const image = ctx.createImageData(width, height);
+        for (let i = 0; i < width * height; i++) {
+          const offset = ((height - 1 - Math.floor(i / width)) * width + i % width) * 4;
+          if (!pixels[offset + 3]) continue;
+          const light = 75 + .32 * pixels[offset+1] - .25 * pixels[offset] + .32 * pixels[offset+2];
+          image.data.set([light, light+7, light+12, 255], i*4);
+        }
+        ctx.putImageData(image,0,0);
+        return [];
+      } finally { shade.dispose(); }
+    }
     gl.readRenderTargetPixels(target, 0, 0, width, height, pixels);
   } finally {
     gl.setRenderTarget(previous);
@@ -72,6 +93,7 @@ function pickFaces(gl: THREE.WebGLRenderer, camera: THREE.Camera, parts: ModelPa
 
 export function ZoneLasso({ zone, parts, meshes, subtract }: { zone: Zone; parts: ModelPart[]; meshes: THREE.Mesh[]; subtract: boolean }) {
   const { gl, camera, size } = useThree();
+  const editing = useEditorStore(s => s.zoneTool === "edit");
   const contour = useEditorStore(s => s.zoneTool === "contour");
   const en = useI18n().language === "en";
   const points = useRef<Point[]>([]);
@@ -112,9 +134,30 @@ export function ZoneLasso({ zone, parts, meshes, subtract }: { zone: Zone; parts
         const [x,y] = path[Math.floor(i*path.length/count)];
         return [2*x/el.width-1, 1-2*y/el.height];
       });
-      state.updateZone(zone.id, { faces: encodeRuns(hits), contour: { matrix, points, size: state.modelSizeMm ?? undefined } });
+      state.updateZone(zone.id, { faces: encodeRuns(hits), contour: { matrix, points, aspect: el.width / el.height, size: state.modelSizeMm ?? undefined } });
     } else state.updateZone(zone.id, { faces: encodeRuns(faces), contour: undefined });
     if (!state.zoneDraft) state.commit();
+  }
+  if (editing && zone.contour) {
+    const saved = scaleContour(zone.contour, useEditorStore.getState().modelSizeMm);
+    const view = new THREE.Camera();
+    view.projectionMatrix.fromArray(saved.matrix);
+    view.projectionMatrixInverse.copy(view.projectionMatrix).invert();
+    const close = () => useEditorStore.getState().setPaintZone(null);
+    return <Html fullscreen zIndexRange={[14,14]}>
+      <ContourEditor en={en} initial={saved.points} aspect={saved.aspect ?? size.width / size.height}
+        cancel={close} renderModel={canvas => pickFaces(gl, view, parts, meshes,
+          new ImageData(canvas.width, canvas.height), true, canvas)}
+        apply={(points,mask) => {
+          const hits = pickFaces(gl, view, parts, meshes, mask, true);
+          if (!hits.length) return false;
+          const state = useEditorStore.getState();
+          state.updateZone(zone.id, { faces: encodeRuns(hits), contour: { ...saved, points } });
+          if (!state.zoneDraft) state.commit();
+          close();
+          return true;
+        }} />
+    </Html>;
   }
   return <Html fullscreen zIndexRange={[14,14]}>
     <canvas data-testid="zone-lasso" width={Math.round(size.width*scale)} height={Math.round(size.height*scale)}
