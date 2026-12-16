@@ -35,6 +35,22 @@ export function zoneAxisRange(bounds: ZoneBounds, axis: ZonePlane["axis"]): [num
   return axis === "x" ? [bounds.minX, bounds.maxX] : axis === "y" ? [bounds.minY, bounds.maxY] : [bounds.minZ, bounds.maxZ];
 }
 
+export const ZONE_STOPS = [25, 50, 75] as const;
+
+/** Percentage along the model axis, irrespective of which side is coated. */
+export function snapPlanePosition(min: number, max: number, value: number, tolerance = 0.02) {
+  const span = max - min;
+  if (!(span > 0)) return min;
+  const clamped = Math.min(max, Math.max(min, value));
+  const stop = ZONE_STOPS.find(percent => Math.abs((clamped - min) / span - percent / 100) <= tolerance + 1e-9);
+  return stop ? min + span * stop / 100 : clamped;
+}
+
+type AxisPoint = Record<ZonePlane["axis"], number>;
+export function crossesPlane(box: { min: AxisPoint; max: AxisPoint }, plane: ZonePlane) {
+  return box.min[plane.axis] < plane.at_mm - 1e-5 && box.max[plane.axis] > plane.at_mm + 1e-5;
+}
+
 export function boundedZonePlane(plane: ZonePlane, bounds: ZoneBounds, value: number): ZonePlane {
   const [min, max] = zoneAxisRange(bounds, plane.axis);
   return { ...plane, at_mm: Math.max(min, Math.min(max, Number.isFinite(value) ? value : (min + max) / 2)) };

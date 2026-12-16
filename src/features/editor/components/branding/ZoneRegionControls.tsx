@@ -1,7 +1,7 @@
 import { MousePointer2 } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { useEditorStore } from "../../store/useEditorStore";
-import { zoneAxisRange, runsLength, type ZoneMethod, type ZonePlane } from "../../lib/zones";
+import { ZONE_STOPS, snapPlanePosition, zoneAxisRange, runsLength, type ZoneMethod, type ZonePlane } from "../../lib/zones";
 import type { Zone } from "../../lib/recipe";
 import { ValueSlider } from "../controls/ValueSlider";
 
@@ -39,7 +39,16 @@ export function ZoneRegionControls({ zone, prefix = "zone-region", creating = fa
       <div className="grid grid-cols-3 gap-1" role="group" aria-label={t("editor.zones.axis")}>
         {(["x", "y", "z"] as const).map(axis => <button type="button" key={axis} data-testid={`${prefix}-axis-${axis}`} aria-pressed={plane.axis === axis} onClick={() => { const [min, max] = zoneAxisRange(bounds, axis); changePlane({ axis, at_mm: (min + max) / 2 }); }} className={`border px-1 py-2 text-xs ${plane.axis === axis ? "border-foreground bg-secondary font-medium text-foreground" : "border-border text-muted-foreground"}`}>{axis.toUpperCase()} <span className="text-[10px]">{t(`editor.zones.axis.${axis}`)}</span></button>)}
       </div>
-      <ValueSlider id={`${prefix}-plane-${zone.id}`} testId={prefix === "zone" ? "zone-plane" : `${prefix}-position`} label={t("editor.zones.planeHeight")} unit="mm" value={plane.at_mm} min={range[0]} max={range[1]} hardMin={range[0]} hardMax={range[1]} onChange={at_mm => updateZone(zone.id, { plane: { ...plane, at_mm } })} onCommit={commit} onDragStart={beginDrag} onDragEnd={endDrag} />
+      <div className="grid grid-cols-3 gap-1">
+        {ZONE_STOPS.map(stop => {
+          const value = range[0] + (range[1] - range[0]) * stop / 100;
+          return <button key={stop} type="button" data-testid={`${prefix}-snap-${stop}`}
+            className="rounded border py-1.5 text-xs hover:bg-secondary aria-pressed:bg-foreground aria-pressed:text-background"
+            disabled={range[0] === range[1]} aria-pressed={Math.abs(plane.at_mm - value) < 1e-5}
+            onClick={() => changePlane({ at_mm: value })}>{stop}%</button>;
+        })}
+      </div>
+      <ValueSlider id={`${prefix}-plane-${zone.id}`} testId={prefix === "zone" ? "zone-plane" : `${prefix}-position`} label={t("editor.zones.planeHeight")} unit="mm" value={plane.at_mm} min={range[0]} max={range[1]} hardMin={range[0]} hardMax={range[1]} snapPointer={v => snapPlanePosition(range[0], range[1], v)} onChange={at_mm => updateZone(zone.id, { plane: { ...plane, at_mm } })} onCommit={commit} onDragStart={beginDrag} onDragEnd={endDrag} />
       <div className="flex border border-border" role="radiogroup" aria-label={t("editor.zones.side")} data-testid={prefix === "zone" ? "zone-side" : `${prefix}-side`}>
         {(["below", "above"] as const).map(side => <button type="button" role="radio" key={side} data-value={side} aria-checked={plane.side === side} onClick={() => changePlane({ side })} className={`flex-1 px-2 py-1.5 text-xs ${plane.side === side ? "bg-foreground text-background" : "text-muted-foreground"}`}>{t(`editor.zones.side.${plane.axis}.${side}`)}</button>)}
       </div>

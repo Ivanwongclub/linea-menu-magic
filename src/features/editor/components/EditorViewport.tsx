@@ -1,3 +1,4 @@
+import { crossesPlane } from "../lib/zones";
 import { zoneTextPreview } from "../lib/recipe";
 import { useQuery as useRegionQuery } from "@tanstack/react-query";
 import { rulesSchema, template, type Rules } from "../lib/processingRules";
@@ -496,6 +497,14 @@ export function EditorViewport({
       }),
     );
   }, [zones, publicFinishes, language]);
+  const activeZoneId = useEditorStore(s => s.selection?.kind === "zone" ? s.selection.id : null);
+  const activeZone = zoneDraft ?? zones.find(zone => zone.id === activeZoneId);
+  const splitPlane = activeZone?.method === "plane" && activeZone.plane;
+  const crossing = splitPlane ? safeLayers.flatMap(layer => {
+    const box = textReport?.layerBoxes.get(layer.id);
+    return layer.visible && layer.content.type === "text" && box && crossesPlane(box, splitPlane)
+      ? [layer.content.value] : [];
+  }) : [];
   const selectedLayer = layers.find((l) => l.id === selectedLayerId) ?? null;
   const selectedRelief = textReport?.reliefs.find((r) => r.layerId === selectedLayerId) ?? null;
   const selectedPartIndex = useEditorStore(selectSelectedPartIndex);
@@ -917,6 +926,10 @@ export function EditorViewport({
         </div>
       )}
       {viewportTools}
+      {!alternate && showEditingGuides && crossing.length > 0 &&
+        <div data-testid="zone-crossing" role="status" className="pointer-events-none absolute left-3 top-2 z-20 max-w-[90%] truncate rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+          {en ? "Text spans both sides · " : "文字跨越分界 · "}{crossing.join("、")}
+        </div>}
       {!alternate && showEditingGuides && zoneDraft && <ZoneCreationPanel key={zoneDraft.id} />}
       {!alternate && !calibration && !zoneDraft && <SelectionAppearancePanel active={showEditingGuides} originalHex={originalHex} sourceAppearance={sourceAppearance} />}
       {!calibration && canShowSourceMaterials && (

@@ -33,7 +33,7 @@ import { BrandingMeshes, type TextSceneReport } from "./branding/BrandingMeshes"
 import { cornersOf, fitDistance, homeDirection, type BoundsMm } from "../lib/framing";
 import { SelectionOutlinePass } from "./SelectionOutlinePass";
 import { WireframeOverlay, type OutlineMeshItem } from "./WireframeOverlay";
-import { ZoneSelectionPreview } from "./branding/ZoneSelectionPreview";
+import { ZonePlaneHandle, ZoneSelectionPreview } from "./branding/ZoneSelectionPreview";
 import { brandingLayerId } from "../lib/wireframeMeshes";
 import { boundedZonePlane } from "../lib/zones";
 import { defaultPartName } from "../lib/partNames";
@@ -1079,6 +1079,9 @@ export function EditorModelScene({
               <pointsMaterial color="#dd6826" size={5} sizeAttenuation={false} depthTest={false} />
             </points>}
           {showEditingGuides && outlineItems.length > 0 && <WireframeOverlay items={outlineItems} />}
+          {zoneDraft?.method === "plane" && zoneDraft.reliefPreview && zoneDraft.plane &&
+            <ZonePlaneHandle key={zoneDraft.id + zoneDraft.plane.axis} zoneId={zoneDraft.id} plane={zoneDraft.plane}
+              bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
           {editingZone && !(zoneDraft?.method === "plane" && zoneDraft.reliefPreview) && ((showEditingGuides && showRegionTools) || zoneDraft) && <ZoneSelectionPreview zone={editingZone} meshes={faceData.meshes} counts={faceData.counts} centroids={faceData.centroids} bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
         </group>
         <SelectionOutlinePass

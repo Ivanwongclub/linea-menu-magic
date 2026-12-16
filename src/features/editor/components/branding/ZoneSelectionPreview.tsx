@@ -4,7 +4,7 @@ import { Html, Line } from "@react-three/drei";
 import * as THREE from "three";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { useEditorStore } from "../../store/useEditorStore";
-import { boundedZonePlane, decodeRuns, facesForGroups, facesForPlane, type ZoneBounds, type ZonePlane } from "../../lib/zones";
+import { zoneAxisRange, snapPlanePosition, boundedZonePlane, decodeRuns, facesForGroups, facesForPlane, type ZoneBounds, type ZonePlane } from "../../lib/zones";
 import type { Zone } from "../../lib/recipe";
 
 const VERTEX = `varying vec3 vRegionWorld;
@@ -58,13 +58,13 @@ export function ZoneSelectionPreview({ zone, meshes, counts, centroids, bounds }
     return () => { delete gl.domElement.dataset.zonePreview; };
   }, [gl, zone.id, zone.method, plane, runs, visible]);
   return <group dispose={null}>
-    {visible && overlays.map(({ mesh, geometry }) => <mesh key={mesh.uuid} geometry={geometry} material={material} matrix={mesh.matrixWorld} matrixAutoUpdate={false} raycast={() => null} renderOrder={900} />)}
+    {visible && !zone.reliefPreview && overlays.map(({ mesh, geometry }) => <mesh key={mesh.uuid} geometry={geometry} material={material} matrix={mesh.matrixWorld} matrixAutoUpdate={false} raycast={() => null} renderOrder={900} />)}
     {visible && plane && <ZonePlaneHandle key={`${zone.id}:${plane.axis}`} zoneId={zone.id} plane={plane} bounds={bounds} />}
   </group>;
 }
 
 /** A camera-projected axis drag keeps the handle usable on an orbited model. */
-function ZonePlaneHandle({ zoneId, plane, bounds }: { zoneId: string; plane: ZonePlane; bounds: ZoneBounds }) {
+export function ZonePlaneHandle({ zoneId, plane, bounds }: { zoneId: string; plane: ZonePlane; bounds: ZoneBounds }) {
   const { t } = useI18n();
   const { camera, size } = useThree();
   const button = useRef<HTMLButtonElement>(null);
@@ -75,6 +75,8 @@ function ZonePlaneHandle({ zoneId, plane, bounds }: { zoneId: string; plane: Zon
   const anchor = center.clone();
   if (plane.axis === "x") { anchor.y = bounds.maxY + pad; anchor.z = bounds.maxZ + pad; }
   else { anchor.x = bounds.minX - pad; if (plane.axis === "y") anchor.z = bounds.maxZ + pad; else anchor.y = bounds.minY - pad; }
+  const [min, max] = zoneAxisRange(bounds, plane.axis);
+  const percent = max > min ? Math.round((plane.at_mm - min) * 100 / (max - min)) : 0;
   const axis = new THREE.Vector3(plane.axis === "x" ? 1 : 0, plane.axis === "y" ? 1 : 0, plane.axis === "z" ? 1 : 0);
   const projectedAxis = () => {
     const a = anchor.clone().project(camera), b = anchor.clone().add(axis).project(camera);
@@ -97,7 +99,7 @@ function ZonePlaneHandle({ zoneId, plane, bounds }: { zoneId: string; plane: Zon
     event.stopPropagation();
     const start = active.current;
     const mm = ((event.clientX - start.x) * start.dx + (event.clientY - start.y) * start.dy) / (start.dx * start.dx + start.dy * start.dy);
-    useEditorStore.getState().updateZone(zoneId, { plane: boundedZonePlane(plane, bounds, start.plane.at_mm + mm) });
+    useEditorStore.getState().updateZone(zoneId, { plane: boundedZonePlane(plane, bounds, snapPlanePosition(min, max, start.plane.at_mm + mm, event.altKey ? 0 : 0.02)) });
   };
   const other = plane.axis === "x" ? ["y", "z"] as const : plane.axis === "y" ? ["x", "z"] as const : ["x", "y"] as const;
   const extents = { x: [bounds.minX - pad, bounds.maxX + pad], y: [bounds.minY - pad, bounds.maxY + pad], z: [bounds.minZ - pad, bounds.maxZ + pad] };
@@ -105,6 +107,6 @@ function ZonePlaneHandle({ zoneId, plane, bounds }: { zoneId: string; plane: Zon
   return <>
     <Line points={corners} color="#FFFFFF" opacity={0.55} lineWidth={1} dashed dashSize={pad * 0.5} gapSize={pad * 0.3} depthTest={false} raycast={() => null} renderOrder={901} />
     <Line points={[center, anchor]} color="#FFFFFF" opacity={0.32} lineWidth={1} depthTest={false} raycast={() => null} renderOrder={901} />
-    <Html position={anchor} center zIndexRange={[15, 0]}><button ref={button} type="button" data-testid="zone-plane-handle" data-axis={plane.axis} aria-label={t("editor.zones.dragPlane", { axis: plane.axis.toUpperCase() })} title={t("editor.zones.dragPlane", { axis: plane.axis.toUpperCase() })} className="flex h-8 w-8 cursor-move touch-none items-center justify-center rounded-full border border-neutral-300 bg-white font-mono text-xs font-bold text-neutral-800 shadow-sm" onPointerDown={event => { event.preventDefault(); event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); event.currentTarget.setPointerCapture(event.pointerId); active.current = { x: event.clientX, y: event.clientY, ...projectedAxis(), plane }; useEditorStore.getState().beginDrag(); }} onPointerMove={move} onPointerUp={event => { event.stopPropagation(); stop(); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={() => stop(true)} onLostPointerCapture={() => stop()} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); stop(true); } else if (["ArrowLeft", "ArrowDown", "ArrowRight", "ArrowUp"].includes(event.key)) { event.preventDefault(); const step = event.shiftKey ? 1 : 0.1; const sign = event.key === "ArrowLeft" || event.key === "ArrowDown" ? -1 : 1; const state = useEditorStore.getState(); state.updateZone(zoneId, { plane: boundedZonePlane(plane, bounds, plane.at_mm + step * sign) }); state.commit(); } }}>{plane.axis.toUpperCase()} ↔</button></Html>
+    <Html position={anchor} center zIndexRange={[15, 0]}><button ref={button} type="button" data-testid="zone-plane-handle" data-axis={plane.axis} aria-label={t("editor.zones.dragPlane", { axis: plane.axis.toUpperCase() })} title={t("editor.zones.dragPlane", { axis: plane.axis.toUpperCase() })} className="flex h-9 min-w-16 whitespace-nowrap px-2 cursor-move touch-none items-center justify-center rounded-full border border-neutral-300 bg-white font-mono text-xs font-bold text-neutral-800 shadow-sm" onPointerDown={event => { event.preventDefault(); event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); event.currentTarget.setPointerCapture(event.pointerId); active.current = { x: event.clientX, y: event.clientY, ...projectedAxis(), plane }; useEditorStore.getState().beginDrag(); }} onPointerMove={move} onPointerUp={event => { event.stopPropagation(); stop(); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={() => stop(true)} onLostPointerCapture={() => stop()} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); stop(true); } else if (["ArrowLeft", "ArrowDown", "ArrowRight", "ArrowUp"].includes(event.key)) { event.preventDefault(); const step = event.shiftKey ? 1 : 0.1; const sign = event.key === "ArrowLeft" || event.key === "ArrowDown" ? -1 : 1; const state = useEditorStore.getState(); state.updateZone(zoneId, { plane: boundedZonePlane(plane, bounds, plane.at_mm + step * sign) }); state.commit(); } }}>{plane.axis === "y" ? "↕" : "↔"} {percent}%</button></Html>
   </>;
 }

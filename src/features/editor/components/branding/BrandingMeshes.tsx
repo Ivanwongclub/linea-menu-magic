@@ -97,6 +97,7 @@ export interface TextSceneReport {
    * is left out.
    */
   minWorldDeterminant: number;
+  layerBoxes: Map<string, THREE.Box3>;
   glyphs: GlyphReport[];
 }
 
@@ -735,6 +736,7 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
       [...reliefs.values()].map((r) => `${r.layerId}:${r.type}:${r.depthMm}:${r.pieces}`).join("|"),
     );
     onReport?.({
+      layerBoxes,
       glyphMeshCount: group.children.length - logos.length,
       logoMeshCount: logos.length,
       logos,

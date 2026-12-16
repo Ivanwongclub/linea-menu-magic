@@ -12,6 +12,7 @@ export interface ValueSliderProps {
   max: number;
   unit: ValueUnit;
   onChange: (value: number) => void;
+  snapPointer?: (value: number) => number;
   /** 4i history: a finished field edit or key step. */
   onCommit?: () => void;
   /** 4i: a pointer drag starts / ends (autosave holds, then flushes once). */
@@ -33,7 +34,7 @@ const FIELD_LABEL = "text-[11px] uppercase tracking-[0.12em] text-muted-foregrou
  * the handle with a vertical marker line through the track. One value, one
  * `onChange` — no local copy to drift.
  */
-export function ValueSlider({ id, label, value, min, max, unit, onChange, onCommit, onDragStart, onDragEnd, hardMin, hardMax, exclusiveMin, step, testId }: ValueSliderProps) {
+export function ValueSlider({ id, label, value, min, max, unit, onChange, snapPointer, onCommit, onDragStart, onDragEnd, hardMin, hardMax, exclusiveMin, step, testId }: ValueSliderProps) {
   const snap = step ?? (unit === "mm" ? 0.01 : unit === "pct" ? 1 : 0.1);
   const { trackRef, valueAt } = useTrackPointer(min, max, snap);
   const percent = percentOf(value, min, max);
@@ -50,8 +51,9 @@ export function ValueSlider({ id, label, value, min, max, unit, onChange, onComm
     const target = event.currentTarget;
     target.setPointerCapture(event.pointerId);
     onDragStart?.();
-    commit(valueAt(event.clientX));
-    const move = (e: globalThis.PointerEvent) => commit(valueAt(e.clientX));
+    const at = (x: number) => snapPointer ? snapPointer(valueAt(x)) : valueAt(x);
+    commit(at(event.clientX));
+    const move = (e: globalThis.PointerEvent) => commit(at(e.clientX));
     const end = () => {
       target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerup", end);
