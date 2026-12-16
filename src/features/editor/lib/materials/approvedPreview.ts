@@ -8,16 +8,21 @@ import { materialRecipeSchema } from "./recipe";
 export const finishNames = Object.keys(profiles.finishes);
 export interface FinishPreview { url: string; name: string; part: number }
 
-/** Caller owns both resources. Use only the selected part to avoid projecting
+/** The caller retains ownership of the shared relief texture. Use only the selected part to avoid projecting
  * neighbouring objects onto the metal's recess map. */
-export function previewMetal(name: string, parts: BufferGeometry[], extent: number) {
+export function compilePreviewFinish(name: string, relief: ReturnType<typeof productRelief>) {
   const entry = profiles.finishes[name as keyof typeof profiles.finishes];
   const recipe = materialRecipeSchema.parse(entry.recipe);
+  return compileMaterial(resolveCalibrationRecipe(recipe, "volume"), {
+    centreMm: new Vector2(), halfSizeMm: new Vector2(1, 1),
+  }, "volume", relief);
+}
+
+/** For one-shot previews, dispose both the material and its relief together. */
+export function previewMetal(name: string, parts: BufferGeometry[], extent: number) {
   const relief = productRelief(parts, extent);
   try {
-    const material = compileMaterial(resolveCalibrationRecipe(recipe, "volume"), {
-      centreMm: new Vector2(), halfSizeMm: new Vector2(1, 1),
-    }, "volume", relief);
+    const material = compilePreviewFinish(name, relief);
     return { material, dispose() { material.dispose(); relief.texture.dispose(); } };
   } catch (error) {
     relief.texture.dispose();

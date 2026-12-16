@@ -1661,6 +1661,12 @@ export type Database = {
         }
         Relationships: []
       }
+      artwork_reviews: {
+        Row: { sha:string; category:string; subtype:string; finish:string; revision:number; product_id:string|null; updated_by:string }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       artwork_catalogues: {
         Row: { digest:string; cards:Json; created_at:string; created_by:string }
         Insert: { digest:string; cards:Json }
@@ -2055,6 +2061,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      save_artwork_review: {
+        Args: { p_sha:string; p_category:string; p_subtype:string; p_finish:string; p_revision:number; p_name:string|null; p_code:string|null; p_category_id:string|null }
+        Returns: Database["public"]["Tables"]["artwork_reviews"]["Row"]
+      }
       artwork_access: { Args: Record<never,never>; Returns:boolean }
       finish_derive: {
         Args: { p: Database["public"]["Tables"]["finishes"]["Row"] }

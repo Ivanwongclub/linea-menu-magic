@@ -19,7 +19,7 @@ export function checkCards(data: unknown): Card[] {
   return data;
 }
 
-export default function Catalogue({cards,en=false}:{cards:Card[];en?:boolean}) {
+export default function Catalogue({cards,en=false,action}:{cards:Card[];en?:boolean;action?:(c:Card)=>React.ReactNode}) {
   const [group,setGroup]=useState("");
   const [factory,setFactory]=useState("");
   const [status,setStatus]=useState("");
@@ -55,6 +55,7 @@ export default function Catalogue({cards,en=false}:{cards:Card[];en?:boolean}) {
         <p>{c.subtype} · {(c.bytes/1048576).toFixed(1)} MiB</p>
         <p className={c.status==="狀態衝突"?"warn":""}>{c.status}</p>
         {c.issues.length>0&&<p className="warn">{c.issues.join(" · ")}</p>}
+        {action?.(c)}
         <details><summary>{t("來源","Sources")} × {c.paths.length}</summary>
           {c.paths.map(p=><p key={p}>{p}</p>)}<p>{c.faces.toLocaleString()} triangles</p><code>SHA-256　{c.sha}</code>
         </details>
