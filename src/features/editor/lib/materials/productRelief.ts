@@ -2,14 +2,15 @@ import { DataTexture, LinearFilter, Vector3, type BufferGeometry } from "three";
 
 // Three pairs of orthographic depth maps in the centred product's local frame.
 // This is baked once per model, shared by both views and independent of the camera.
-const N = 384;
+export const PROJECTION_SIZE = 384;
+const N = PROJECTION_SIZE;
 const AREA = N * N;
 
-function project(parts: BufferGeometry[], axis: number, scale: number) {
+export function project(parts: BufferGeometry[], axis: number, scale: number, owners?: Int32Array) {
   const high = new Float32Array(AREA).fill(-Infinity);
   const low = new Float32Array(AREA).fill(Infinity);
   const a = new Vector3(), b = new Vector3(), c = new Vector3();
-  for (const geometry of parts) {
+  for (const [part, geometry] of parts.entries()) {
     const position = geometry.getAttribute("position");
     const index = geometry.index;
     const count = index?.count ?? position.count;
@@ -33,6 +34,7 @@ function project(parts: BufferGeometry[], axis: number, scale: number) {
         if (u < -1e-6 || v < -1e-6 || u + v > 1.000001) continue;
         const z = a.z + u * b.z + v * c.z;
         const k = y * N + x;
+        if (owners && z > high[k]) owners[k] = part;
         high[k] = Math.max(high[k], z);
         low[k] = Math.min(low[k], z);
       }

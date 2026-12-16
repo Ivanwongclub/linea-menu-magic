@@ -4,7 +4,16 @@
  * as face-frame segments. Pure maths, no three.js.
  */
 import { isLogoLayer, logoHeightMm, type Layer } from "./recipe.ts";
-import { logoCorner } from "./handleGeometry.ts";
+// The resize handle stays on +X/+Y. The limiting corner can be any of the four.
+function logoCorner(layer: Extract<Layer, { kind: "logo" }>) {
+  const p = layer.placement;
+  const angle = -p.rotation_deg * RAD;
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const { x, y } = p.centre_mm;
+  const dx = (x * c + y * s < 0 ? -1 : 1) * layer.content.width_mm / 2;
+  const dy = (y * c - x * s < 0 ? -1 : 1) * logoHeightMm(layer) / 2;
+  return { x: x + dx * c - dy * s, y: y + dx * s + dy * c };
+}
 
 export interface LayerDimension {
   kind: "brandingRadius" | "letterHeight" | "edgeMargin" | "logoWidth" | "logoHeight";
@@ -30,7 +39,8 @@ export function edgeMarginMm(layer: Layer, faceRadiusMm: number, reachMm: number
   // 6b R5: a straight layer is measured off its own extent — the 4j formula
   // used the circle radius it wasn't laid out on.
   if (layer.placement.layout === "straight" && reachMm != null) return faceRadiusMm - reachMm;
-  return faceRadiusMm - layer.placement.radius_mm - layer.style.text_size_mm / 2;
+  const p = layer.placement;
+  return faceRadiusMm - Math.hypot(p.centre_mm.x, p.centre_mm.y) - p.radius_mm - Math.abs(p.baseline_offset_mm) - layer.style.text_size_mm / 2;
 }
 
 export function layerDimensions(layer: Layer, faceRadiusMm: number): LayerDimension[] {
@@ -68,9 +78,11 @@ export function layerDimensions(layer: Layer, faceRadiusMm: number): LayerDimens
   // Opposite the text, so the lines never cross the letters they measure.
   const free = p.arc_position_deg + 180;
   const r = p.radius_mm;
+  const offset = Math.hypot(c.x, c.y);
+  const outer = offset ? Math.atan2(c.x, c.y) / RAD : free;
   return [
     { kind: "brandingRadius", valueMm: r, from: at(free, 0), to: at(free, r) },
     { kind: "letterHeight", valueMm: size, from: at(free + HEIGHT_OFFSET_DEG, r - size / 2), to: at(free + HEIGHT_OFFSET_DEG, r + size / 2) },
-    { kind: "edgeMargin", valueMm: edgeMarginMm(layer, faceRadiusMm), from: at(free, r + size / 2), to: at(free, faceRadiusMm) },
+    { kind: "edgeMargin", valueMm: edgeMarginMm(layer, faceRadiusMm), from: at(outer, r + size / 2 + Math.abs(p.baseline_offset_mm)), to: at(outer, faceRadiusMm - offset) },
   ];
 }

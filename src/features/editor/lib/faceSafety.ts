@@ -1,0 +1,114 @@
+import type { BufferGeometry } from "three";
+import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
+import { project, PROJECTION_SIZE as N } from "./materials/productRelief.ts";
+import { glyphOutlines } from "./glyphOutlines.ts";
+import { isLogoLayer, logoHeightMm, type Layer } from "./recipe.ts";
+import { layoutText, type TypefaceMetrics } from "./textLayout.ts";
+import { MIN_EDGE_MARGIN_MM } from "./manufacturing.ts";
+
+export interface KeepOut { x: number; y: number; radius: number }
+const mid = (N - 1) / 2;
+
+// Front projection in the same centred mm frame as the branding meshes.
+// A preview constraint, not a substitute for factory tolerances or approved masks.
+export function analyseFace(parts: BufferGeometry[], extent: number, exclusions: KeepOut[] = []) {
+  if (!Number.isFinite(extent) || extent <= 0) throw new Error("Invalid face scale");
+  const scale = (N - 4) / extent;
+  const owner = new Int32Array(N * N).fill(-1);
+  const [depth] = project(parts, 2, scale, owner);
+  for (const hole of exclusions) {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if ((x - mid - hole.x * scale) ** 2 + (y - mid - hole.y * scale) ** 2 <= (hole.radius * scale) ** 2) {
+        owner[y * N + x] = -1;
+      }
+    }
+  }
+  // Erode across boundaries, part seams, depth steps and steep slopes.
+  // Distances use a conservative square neighbourhood in projected mm.
+  const cells = new Uint16Array(N * N);
+  for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+    const k = y * N + x;
+    if (owner[k] < 0) continue;
+    cells[k] = N;
+    for (const j of [k - N, k + N, k - 1, k + 1]) {
+      if (owner[k] !== owner[j] || Math.abs(depth[k] - depth[j]) > 1) cells[k] = 0;
+    }
+  }
+  for (const d of [1, -1]) {
+    for (let i = N + 1; i < cells.length - N - 1; i++) {
+      const k = d > 0 ? i : cells.length - i - 1;
+      if (cells[k]) cells[k] = Math.min(cells[k], 1 + Math.min(cells[k-d], cells[k-N*d], cells[k-N*d-d], cells[k-N*d+d]));
+    }
+  }
+  return { cells, scale, owner, depth, size: N };
+}
+
+export type FaceMap = ReturnType<typeof analyseFace>;
+export type FaceCheck = (layer: Layer) => boolean | null;
+
+export function placementBoxes(layer: Layer, font?: Font) {
+  if (isLogoLayer(layer)) return [{ ...layer.placement.centre_mm, angle: -layer.placement.rotation_deg * Math.PI / 180,
+    w: layer.content.width_mm, h: logoHeightMm(layer) }];
+  if (!font) return [];
+  return layoutText(font.data as unknown as TypefaceMetrics, layer).flatMap(g => {
+    if (!g.char.trim()) return [];
+    const points = glyphOutlines(font, g.char, layer.style.text_size_mm).flatMap(o => o.outer);
+    if (!points.length) return [];
+    const xs = points.map(p => p.x), ys = points.map(p => p.y);
+    const left = Math.min(...xs), right = Math.max(...xs), bottom = Math.min(...ys), top = Math.max(...ys);
+    const x = (left + right) / 2, y = (bottom + top) / 2;
+    const c = Math.cos(g.rotationZ), s = Math.sin(g.rotationZ);
+    return [{ x: g.x + x*c - y*s, y: g.y + x*s + y*c, angle: g.rotationZ, w: right-left, h: top-bottom }];
+  });
+}
+
+// Check interiors too: a logo can completely cover a hole without a single
+// corner crossing it. Reject disconnected lettering across separate parts.
+export function fitsFace(map: FaceMap, layer: Layer, font?: Font, margin = MIN_EDGE_MARGIN_MM, target?: number) {
+  return boxesFit(map, placementBoxes(layer, font), margin, target);
+}
+
+function boxesFit(map: FaceMap, boxes: ReturnType<typeof placementBoxes>, margin: number, target?: number) {
+  if (!boxes.length) return null;
+  const { scale, cells, owner } = map;
+  let part = target;
+  for (const box of boxes) {
+    const c = Math.cos(box.angle), s = Math.sin(box.angle);
+    const x = mid + box.x * scale, y = mid + box.y * scale;
+    const w = box.w * scale / 2, h = box.h * scale / 2;
+    const dx = Math.abs(c)*w + Math.abs(s)*h, dy = Math.abs(s)*w + Math.abs(c)*h;
+    if (!(x >= dx && y >= dy && x + dx < N && y + dy < N)) return false;
+    for (let j = Math.floor(y-dy); j <= Math.ceil(y+dy); j++) {
+      for (let i = Math.floor(x-dx); i <= Math.ceil(x+dx); i++) {
+        if (Math.abs((i-x)*c+(j-y)*s) > w+.71 || Math.abs((j-y)*c-(i-x)*s) > h+.71) continue;
+        const k = j*N+i;
+        part ??= owner[k];
+        if (part < 0 || owner[k] !== part || !(cells[k] > margin*scale)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Search near the requested centre before trying larger displacements.
+// Never silently shrink a design, jump to another font or change its path.
+export function suggestCentre(map: FaceMap, layer: Layer, font?: Font, margin = MIN_EDGE_MARGIN_MM, target?: number) {
+  const boxes = placementBoxes(layer, font);
+  if (!boxes.length) return null;
+  const centre = layer.placement.centre_mm;
+  const step = N / map.scale / 64;
+  const clamp = (value: number) => Math.max(-mid/map.scale, Math.min(mid/map.scale, value));
+  for (let ring = 0; ring <= 64; ring++) {
+    for (let j = 0; j <= 2*ring; j++) {
+      const i = j % 2 ? (j+1)/2 : -j/2;
+      for (const [x, y] of [[i, ring], [i, -ring], [ring, i], [-ring, i]]) {
+        const dx = x*step + clamp(centre.x) - centre.x;
+        const dy = y*step + clamp(centre.y) - centre.y;
+        if (boxesFit(map, boxes.map(b => ({ ...b, x: b.x+dx, y: b.y+dy })), margin, target)) {
+          return { x: centre.x+dx, y: centre.y+dy };
+        }
+      }
+    }
+  }
+  return null;
+}

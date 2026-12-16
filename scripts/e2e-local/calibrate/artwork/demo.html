@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-HK"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WINC · 3D 表面排版</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1180px;padding:24px;color:#262c2a;background:#f6f5f0;font:15px/1.55 system-ui,sans-serif}
+header,nav,label,footer{display:flex;gap:10px;align-items:center;justify-content:space-between}
+header{margin-bottom:20px}small{font-weight:650;letter-spacing:.12em;color:#875132}h1{font-size:28px;margin:4px 0}
+main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px}aside,article{border-radius:18px;background:white;padding:18px;min-width:0}
+article{background:#eae9e4;display:flex;flex-direction:column;justify-content:space-between}aside>*{margin:0 0 13px}
+button,input,select{font:inherit;accent-color:#216351;min-width:0}button,select,input[type=text]{background:white;border:1px solid #d2d5cf;padding:8px 12px;border-radius:9px;color:inherit}
+button,select{cursor:pointer}button:hover{border-color:#216351}button[aria-pressed=true],#fit{color:white;background:#174c41;border-color:#174c41}
+#stage{width:min(100%,64vh);margin:auto;aspect-ratio:1;position:relative;touch-action:none;cursor:crosshair}canvas,svg{width:100%;height:100%;position:absolute;inset:0}
+#mask{opacity:.32;pointer-events:none}nav button{flex:1;white-space:nowrap}aside select,input[type=text]{width:100%}aside nav{gap:5px}
+label{font-size:14px;font-weight:600}output{font-variant-numeric:tabular-nums;color:#24614d}input[type=range]{width:100%;margin:3px 0 10px}p,footer{font-size:13px;color:#586560}p{margin:8px 0}#feedback{background:#e0eee7;padding:11px;border-radius:8px;color:#18493b}#feedback.bad{background:#fee7d7;color:#8f3019}footer{flex-wrap:wrap;padding:4px 0}#info{max-width:650px}
+@media(max-width:820px){header{align-items:flex-start;flex-direction:column}main{display:block}body{padding:12px}article,aside{padding:12px;margin-bottom:12px}button{padding:7px;font-size:13px}#stage{width:min(100%,44vh)}}
+</style>
+<header><div><small>WINC　 /　 3D EDITOR</small><h1>表面排版測試</h1></div>
+<nav id="products"><button>四孔鈕</button><button>長方金屬牌</button><button>MO05 拉片</button></nav></header>
+<main><article>
+<nav><strong id="title"></strong><label><input type="checkbox" id="show" checked>顯示可用區</label></nav>
+<div id="stage"><canvas id="view"></canvas><canvas id="mask"></canvas><svg id="ink" viewBox="-0.62 -0.62 1.24 1.24"></svg></div>
+<footer><span>按住拖動文字或圖案　·　綠色為可用區</span><span id="coords"></span></footer></article>
+<aside>
+<nav><button id="old">舊版模擬</button><button id="now">新版限制</button></nav>
+<label for="finish">金屬表面</label><select id="finish"></select>
+<nav><button id="straight">直排</button><button id="circle">弧字</button><button id="logo">Logo</button></nav>
+<input id="text" aria-label="文字" type="text" value="WINC" maxlength="20">
+<label for="size">產品最長邊<output id="mm"></output></label><input type="range" id="size" step="0.01">
+<label for="height">字高 / 圖案高度<output id="h"></output></label><input type="range" id="height" min=".5" max="6" step=".05">
+<label for="angle">旋轉 / 弧線位置<output id="deg"></output></label><input type="range" id="angle" min="-180" max="180">
+<nav><button id="test">試越界</button><button id="fit">尋找位置</button><button id="reset">重設</button></nav>
+<div role="status" id="feedback"></div>
+<p>正面投影預覽，保留 0.5 mm 緩衝。工廠規格待確認。舊版模擬可自由移動的情況。</p>
+</aside></main><p id="info"></p><!-- app --></html>

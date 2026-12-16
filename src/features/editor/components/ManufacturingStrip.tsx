@@ -39,10 +39,12 @@ function useManufacturingVerdict(layers: Layer[], process: ProcessThresholds | n
   const zones = useEditorStore(selectZones);
   const overlaps = useEditorStore(selectZoneOverlaps);
 
+  const faceCheck = useEditorStore(s => s.faceCheck);
+  const outside = useMemo(() => layers.filter(l => l.visible && faceCheck?.(l) === false), [layers, faceCheck]);
   const lines = manufacturingWarnings(
     layers.map((layer) => ({ layer, strokeMm: strokes[layer.id]?.strokeMm ?? null, reachMm: strokes[layer.id]?.reachMm ?? null })),
     process,
-    modelSizeMm != null ? modelSizeMm / 2 : null,
+    !faceCheck && modelSizeMm != null ? modelSizeMm / 2 : null,
     printProcess,
   );
   const warnings = lines.filter((line) => line.severity === "warning");
@@ -53,7 +55,8 @@ function useManufacturingVerdict(layers: Layer[], process: ProcessThresholds | n
     lines,
     overlaps,
     zoneName: (index: number) => zones[index]?.name ?? "",
-    count: warnings.length + overlaps.length,
+    outside,
+    count: warnings.length + overlaps.length + outside.length,
     processName: process ? lower(process.name) : "",
     printProcessName: printProcess ? lower(printProcess.name) : "",
     // A threshold that isn't set is not a pass: the check simply can't be
@@ -87,6 +90,11 @@ export function ManufacturingLines({ layers, process }: ManufacturingStripProps)
             process: line.kind === "stroke" && line.key === "editor.manufacturing.printStroke" ? verdict.printProcessName : verdict.processName,
             colour: line.colour ?? "",
           })}
+        </p>
+      ))}
+      {verdict.outside.map(layer => (
+        <p key={layer.id} data-testid="manufacturing-warning" data-kind="face" data-layer-id={layer.id}>
+          {t("editor.manufacturing.face")}
         </p>
       ))}
       {verdict.overlaps.map(([first, second]) => (
@@ -148,7 +156,7 @@ export function ManufacturingStrip({ layers, process }: ManufacturingStripProps)
           className={cn("flex items-center gap-1 tabular-nums", verdict.count > 0 ? "text-foreground" : "text-muted-foreground")}
         >
           {verdict.count > 0 && <TriangleAlert className="h-3 w-3" strokeWidth={1.5} />}
-          {verdict.count > 0 ? verdict.count : t("editor.manufacturing.clear")}
+          {verdict.count > 0 ? verdict.count : layers.length ? t("editor.manufacturing.preview") : t("editor.manufacturing.clear")}
         </span>
         <ChevronUp className={cn("ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform", !showsLines && "rotate-180")} strokeWidth={1.5} />
       </button>

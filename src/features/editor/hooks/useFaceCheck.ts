@@ -1,0 +1,51 @@
+import { buttonKeepOuts, type placementFixture } from "../lib/placementFixtures";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { Mesh, type Object3D } from "three";
+import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
+import { loadBundledFont } from "../lib/fonts";
+import { analyseFace, fitsFace, suggestCentre, type FaceCheck } from "../lib/faceSafety";
+import { useEditorStore } from "../store/useEditorStore";
+import type { Layer } from "../lib/recipe";
+
+export function productGeometry(model: Object3D, mesh: Mesh) {
+  model.updateMatrix();
+  mesh.updateMatrix();
+  return mesh.geometry.clone().applyMatrix4(mesh.matrix).applyMatrix4(model.matrix);
+}
+
+export function useFaceCheck(model: Object3D, extent: number, hidden: number[], layers: Layer[], enabled: boolean, fixture: ReturnType<typeof placementFixture>) {
+  const active = enabled && layers.length > 0 && extent > 0;
+  const analysis = useMemo(() => {
+    if (!active) return null;
+    const parts = model.children.flatMap((child, i) =>
+      child instanceof Mesh && !hidden.includes(i) ? [productGeometry(model, child)] : []);
+    try {
+      const map = analyseFace(parts, extent, fixture === "button" ? buttonKeepOuts(extent) : []);
+      // The audited MO05 pull is part 0. A hidden shell must not unlock its hinge.
+      const target = fixture === "pull" ? (hidden.includes(0) ? -1 : 0) : undefined;
+      return { map, target };
+    }
+    finally { parts.forEach(g => g.dispose()); }
+  }, [model, extent, hidden, active, fixture]);
+  const keys = [...new Set(layers.flatMap(l => l.kind === "text" ? [l.content.font.key] : []))].sort().join("|");
+  const [fonts, setFonts] = useState<Record<string, Font>>({});
+  useEffect(() => {
+    let stale = false;
+    if (active && keys) for (const key of keys.split("|")) {
+      loadBundledFont(key).then(font => {
+        if (!stale) setFonts(old => ({ ...old, [key]: font }));
+      }, () => undefined);
+    }
+    return () => { stale = true; };
+  }, [keys, active]);
+  useLayoutEffect(() => {
+    if (!analysis) return;
+    const { map, target } = analysis;
+    const faceCheck: FaceCheck = layer => fitsFace(map, layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, undefined, target);
+    useEditorStore.setState({ faceCheck, suggestPlacement: layer =>
+      suggestCentre(map, layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, undefined, target) });
+    return () => {
+      if (useEditorStore.getState().faceCheck === faceCheck) useEditorStore.setState({ faceCheck: null, suggestPlacement: null, faceBlocked: false });
+    };
+  }, [analysis, fonts]);
+}

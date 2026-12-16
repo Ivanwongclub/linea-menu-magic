@@ -1,3 +1,4 @@
+import { finishNames, type FinishPreview } from "../lib/materials/approvedPreview";
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useLoader } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
@@ -272,7 +273,27 @@ export function EditorViewport({
   const originalLettering = useEditorStore((s) => s.recipe.view.original_lettering === true);
 
   const setModelAppearance = useEditorStore(s => s.setModelAppearanceMode);
+  const [trial, setTrial] = useState<FinishPreview>();
+  useEffect(() => setTrial(undefined), [url]);
+  const preview = trial?.url === url && !alternate && searchParams.get("calibration") !== "1" ? trial : undefined;
+  const faceCheck = useEditorStore(s => s.faceCheck);
+  const blocked = useEditorStore(s => s.faceBlocked);
+  const outside = useMemo(() => layers.filter(l => l.visible && faceCheck?.(l) === false), [layers, faceCheck]);
+  const en = language === "en";
+  const fitFirst = () => {
+    const store = useEditorStore.getState();
+    const centre = store.suggestPlacement?.(outside[0]);
+    if (!centre) return toast.error(en ? "No fit found. Reduce the size or shorten the text." : "未找到合適位置，請縮小圖案或縮短文字。");
+    store.beginDrag();
+    store.updateLayer(outside[0].id, { placement: { centre_mm: centre } });
+    store.endDrag();
+  };
+  const notice = outside.length
+    ? (en ? "Outside usable face • adjust position or size" : "超出可用表面 · 請調整位置或大小")
+    : blocked ? (en ? "Stopped at face boundary" : "已阻止超出可用範圍") : "";
   const partsReport = useEditorStore((s) => s.partsReport);
+  const sharedPolo = !localModel && partsReport?.fixture === "polo" && exportName !== "BTN-POLO-001";
+  const prototype = localModel && (partsReport?.fixture === "button" || partsReport?.fixture === "plate");
   const viewHiddenGroups = hiddenGroupsForView(partsReport?.groups.map((group) => group.index) ?? [], hiddenGroups, isolatedPartIndex);
   const isolatedPart = isolatedPartIndex == null ? null : partsReport?.groups.find((group) => group.index === isolatedPartIndex) ?? null;
   const modelAppearanceMode = useEditorStore(s => s.recipe.view.model_appearance_mode);
@@ -319,7 +340,7 @@ export function EditorViewport({
 
   const downloadDesign = useCallback(async () => {
     const root = exportContentRef.current;
-    if (!root || !exportFormat) return;
+    if (!root || !exportFormat || outside.length || preview) return;
     const selection = exportScope === "selection" ? selectedExportItems : undefined;
     if (exportScope === "selection" && (selectedExportUnsupported || !selection?.length)) return;
     setExporting(true);
@@ -338,7 +359,7 @@ export function EditorViewport({
     } finally {
       setExporting(false);
     }
-  }, [exportFormat, exportName, exportScope, localModel?.name, modelStoragePath, selectedExportItems, selectedExportUnsupported, t]);
+  }, [outside.length, preview, exportFormat, exportName, exportScope, localModel?.name, modelStoragePath, selectedExportItems, selectedExportUnsupported, t]);
   const downloadViewportImage = useCallback(async () => {
     const canvas = viewportElementRef.current?.querySelector("canvas");
     const root = exportContentRef.current;
@@ -417,7 +438,7 @@ export function EditorViewport({
         ? "flex shrink-0 justify-end gap-2 border-t border-border bg-background px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]"
         : "flex shrink-0 justify-end gap-2 border-t border-border bg-background p-3 pt-2"}>
         <button type="button" className="px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground" onClick={() => setExportPanelOpen(false)}>{t("editor.export.cancel")}</button>
-        <button type="button" data-testid="design-export-download" disabled={exporting || !exportContentRef.current || (exportScope === "selection" && (selectedExportUnsupported || selectedExportItems.length === 0))}
+        <button type="button" data-testid="design-export-download" disabled={!!preview || !!outside.length || exporting || !exportContentRef.current || (exportScope === "selection" && (selectedExportUnsupported || selectedExportItems.length === 0))}
           className="border border-foreground bg-foreground px-2.5 py-1.5 text-xs text-background disabled:opacity-50"
           onClick={() => void downloadDesign()}>{exporting ? t("editor.export.working") : t("editor.export.download")}</button>
       </div>
@@ -725,6 +746,7 @@ export function EditorViewport({
           <ViewportBackground />
           <CameraReport />
           <EditorModel
+            finishPreview={preview}
             key={url}
             url={url}
             sourceName={sourceName}
@@ -796,6 +818,34 @@ export function EditorViewport({
       )}
       {showEditingGuides && ruler && rulerMeasurements && (
         <RulerLabels measurements={rulerMeasurements} sizeLigne={sizeLigne} sizeLabel={sizeLabel} labels={rulerLabels} layer={selectedLayer} partBounds={selectedPartBounds} relief={selectedRelief} />
+      )}
+      {!calibration && !alternate && !!partsReport?.groups.length && (
+        <div className="absolute bottom-3 left-16 z-20 max-w-[70%] text-xs">
+          {prototype && <p className="bg-amber-100 p-2 text-amber-950">{partsReport.fixture === "button"
+            ? (en ? "24 mm prototype · simulated holes" : "24 mm 原型 · 模擬孔位")
+            : (en ? "32 mm prototype" : "32 mm 原型")}</p>}
+          {sharedPolo && <p className="bg-amber-100 p-2 text-amber-950">{en ? "Shared Polo model · confirm SKU before production" : "共用 Polo 模型 · 生產前請核對產品"}</p>}
+          {notice && <div role="status" className="mb-1 bg-amber-100 p-2 text-amber-950">{notice}
+            {!!outside.length && <button className="ml-2 underline" type="button" onClick={fitFirst}>{en ? "Find fit" : "尋找位置"}</button>}
+          </div>}
+          <details className="max-w-64 border border-border bg-background/95 p-2">
+            <summary className="cursor-pointer">{preview ? preview.name : en ? "WINC · Metal preview" : "WINC · 金屬預覽"}</summary>
+            <p className="mt-2">{en ? "0.5 mm preview · verify factory limits" : "0.5 mm 預覽 · 工廠規格待確認"}</p>
+            <p className="my-2">{en ? "Select a metal part only. Preview is not saved. Reset to export." : "只選金屬部件。試色不會儲存，請先還原再匯出。"}</p>
+            <select className="w-full bg-background" aria-label={en ? "Metal part" : "金屬部件"} value={preview?.part ?? ""}
+              onChange={e => setTrial(e.target.value === "" ? undefined : { url, part: Number(e.target.value), name: preview?.name ?? finishNames[0] })}>
+              <option value="">{en ? "Choose metal part" : "選擇金屬部件"}</option>
+              {partsReport.groups.map((g, i) => <option key={i} value={i} disabled={!g.visible}>{i+1} · {g.name}</option>)}
+            </select>
+            {preview && <>
+              <select className="my-2 w-full bg-background" aria-label="WINC Finish" value={preview.name}
+                onChange={e => setTrial({ ...preview, name: e.target.value })}>
+                {finishNames.map(name => <option key={name}>{name}</option>)}
+              </select>
+              <button type="button" onClick={() => setTrial(undefined)}>{en ? "Reset" : "還原"}</button>
+            </>}
+          </details>
+        </div>
       )}
       {!calibration && !alternate && <EditorToolbox />}
       {(eyedropperArmed || paintBucketArmed || eraserArmed) && <style>{`[data-testid="editor-viewport"], [data-testid="editor-viewport"] canvas { cursor: ${eyedropperArmed ? eyedropperCursor : paintBucketArmed ? bucketCursor : eraserCursor} !important; }`}</style>}

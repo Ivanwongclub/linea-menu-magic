@@ -1,3 +1,4 @@
+import type { FaceCheck } from "../lib/faceSafety.ts";
 import { create } from "zustand";
 import { applyLayerPatch, applyLayerStyle, copyLayerStyle, emptyRecipe, mirroredLayer, scaleLayers, type CustomColour, type DraftRecipe, type Layer, type LayerPatch, type Zone } from "../lib/recipe.ts";
 import { renamePartName } from "../lib/partNames.ts";
@@ -151,6 +152,9 @@ interface EditorState {
    * E2 U10 because the manufacturing strip left the viewport column for the
    * bottom of the workspace and still needs the edge-margin reference.
    */
+  suggestPlacement: ((layer: Layer) => { x: number; y: number } | null) | null;
+  faceCheck: FaceCheck | null;
+  faceBlocked: boolean;
   modelSizeMm: number | null;
   /** Phase 6b R1: the model's own parts, as the scene reports them. Runtime only. */
   partsReport: PartsReport | null;
@@ -406,6 +410,9 @@ function releaseMaterialOverride(materials: ModelMaterialOverride | null) {
 }
 const resetModelState = {
   modelFrame: null,
+  suggestPlacement: null,
+  faceCheck: null,
+  faceBlocked: false,
   modelSizeMm: null,
   partsReport: null,
   previewHiddenParts: [],
@@ -493,6 +500,9 @@ export const useEditorStore = create<EditorState>((set) => ({
   dragging: false,
   flushSeq: 0,
   modelFrame: null,
+  suggestPlacement: null,
+  faceCheck: null,
+  faceBlocked: false,
   modelSizeMm: null,
   partsReport: null,
   previewHiddenParts: [],
@@ -622,7 +632,16 @@ export const useEditorStore = create<EditorState>((set) => ({
       };
     }),
   updateLayer: (id, patch) =>
-    set((s) => ({ recipe: { ...s.recipe, layers: s.recipe.layers.map((l) => (l.id === id ? applyLayerPatch(l, patch) : l)) } })),
+    set((s) => {
+      const old = s.recipe.layers.find(l => l.id === id);
+      if (!old) return s;
+      const next = applyLayerPatch(old, patch);
+      // Keep text editable and let invalid imported drafts be repaired. Once
+      // fitted, movement, rotation and size edits must remain on the face.
+      if (s.faceCheck && (patch.placement || patch.style || (patch.content && "width_mm" in patch.content))
+          && s.faceCheck(next) === false && s.faceCheck(old) === true) return { faceBlocked: true };
+      return { faceBlocked: false, recipe: { ...s.recipe, layers: s.recipe.layers.map(l => l === old ? next : l) } };
+    }),
   copyPartStyle: (index) =>
     set((s) => {
       const group = s.partsReport?.groups.find((part) => part.index === index);

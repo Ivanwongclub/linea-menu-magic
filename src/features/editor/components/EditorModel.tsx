@@ -1,3 +1,6 @@
+import { placementFixture } from "../lib/placementFixtures";
+import { useFaceCheck, productGeometry } from "../hooks/useFaceCheck";
+import { previewMetal, type FinishPreview } from "../lib/materials/approvedPreview";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useLoader, useThree, type ThreeEvent } from "@react-three/fiber";
 import { ContactShadows } from "@react-three/drei";
@@ -36,6 +39,7 @@ import { DESIGN_EXPORT_ROOT_NAME, EXPORT_EXCLUDE_USER_DATA_KEY, EXPORT_PART_ID_U
 
 interface EditorModelProps {
   url: string;
+  finishPreview?: FinishPreview;
   /** Original filename or storage path — blob URLs have no extension. */
   sourceName?: string | null;
   /** `products.model_scale_factor` — mm per raw OBJ unit at the reference variant (E1 collision 1). */
@@ -114,6 +118,7 @@ export function EditorModel(props: EditorModelProps) {
 export type PartBoundsMm = { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number };
 
 export interface PartsReport {
+  fixture?: ReturnType<typeof placementFixture>;
   groups: (PartIdentity & { name: string; faces: number; visible: boolean; bounds: PartBoundsMm; materials?: ReturnType<typeof describeSourceMaterials>; renderedMaterials?: ReturnType<typeof describeSourceMaterials> })[];
   hasSourceAppearance?: boolean;
   materialWarnings?: string[];
@@ -167,6 +172,7 @@ export function EditorModelScene({
   calibration,
   url,
   sourceName,
+  finishPreview,
   scaleFactor,
   variantScale,
   sizePrimaryMm,
@@ -222,7 +228,7 @@ export function EditorModelScene({
 
   // Geometry prep is per loaded file: smooth normals where missing, then the
   // rotation that brings the decorated face to +Z.
-  const { prepared, parts } = useMemo(() => {
+  const { prepared, parts, placement } = useMemo(() => {
     const group = source.clone(true);
     const meshes = group.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
     for (const mesh of meshes) {
@@ -246,7 +252,7 @@ export function EditorModelScene({
       }
       for (const { mesh } of parts) group.add(mesh);
     }
-    return { prepared: group, parts };
+    return { prepared: group, parts, placement: placementFixture(meshes.map(m => m.geometry)) } as const;
   }, [source, url, sourceName, localModel?.name, localModel?.hasSourceAppearance]);
   useEffect(() => () => prepared.traverse((child) => {
     if ((child as THREE.Mesh).isMesh) (child as THREE.Mesh).geometry.dispose();
@@ -261,13 +267,16 @@ export function EditorModelScene({
     // variant's product-size change (collision 3).
     const rawBox = new THREE.Box3().setFromObject(clone, true);
     const rawSize = rawBox.getSize(new THREE.Vector3());
-    const scale = scaleFactor * variantScale;
+    // These two bundled prototypes are unitless. Use the same demonstration
+    // dimensions as the comparison page, without modifying the source OBJ.
+    const demoSize = localModel && (placement === "button" ? 24 : placement === "plate" ? 32 : null);
+    const scale = demoSize ? demoSize / Math.max(rawSize.x, rawSize.y) : scaleFactor * variantScale;
     clone.scale.setScalar(scale);
 
     const scaledBox = new THREE.Box3().setFromObject(clone, true);
     clone.position.sub(scaledBox.getCenter(new THREE.Vector3()));
     return { model: clone, renderedSizeMm: Math.max(rawSize.x, rawSize.y) * scale };
-  }, [prepared, scaleFactor, variantScale]);
+  }, [prepared, scaleFactor, variantScale, localModel, placement]);
 
   const gradientBounds = useMemo(() => gradientBoundsFor(new THREE.Box3().setFromObject(model)), [model]);
   const partGradientBounds = useMemo(() => model.children.map(child => gradientBoundsFor(new THREE.Box3().setFromObject(child))), [model]);
@@ -380,6 +389,28 @@ export function EditorModelScene({
       }
     });
   }, [model, material, preserveSource, sourceMaterials, partMaterials, baseOpacity]);
+  useFaceCheck(model, renderedSizeMm, hiddenIndices, layers, !calibration && primaryParts, placement);
+  useLayoutEffect(() => {
+    if (!finishPreview || finishPreview.url !== url || calibration || !primaryParts) return;
+    const mesh = model.children[finishPreview.part];
+    if (!(mesh instanceof THREE.Mesh) || !(renderedSizeMm > 0)) return;
+    const geometry = productGeometry(model, mesh);
+    if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
+    const pass = previewMetal(finishPreview.name, [geometry], renderedSizeMm);
+    const previous = mesh.material;
+    mesh.geometry.setAttribute("g1ProductMm", geometry.getAttribute("position"));
+    mesh.geometry.setAttribute("g1ProductNormal", geometry.getAttribute("normal"));
+    applyModelOpacity(pass.material, baseOpacity);
+    mesh.material = pass.material;
+    return () => {
+      if (mesh.material === pass.material) mesh.material = previous;
+      mesh.geometry.deleteAttribute("g1ProductMm");
+      mesh.geometry.deleteAttribute("g1ProductNormal");
+      geometry.dispose();
+      pass.dispose();
+    };
+  }, [finishPreview, url, calibration, primaryParts, model, renderedSizeMm, material, preserveSource, sourceMaterials, partMaterials, baseOpacity]);
+
   const prepareCalibration = fixture?.recipe && isMetal && !preserveSource && !baseColourHex
     && !zones?.length && !zoneStyles?.length && !layers.length ? fixture.prepare : undefined;
   const calibrationSurfaces = useMemo(() => {
@@ -506,6 +537,7 @@ export function EditorModelScene({
     });
     const box = new THREE.Box3().setFromObject(model);
     onPartsReport?.({
+      fixture: placement,
       bounds: { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z },
       groups: meshes.map((mesh, index) => {
         const partBox = new THREE.Box3().setFromObject(mesh);
@@ -528,7 +560,7 @@ export function EditorModelScene({
       overlaps,
       totalFaces: total,
     });
-  }, [model, faceData, parts, zoneRuns, zones, hiddenIndices, onPartsReport, authoredMaterials, source, material, sourceMaterials, preserveSource, localModel?.warnings, materialOverride, partMaterials]);
+  }, [model, faceData, placement, parts, zoneRuns, zones, hiddenIndices, onPartsReport, authoredMaterials, source, material, sourceMaterials, preserveSource, localModel?.warnings, materialOverride, partMaterials]);
 
   /**
    * The occlusion bake, in its worker (6b R4): once per file, hidden set and

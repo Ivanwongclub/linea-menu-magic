@@ -104,6 +104,7 @@ export function EditorPanel({
   const setBaseColour = useEditorStore((s) => s.setBaseColour);
   const selectedVariant = selectedSizeVariant !== undefined ? selectedSizeVariant : product.size_variants.find((v) => v.id === sizeVariantId) ?? null;
   const local = !!localModelName;
+  const fixture = useEditorStore(s => s.partsReport?.fixture);
   const isMetal = appearanceMode ? appearanceMode === "finish" : product.is_metal;
   const sourceAvailable = useEditorStore((s) => !!s.partsReport?.hasSourceAppearance);
   const sourceColour = useEditorStore((s) => s.partsReport?.groups[0]?.materials?.[0]?.colour);
@@ -158,7 +159,7 @@ export function EditorPanel({
           <div className="space-y-0.5">
             <p className="text-sm font-medium text-foreground" data-testid="active-model-name">{localModelName ?? product.name}</p>
             {local ? (
-              <p className="text-xs text-muted-foreground">{t("editor.viewport.localModelUnits")}</p>
+              <p className="text-xs text-muted-foreground">{fixture === "button" || fixture === "plate" ? (fixture === "button" ? "24 mm" : "32 mm") + " · " + t("editor.manufacturing.preview") : t("editor.viewport.localModelUnits")}</p>
             ) : (
               <p className="text-xs text-muted-foreground font-mono">{product.item_code}</p>
             )}

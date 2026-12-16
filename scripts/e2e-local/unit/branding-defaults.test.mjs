@@ -90,7 +90,7 @@ test("an arc over most of the circle: cw at the widest cluster of glyphs (4d rul
   assert.equal(largestCluster(clusters).count, 7);
 });
 
-test("ruler dimensions: radius, letter height, edge margin = face radius − radius − size / 2", () => {
+test("ruler dimensions: radius, letter height, edge margin includes recovered centre displacement", () => {
   const layer = newTextLayer("l", 10.8, "POLO", recoveredDefaults(reference, transform, 0.72, []));
   const dims = layerDimensions(layer, 5.4);
   assert.deepEqual(
@@ -99,7 +99,7 @@ test("ruler dimensions: radius, letter height, edge margin = face radius − rad
   );
   close(dims[0].valueMm, layer.placement.radius_mm, 1e-9, "radius");
   close(dims[1].valueMm, layer.style.text_size_mm, 1e-9, "letter height");
-  close(dims[2].valueMm, 5.4 - layer.placement.radius_mm - layer.style.text_size_mm / 2, 1e-9, "edge margin");
+  close(dims[2].valueMm, 5.4 - Math.hypot(layer.placement.centre_mm.x, layer.placement.centre_mm.y) - layer.placement.radius_mm - layer.style.text_size_mm / 2, 1e-9, "edge margin");
   close(edgeMarginMm(layer, 5.4), dims[2].valueMm, 1e-12, "same formula");
   // Every dimension is drawn clear of the text it measures.
   for (const d of dims) {
