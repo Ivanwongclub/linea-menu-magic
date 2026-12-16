@@ -1,14 +1,10 @@
+import {viewer} from "../../editor/lib/artworkViewer";
 import {useEffect,useRef,useState} from "react";
 import * as T from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { parseObjSurfaceParts } from "../../editor/lib/objSurfaceParts";
 import { decoratedFaceRotation } from "../../editor/lib/prepareModel";
-import { productRelief } from "../../editor/lib/materials/productRelief";
-import { compilePreviewFinish } from "../../editor/lib/materials/approvedPreview";
-import { buildStudioScene,BALANCED_CALIBRATION_STUDIO } from "../../editor/lib/studioEnvironment";
-import { GL_SETTINGS } from "../../editor/lib/renderSettings";
 import {digest,LIMIT} from "./intake";
 import type { Card } from "./Catalogue";
 
@@ -58,54 +54,6 @@ async function geometry(card:Card, buffer:ArrayBuffer) {
   used.forEach(g=>g.dispose());
   if(!parts.length)throw Error("No surfaces");
   return parts;
-}
-
-function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[]){
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,stencil:true});
-  Object.assign(renderer,GL_SETTINGS);
-  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
-  const scene=new T.Scene();
-  const camera=new T.OrthographicCamera(-20,20,20,-20,0.1,300);
-  camera.position.set(30,21,90);
-  const controls=new OrbitControls(camera,canvas);
-  controls.enablePan=false;
-  controls.minZoom=.45;controls.maxZoom=4;
-  controls.update();controls.saveState();
-  const studio=buildStudioScene(BALANCED_CALIBRATION_STUDIO);
-  const pmrem=new T.PMREMGenerator(renderer);
-  const env=pmrem.fromScene(studio,.02,.1,500);
-  scene.environment=env.texture;
-  pmrem.dispose();
-  studio.traverse(obj=>{
-    if(obj instanceof T.Mesh){obj.geometry.dispose();[obj.material].flat().forEach(m=>m.dispose());}
-  });
-  const render=()=>renderer.render(scene,camera);
-  const resize=()=>{
-    const w=canvas.clientWidth,h=canvas.clientHeight;
-    if(!w||!h)return;
-    const ratio=w/h;
-    camera.right=17*Math.max(1,ratio);camera.left=-camera.right;
-    camera.top=17*Math.max(1,1/ratio);camera.bottom=-camera.top;
-    camera.updateProjectionMatrix();renderer.setSize(w,h,false);render();
-  };
-  const observer=new ResizeObserver(resize);
-  observer.observe(canvas);
-  controls.addEventListener("change",render);
-  const relief=productRelief(parts,24);
-  let material:ReturnType<typeof compilePreviewFinish>;
-  return {
-    apply(name:string){
-      const next=compilePreviewFinish(name,relief);
-      scene.clear();material?.dispose();material=next;
-      for(const g of parts)scene.add(new T.Mesh(g,next));
-      resize();
-    },
-    reset:()=>controls.reset(),
-    dispose(){
-      observer.disconnect();controls.dispose();material?.dispose();relief.texture.dispose();
-      parts.forEach(g=>g.dispose());env.dispose();renderer.dispose();
-    }
-  };
 }
 
 export default function ModelView({card,load,finish,en,onReady}:{

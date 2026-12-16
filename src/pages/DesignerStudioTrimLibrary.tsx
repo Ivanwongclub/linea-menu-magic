@@ -58,6 +58,7 @@ const DesignerStudioTrimLibrary = () => {
             </p>
           </div>
           <div className="flex gap-3 shrink-0">
+            <Link to="/designer-studio/editor/new?artwork=030"><Button variant="outline">3D Artwork</Button></Link>
             {session ? (
               <Link to="/designer-studio/workspace?tab=library">
                 <Button size="sm" className="tracking-[0.05em] text-xs px-6 capitalize">

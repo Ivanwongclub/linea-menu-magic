@@ -1,0 +1,68 @@
+import * as T from "three";
+import { decoratedFaceRotation } from "./prepareModel";
+
+export type DisplayModel={
+  id:string;key:string;category:string;kind:"obj"|"stl"|"glb";missing:number;
+  layers:number[];parents:number[];points:number[];chunks:string[];faces:number;
+};
+
+export async function catalogue(signal:AbortSignal):Promise<DisplayModel[]>{
+  const response=await fetch("/display/index.json",{signal});
+  if(!response.ok)throw Error("Catalogue");
+  return response.json();
+}
+
+// Each record holds three original vertices and either a facet normal or
+// three vertex normals. There are no source file headers or material paths.
+export async function loadDisplay(model:DisplayModel,signal:AbortSignal,progress:(n:number)=>void){
+  const group=new T.Group();
+  const parts:T.BufferGeometry[]=[];
+  let count=0;
+  const mat=new T.MeshBasicMaterial();
+  try{
+    for(const hash of model.chunks){
+      if(!/^[0-9a-f]{64}$/.test(hash))throw Error("Invalid chunk");
+      const res=await fetch("/display/"+hash+".gz",{signal});
+      if(!res.ok)throw Error("Missing geometry");
+      const bytes=await res.arrayBuffer();
+      const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+      if(Array.from(digest,n=>n.toString(16).padStart(2,"0")).join("")!==hash)throw Error("Checksum");
+      const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+      const data=new Float32Array(await new Response(stream).arrayBuffer());
+      signal.throwIfAborted();
+      const stride=model.kind==="stl"?12:18;
+      if(data.length%stride)throw Error("Incomplete geometry");
+      const position=new Float32Array(data.length/stride*9);
+      const normal=new Float32Array(position.length);
+      for(let i=0,j=0;i<data.length;i+=stride,j+=9){
+        for(let k=0;k<9;k++){
+          position[j+k]=data[i+k];
+          normal[j+k]=data[i+9+k%(stride-9)];
+        }
+      }
+      const g=new T.BufferGeometry();
+      g.setAttribute("position",new T.BufferAttribute(position,3));
+      g.setAttribute("normal",new T.BufferAttribute(normal,3));
+      parts.push(g);
+      group.add(new T.Mesh(g,mat));
+      count+=data.length/stride;
+      progress(count/model.faces);
+    }
+    if(count!==model.faces||model.layers.reduce((a,b)=>a+b,0)!==count||model.layers.some(x=>x<=0))throw Error("Invalid ranges");
+    group.quaternion.copy(decoratedFaceRotation(group));
+    const box=new T.Box3().setFromObject(group,true);
+    const scale=24/Math.max(...box.getSize(new T.Vector3()).toArray());
+    group.scale.setScalar(scale);
+    group.position.copy(box.getCenter(new T.Vector3())).multiplyScalar(-scale);
+    group.updateMatrix();
+    for(const g of parts){
+      g.applyMatrix4(group.matrix);
+      g.setAttribute("g1ProductMm",g.attributes.position);
+      g.setAttribute("g1ProductNormal",g.attributes.normal);
+    }
+    return parts;
+  }catch(error){
+    parts.forEach(g=>g.dispose());
+    throw error;
+  }finally{mat.dispose();}
+}

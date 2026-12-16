@@ -1,6 +1,8 @@
 import { useEffect,useRef,useState } from "react";
 import { finishNames } from "../../editor/lib/materials/approvedPreview";
 import Catalogue,{type Card} from "./Catalogue";
+import {digest} from "./intake";
+import {catalogue} from "../../editor/lib/displayGeometry";
 import ModelView from "./ModelView";
 
 export type Review={sha:string;category:string;subtype:string;finish:string;revision:number;product_id:string|null};
@@ -31,7 +33,18 @@ export default function ArtworkStudio({cards,initial,source,en}:{
     return review?{...c,category:review.category,subtype:review.subtype}:c;
   });
   const available=(c:Card)=>source.models.has(c.sha);
+  const [display,setDisplay]=useState("");
+  useEffect(()=>{
+    if(!selected||source.demo)return;
+    const controller=new AbortController();
+    Promise.all([catalogue(controller.signal),digest(new TextEncoder().encode(selected.sha).buffer)])
+      .then(([models,key])=>{
+        if(!controller.signal.aborted)setDisplay(models.find(m=>m.key===key.slice(0,16))?.id||"");
+      }).catch(()=>{});
+    return ()=>controller.abort();
+  },[selected,source.demo]);
   function open(c:Card){
+    setDisplay("");
     setReady(false);say("");select(c);setProduct(null);
     setEdit(reviews.get(c.sha)??{sha:c.sha,category:c.category,subtype:c.subtype,
       finish:finishNames[0],revision:0,product_id:null});
@@ -68,6 +81,8 @@ export default function ArtworkStudio({cards,initial,source,en}:{
           <div>
             {available(selected)?<ModelView card={selected} load={source.load} finish={edit.finish} en={en} onReady={setReady}/>:
               <div className="aw-still">{selected.images.map((src,i)=><img key={i} src={"data:image/jpeg;base64,"+src} alt={selected.subtype}/>)}</div>}
+            {display&&<a className="aw-open" target="_blank" rel="noopener noreferrer" href={"/designer-studio/editor/new?artwork="+display}>
+              {t("客戶端 3D 圖層","Open customer 3D layers")} ↗</a>}
             <p>{available(selected)?t("拖動旋轉 · 滾輪縮放 · 外觀預覽，非生產尺寸","Drag to rotate · Scroll to zoom · Preview scale only"):
               t("未有核實原檔，只可修改分類。","No verified original. Classification only.")}</p>
             <p>{[selected.status,...selected.issues].join(" · ")}</p>
