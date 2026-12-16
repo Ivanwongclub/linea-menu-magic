@@ -1,3 +1,4 @@
+import type { Rules } from "../lib/processingRules";
 import { placementFixture } from "../lib/placementFixtures";
 import { useFaceCheck, productGeometry } from "../hooks/useFaceCheck";
 import { previewMetal, type FinishPreview } from "../lib/materials/approvedPreview";
@@ -39,6 +40,7 @@ import { DESIGN_EXPORT_ROOT_NAME, EXPORT_EXCLUDE_USER_DATA_KEY, EXPORT_PART_ID_U
 
 interface EditorModelProps {
   url: string;
+  processingRules?: Rules | null;
   finishPreview?: FinishPreview;
   /** Original filename or storage path — blob URLs have no extension. */
   sourceName?: string | null;
@@ -172,6 +174,7 @@ export function EditorModelScene({
   calibration,
   url,
   sourceName,
+  processingRules,
   finishPreview,
   scaleFactor,
   variantScale,
@@ -389,7 +392,7 @@ export function EditorModelScene({
       }
     });
   }, [model, material, preserveSource, sourceMaterials, partMaterials, baseOpacity]);
-  useFaceCheck(model, renderedSizeMm, hiddenIndices, layers, !calibration && primaryParts, placement);
+  useFaceCheck(model, renderedSizeMm, hiddenIndices, layers, !calibration && primaryParts, placement, processingRules);
   useLayoutEffect(() => {
     if (!finishPreview || finishPreview.url !== url || calibration || !primaryParts) return;
     const mesh = model.children[finishPreview.part];

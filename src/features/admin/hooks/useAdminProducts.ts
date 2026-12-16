@@ -19,6 +19,8 @@ export interface AdminProductRow {
   updated_at: string;
   /** 5b R2: does this row have a model, and has its scale been confirmed? */
   model_3d: Model3DState;
+  modelPath?: string | null;
+  modelScale?: number | null;
 }
 
 interface RawRow {
@@ -33,6 +35,7 @@ interface RawRow {
   updated_at: string;
   model_storage_path: string | null;
   model_scale_status: string | null;
+  model_scale_factor: number | null;
   brands: { id: string; name: string } | null;
   material: { id: string; name: string } | null;
   product_category_map: {
@@ -59,7 +62,7 @@ export function useAdminProducts() {
     queryFn: async (): Promise<AdminProductRow[]> => {
       const selection = `
           id, item_code, name, slug, status, is_public, brand_id, material_id, updated_at,
-          model_storage_path, model_scale_status,
+          model_storage_path, model_scale_status, model_scale_factor,
           brands:brand_id ( id, name ),
           material:material_id ( id, name ),
           product_category_map ( is_primary, product_categories ( id, name, family_id ) )
@@ -103,6 +106,8 @@ export function useAdminProducts() {
           primary_category: primary,
           updated_at: row.updated_at,
           model_3d: model3DState(row),
+          modelPath: row.model_storage_path,
+          modelScale: row.model_scale_status === "confirmed" ? row.model_scale_factor : null,
         });
       }
       return [...byId.values()];

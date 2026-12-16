@@ -1,3 +1,5 @@
+import { useQuery as useRegionQuery } from "@tanstack/react-query";
+import { rulesSchema } from "../lib/processingRules";
 import { finishNames, type FinishPreview } from "../lib/materials/approvedPreview";
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useLoader } from "@react-three/fiber";
@@ -198,6 +200,17 @@ export function EditorViewport({
   const hydratedFor = useEditorStore((s) => s.hydratedFor);
   const alternate = localModel || versionContext ? null : modelChoice.alternate;
   const path = versionContext ? versionContext.model.storage_path : alternate?.storage_path ?? modelStoragePath;
+  const managed = !!path && !alternate && !localModel && !versionContext;
+  const regions = useRegionQuery({
+    queryKey:["processing-live",productId,path,scaleFactor], enabled:managed, retry:false,
+    queryFn:async()=>{
+      const {data,error}=await supabase.from("product_processing_rules").select("rules")
+        .eq("product_id",productId).eq("storage_path",path!).eq("scale_factor",scaleFactor!).eq("stage","live").maybeSingle();
+      if(error) throw error;
+      return data ? rulesSchema.parse(data.rules) : null;
+    }
+  });
+  const unchecked = managed && layers.some(l=>l.visible) && (regions.isError || regions.isPending);
   const catalogUrl = path ? supabase.storage.from("product-models").getPublicUrl(path).data.publicUrl : null;
   const url = localModel?.url ?? catalogUrl;
   const [reportedUrl, setReportedUrl] = useState(url);
@@ -340,7 +353,7 @@ export function EditorViewport({
 
   const downloadDesign = useCallback(async () => {
     const root = exportContentRef.current;
-    if (!root || !exportFormat || outside.length || preview) return;
+    if (!root || !exportFormat || unchecked || outside.length || preview) return;
     const selection = exportScope === "selection" ? selectedExportItems : undefined;
     if (exportScope === "selection" && (selectedExportUnsupported || !selection?.length)) return;
     setExporting(true);
@@ -359,7 +372,7 @@ export function EditorViewport({
     } finally {
       setExporting(false);
     }
-  }, [outside.length, preview, exportFormat, exportName, exportScope, localModel?.name, modelStoragePath, selectedExportItems, selectedExportUnsupported, t]);
+  }, [unchecked, outside.length, preview, exportFormat, exportName, exportScope, localModel?.name, modelStoragePath, selectedExportItems, selectedExportUnsupported, t]);
   const downloadViewportImage = useCallback(async () => {
     const canvas = viewportElementRef.current?.querySelector("canvas");
     const root = exportContentRef.current;
@@ -438,7 +451,7 @@ export function EditorViewport({
         ? "flex shrink-0 justify-end gap-2 border-t border-border bg-background px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]"
         : "flex shrink-0 justify-end gap-2 border-t border-border bg-background p-3 pt-2"}>
         <button type="button" className="px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground" onClick={() => setExportPanelOpen(false)}>{t("editor.export.cancel")}</button>
-        <button type="button" data-testid="design-export-download" disabled={!!preview || !!outside.length || exporting || !exportContentRef.current || (exportScope === "selection" && (selectedExportUnsupported || selectedExportItems.length === 0))}
+        <button type="button" data-testid="design-export-download" disabled={unchecked || !!preview || !!outside.length || exporting || !exportContentRef.current || (exportScope === "selection" && (selectedExportUnsupported || selectedExportItems.length === 0))}
           className="border border-foreground bg-foreground px-2.5 py-1.5 text-xs text-background disabled:opacity-50"
           onClick={() => void downloadDesign()}>{exporting ? t("editor.export.working") : t("editor.export.download")}</button>
       </div>
@@ -746,6 +759,7 @@ export function EditorViewport({
           <ViewportBackground />
           <CameraReport />
           <EditorModel
+            processingRules={managed ? regions.data : null}
             finishPreview={preview}
             key={url}
             url={url}
@@ -821,6 +835,7 @@ export function EditorViewport({
       )}
       {!calibration && !alternate && !!partsReport?.groups.length && (
         <div className="absolute bottom-3 left-16 z-20 max-w-[70%] text-xs">
+          {unchecked && <p role="status" className="bg-amber-100 p-2">{en?"Checking regions · export unavailable":"未能核實加工區 · 暫停匯出"}</p>}
           {prototype && <p className="bg-amber-100 p-2 text-amber-950">{partsReport.fixture === "button"
             ? (en ? "24 mm prototype · simulated holes" : "24 mm 原型 · 模擬孔位")
             : (en ? "32 mm prototype" : "32 mm 原型")}</p>}

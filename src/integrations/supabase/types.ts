@@ -1661,6 +1661,12 @@ export type Database = {
         }
         Relationships: []
       }
+      product_processing_rules: {
+        Row: { product_id: string; stage: string; storage_path: string; scale_factor: number; revision: number; rules: Json; updated_by: string; updated_at: string }
+        Insert: { product_id: string; stage: string; storage_path: string; scale_factor: number; revision: number; rules: Json }
+        Update: { storage_path: string; scale_factor: number; revision: number; rules: Json }
+        Relationships: []
+      }
       product_model_formats: {
         Row: {
           format: string

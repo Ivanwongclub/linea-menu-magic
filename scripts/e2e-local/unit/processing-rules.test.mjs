@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {PlaneGeometry} from "three";
+import {template,restrictFace,rulesSchema,operation} from "../../../src/features/editor/lib/processingRules.ts";
+import {analyseFace,fitsFace} from "../../../src/features/editor/lib/faceSafety.ts";
+import {newLogoLayer} from "../../../src/features/editor/lib/recipe.ts";
+import {reviewIssues,current} from "../../../src/features/admin/processing/catalogue.ts";
+const map=analyseFace([new PlaneGeometry(20,20)],20);
+test("an interior exclusion wins over all allow areas and respects face origin",()=>{
+  const r=template("full"), logo=newLogoLayer("logo",10,2);
+  r.areas.unshift({...r.areas[0],mode:"deny",shape:"ellipse",x:.48,y:.23,w:.04,h:.04});
+  const m=restrictFace(map,r,"printLogo");
+  logo.placement.centre_mm.y=5;
+  assert.equal(fitsFace(m,logo),false);
+  logo.placement.centre_mm.y=-5;
+  assert.equal(fitsFace(m,logo),true);
+  assert.equal(fitsFace(map,logo),true);
+});
+test("content and process must be allowed together",()=>{
+  const r=template("full"),logo=newLogoLayer("logo",10,2);
+  r.areas.push({...r.areas[0],logo:false});
+  r.areas[0].engrave=false;
+  assert.equal(operation(logo),"engraveLogo");
+  assert.equal(fitsFace(restrictFace(map,r,operation(logo)),logo),false);
+  logo.relief.type="printed";
+  assert.equal(fitsFace(restrictFace(map,r,operation(logo)),logo),true);
+  assert.equal(rulesSchema.safeParse({...r,margin:-1}).success,false);
+  assert.equal(rulesSchema.safeParse({...r,areas:[{...r.areas[0],x:1}]}).success,false);
+});
+test("batch eligibility across pages and stale models",()=>{
+  const items=Array.from({length:1105},(_,id)=>({id,path:String(id),scale:1}));
+  items[1104].path="0";items[7].scale=null;items[99].path=null;
+  const issues=reviewIssues(items);
+  assert.equal(issues.get(0),"shared");
+  assert.equal(issues.get(1104),"shared");
+  assert.equal(issues.get(7),"scale");
+  assert.equal(issues.get(99),"missing");
+  assert.equal([...issues.values()].filter(v=>!v).length,1101);
+  assert.equal(current(items[1],{path:"1",scale:2}),undefined);
+});

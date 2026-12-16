@@ -1,3 +1,4 @@
+import { operation, restrictFace, type Rules } from "../lib/processingRules";
 import { buttonKeepOuts, type placementFixture } from "../lib/placementFixtures";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Mesh, type Object3D } from "three";
@@ -13,7 +14,7 @@ export function productGeometry(model: Object3D, mesh: Mesh) {
   return mesh.geometry.clone().applyMatrix4(mesh.matrix).applyMatrix4(model.matrix);
 }
 
-export function useFaceCheck(model: Object3D, extent: number, hidden: number[], layers: Layer[], enabled: boolean, fixture: ReturnType<typeof placementFixture>) {
+export function useFaceCheck(model: Object3D, extent: number, hidden: number[], layers: Layer[], enabled: boolean, fixture: ReturnType<typeof placementFixture>, rules?: Rules | null) {
   const active = enabled && layers.length > 0 && extent > 0;
   const analysis = useMemo(() => {
     if (!active) return null;
@@ -41,11 +42,18 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
   useLayoutEffect(() => {
     if (!analysis) return;
     const { map, target } = analysis;
-    const faceCheck: FaceCheck = layer => fitsFace(map, layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, undefined, target);
+    const masks = new Map<string,typeof map>();
+    const face = (layer:Layer) => {
+      if(!rules) return map;
+      const op = operation(layer);
+      if(!masks.has(op)) masks.set(op, restrictFace(map,rules,op));
+      return masks.get(op)!;
+    };
+    const faceCheck: FaceCheck = layer => fitsFace(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, target);
     useEditorStore.setState({ faceCheck, suggestPlacement: layer =>
-      suggestCentre(map, layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, undefined, target) });
+      suggestCentre(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, target) });
     return () => {
       if (useEditorStore.getState().faceCheck === faceCheck) useEditorStore.setState({ faceCheck: null, suggestPlacement: null, faceBlocked: false });
     };
-  }, [analysis, fonts]);
+  }, [analysis, fonts, rules]);
 }

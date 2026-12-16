@@ -1,0 +1,31 @@
+.process-desk{max-width:1230px;margin:auto;padding:28px;background:#f6f6f1;color:#213933;font:15px/1.55 system-ui,sans-serif;border-radius:18px}
+.process-desk *{box-sizing:border-box}
+.process-desk small{color:#966139;letter-spacing:.14em;font-weight:650}
+.process-desk h1{font-size:30px;font-weight:650;margin:4px 0}
+.pd-head,.pd-tools,.pd-stats,.pd-row,.pd-panel{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pd-head,.pd-tools{justify-content:space-between;margin-bottom:14px}
+.process-desk :is(input[type=search],select,button){font:inherit;font-size:14px;padding:9px 13px;border:1px solid #d6ddd6;border-radius:9px;color:inherit;background:white;cursor:pointer}
+.process-desk input{accent-color:#116457}
+.process-desk button:hover:not(:disabled){border-color:#276658}
+.process-desk button:is(.pd-main,[aria-pressed=true]){background:#155849;color:white;border-color:#155849}
+.process-desk :disabled{opacity:.46;cursor:default}
+.pd-stats{margin:20px 0}
+.pd-stats button{flex:1;text-align:left;min-width:95px}
+.pd-stats strong{font-size:28px;display:block}
+.pd-list,.pd-panel fieldset{background:white;border-radius:14px;border:1px solid #dee2da;overflow:hidden;margin:14px 0}
+.pd-row{display:grid;grid-template-columns:20px 1fr 2fr 1fr 1fr 100px;padding:8px 16px;border-bottom:1px solid #eceee9;overflow-wrap:anywhere}
+.pd-row em{font:inherit;font-size:13px;background:#eff1ed;padding:5px 9px;border-radius:8px;width:fit-content}
+.pd-row .issue{background:#ffebd9;color:#933b1a}
+.pd-row .draft{color:#795317;background:#fff1cb}
+.pd-row .live{color:#13634e;background:#d9f3e7}
+.process-desk p,.pd-head span{font-size:14px;color:#5b6c64;margin:6px 0}
+.pd-panel{align-items:stretch;gap:20px}
+.pd-panel fieldset{padding:22px;flex:0 1 370px;margin:0;min-width:0}
+.pd-panel fieldset>*{display:block;width:100%;margin-bottom:12px}
+.pd-panel fieldset .pd-tools{display:flex;gap:6px}
+.pd-panel fieldset b{border-top:1px solid #e5e8e2;padding-top:14px}
+.pd-panel fieldset button{padding:7px 10px}
+.pd-stage{background:#ebece6;border-radius:16px;padding:20px;text-align:center;flex:1 1 350px}
+.pd-frame{width:min(100%,530px);aspect-ratio:1;margin:8px auto;position:relative}
+.pd-frame>*{width:100%;height:100%;position:absolute;inset:0;cursor:crosshair;touch-action:none}
+@media(max-width:760px){.process-desk{padding:12px}.pd-family{display:none}.pd-row{grid-template-columns:16px 1fr 1fr;gap:6px;padding:9px}.pd-row em{grid-column:2}.pd-panel fieldset{flex:1 1 100%}.pd-tools{gap:6px}}

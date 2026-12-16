@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Globe, Plus, Search, X } from "lucide-react";
@@ -30,6 +30,7 @@ import {
   type AdminProductStatus,
 } from "@/features/admin/hooks/useAdminProducts";
 
+const ProcessingAdmin = lazy(() => import("@/features/admin/processing/ProcessingAdmin"));
 const ALL = "__all__";
 const DISPLAY_PAGE_SIZE = 50;
 
@@ -89,6 +90,7 @@ export function StatusBadge({ status, isPublic }: { status: string; isPublic: bo
 type SupabaseError = { message: string; code?: string };
 
 export default function AdminProducts() {
+  const [processing, setProcessing] = useState(false);
   const navigate = useNavigate();
   const { t, language } = useI18n();
   const { query, setStatus, publish } = useAdminProducts();
@@ -270,6 +272,9 @@ export default function AdminProducts() {
 
   const busy = setStatus.isPending || publish.isPending;
 
+  if (processing) return <Suspense fallback={<p>…</p>}>
+    <ProcessingAdmin products={products} close={()=>setProcessing(false)} en={language==="en"}/>
+  </Suspense>;
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
@@ -281,6 +286,9 @@ export default function AdminProducts() {
               : t("admin.products.countFiltered", { visible: visible.length, total: products.length })}
           </p>
         </div>
+        <Button size="sm" variant="outline" className="ml-auto" onClick={()=>setProcessing(true)}>
+          {language==="en"?"Processing regions":language==="zh-Hans"?"加工区域管理":"加工區域管理"}
+        </Button>
         <Button size="sm" className="rounded-none" onClick={() => navigate("/admin/products/new")}>
           <Plus className="w-3.5 h-3.5 mr-2" />
           {t("admin.products.new")}

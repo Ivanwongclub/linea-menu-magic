@@ -1,0 +1,207 @@
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { disposePreviewScene } from "../../editor/lib/localModelPreview";
+import { restrictFace, template, type Area, type Operation, type Rules } from "../../editor/lib/processingRules";
+import { analyseProduct, current, hasSpace, reviewIssues, type Adapter, type Analysis, type Item, type Records } from "./catalogue";
+import "./desk.css";
+
+type Props = { items:Item[]; adapter:Adapter; initial:Records; en?:boolean; close?:()=>void };
+type Kind = Parameters<typeof template>[0];
+
+async function read(item:Item, adapter:Adapter, signal:AbortSignal) {
+  const root = await adapter.load(item,signal);
+  try { return analyseProduct(root,item.scale!); }
+  finally { disposePreviewScene(root); }
+}
+
+export default function ProcessingDesk({items,adapter,initial,en,close}:Props) {
+  const t = (zh:string,english:string)=>en?english:zh;
+  const [records,setRecords] = useState(initial);
+  const [active,open] = useState<Item>();
+  const [selected,select] = useState<string[]>([]);
+  const [errors,setErrors] = useState<Record<string,string>>({});
+  const [busy,setBusy] = useState(false);
+  const [message,say] = useState("");
+  const [filter,filterBy] = useState("all");
+  const [term,search] = useState("");
+  const [page,go] = useState(0);
+  const [kind,choose] = useState<Kind>("full");
+  const job = useRef<AbortController>();
+  useEffect(()=>()=>job.current?.abort(),[]);
+  const issues = useMemo(()=>reviewIssues(items),[items]);
+  const labels = {missing:t("欠模型","Missing model"),scale:t("比例待確認","Check scale"),shared:t("共用模型","Shared model"),
+    stale:t("版本有變","Changed"),draft:t("待覆核","Review"),live:t("已發布","Released"),fresh:t("未設定","New")};
+  const state = (i:Item)=>{
+    const row = records[i.id];
+    const draft = current(i,row?.draft), live = current(i,row?.live);
+    if (errors[i.id] || issues.get(i.id)) return "issue";
+    if (draft && JSON.stringify(draft.rules)!==JSON.stringify(live?.rules)) return "draft";
+    return live?"live":row?"issue":"fresh";
+  };
+  const statuses = items.map(state);
+  const filtered = items.filter((i,k)=>(filter==="all"||statuses[k]===filter)&&
+    [i.name,i.code,i.family].join(" ").toLowerCase().includes(term.trim().toLowerCase()));
+  const rows = filtered.slice(page*30,page*30+30);
+  const eligible = (i:Item)=>!issues.get(i.id)&&!records[i.id];
+  const targets = filtered.filter(i=>selected.includes(i.id)&&eligible(i));
+  async function save(i:Item,rules:Rules,stage:"draft"|"live") {
+    const entry = await adapter.save(i,rules,stage,records[i.id]?.[stage]?.revision??0);
+    setRecords(old=>({...old,[i.id]:{...old[i.id],[stage]:entry}}));
+    setErrors(old=>({...old,[i.id]:""}));
+  }
+  async function batch() {
+    const controller = job.current = new AbortController();
+    setBusy(true);
+    let ok=0, failed=0;
+    try {
+      for(const item of targets) {
+        if(controller.signal.aborted) break;
+        say(item.code+"   ·   "+(ok+failed+1)+" / "+targets.length);
+        try {
+          const data = await read(item,adapter,controller.signal);
+          if(controller.signal.aborted) break;
+          const rules = template(kind);
+          if(!hasSpace(data,rules)) throw Error("empty");
+          await save(item,rules,"draft");
+          ok++;
+        } catch(e) {
+          if(controller.signal.aborted) break;
+          failed++;
+          setErrors(old=>({...old,[item.id]:e instanceof Error && e.message==="empty"?t("無可用區","No area"):t("讀取或儲存失敗","Read/save failed")}));
+        }
+        await new Promise(resolve=>setTimeout(resolve,0));
+      }
+      say((controller.signal.aborted?t("已停止 · ","Stopped · "):"")+ok+t(" 份草稿  ·  "," drafts · ")+failed+t(" 項例外"," exceptions"));
+    } finally {setBusy(false);}
+  }
+  return <div className="process-desk">
+    <div className="pd-head"><div><small>WINC  /  {adapter.demo?"OFFLINE DEMO":"CATALOGUE"}</small>
+      <h1>{active?active.name:t("加工區域管理","Processing regions")}</h1></div>
+      {!active&&close&&<button disabled={busy} onClick={close}>← {t("產品列表","Products")}</button>}
+      {adapter.demo&&<span>{t("示範資料 · 只存於此瀏覽器","Demo · browser only")}</span>}</div>
+    {active?<RegionEditor item={active} row={records[active.id]} adapter={adapter} t={t}
+      back={()=>open(undefined)} save={save}/>:<>
+    <div className="pd-stats">{["all","fresh","draft","issue","live"].map((id,k)=>
+      <button key={id} disabled={busy} aria-pressed={filter===id} onClick={()=>{filterBy(id);go(0);}}>
+        {[t("全部產品","All"),labels.fresh,labels.draft,t("例外","Exceptions"),labels.live][k]}
+        <strong>{k?statuses.filter(v=>v===id).length:items.length}</strong></button>)}</div>
+    <div className="pd-tools">
+      <input disabled={busy} type="search" placeholder={t("搜尋貨號、名稱、類別","SKU, name, category")} value={term} onChange={e=>{search(e.target.value);go(0);}}/>
+      <button disabled={busy} onClick={()=>select(filtered.filter(eligible).map(i=>i.id))}>{t("全選可處理項目","Select eligible")}</button>
+      <select disabled={busy} value={kind} onChange={e=>choose(e.target.value as Kind)}>
+        <option value="full">{t("跟隨模型輪廓","Full surface")}</option><option value="centre">{t("中央橢圓","Ellipse")}</option><option value="band">{t("中間橫帶","Band")}</option>
+      </select>
+      {busy?<button onClick={()=>job.current?.abort()}>{t("停止","Stop")}</button>:<button className="pd-main" disabled={!targets.length} onClick={batch}>{t("批量建立草稿","Create drafts")} ({targets.length})</button>}
+    </div>
+    <p role="status">{message||t("逐件分析篩選結果中的已選模型。略過已有設定、共用模型及資料不全的產品。","Processes filtered selections one at a time. Existing, shared and incomplete items are skipped.")}</p>
+    <div className="pd-list">{rows.map(i=>{
+      const s=state(i),issue=issues.get(i.id);
+      return <div key={i.id} className="pd-row">
+        <input aria-label={i.code} type="checkbox" disabled={busy||!eligible(i)} checked={eligible(i)&&selected.includes(i.id)}
+          onChange={e=>select(e.target.checked?[...selected,i.id]:selected.filter(id=>id!==i.id))}/>
+        <b>{i.code}</b><span>{i.name}</span><span className="pd-family">{i.family||"—"}</span>
+        <em className={s}>{s==="issue"?errors[i.id]||labels[issue??"stale"]:labels[s]}</em>
+        <button disabled={busy||!!issue} onClick={()=>{say("");open(i);}}>{s==="draft"?t("覆核","Review"):t("編輯","Edit")} →</button>
+      </div>})}</div>
+    <div className="pd-tools"><button disabled={busy||!page} onClick={()=>go(page-1)}>←</button>{page+1} / {Math.max(1,Math.ceil(filtered.length/30))}
+      <button disabled={busy||(page+1)*30>=filtered.length} onClick={()=>go(page+1)}>→</button></div>
+    </>}
+  </div>;
+}
+
+function RegionEditor({item,row,adapter,back,save,t}:{item:Item;row:Records[string];adapter:Adapter;back:()=>void;
+  save:(item:Item,r:Rules,s:"draft"|"live")=>Promise<void>;t:(a:string,b:string)=>string}) {
+  const [data,setData]=useState<Analysis>();
+  const [note,say]=useState("");
+  const [busy,setBusy]=useState(false);
+  const draft=current(item,row?.draft),live=current(item,row?.live);
+  const [rules,set]=useState<Rules>(()=>draft?.rules??live?.rules??template("full"));
+  const [op,preview]=useState<Operation>("engrave");
+  const [idx,pick]=useState(0);
+  const [shape,tool]=useState<Area["shape"]>("rect");
+  const [mode,paint]=useState<Area["mode"]>("deny");
+  const [ghost,mark]=useState<Area>();
+  const origin=useRef<number[]>();
+  const canvas=useRef<HTMLCanvasElement>(null);
+  const [failed,fail]=useState(false);
+  useEffect(()=>{
+    const c=new AbortController();
+    read(item,adapter,c.signal).then(d=>{if(!c.signal.aborted)setData(d);},()=>{if(!c.signal.aborted)fail(true);});
+    return ()=>c.abort();
+  },[item,adapter]);
+  const mask=useMemo(()=>data&&restrictFace(data.map,rules,op),[data,rules,op]);
+  useEffect(()=>{
+    if(!mask||!canvas.current)return;
+    const {size:n,depth,cells,scale}=mask;
+    const ctx=canvas.current.getContext("2d")!;
+    const image=ctx.createImageData(n,n);
+    for(let k=0;k<depth.length;k++){
+      if(!Number.isFinite(depth[k]))continue;
+      const shade=190+Math.min(42,Math.max(-75,30*(depth[k-1]-depth[k+1]+depth[k+n]-depth[k-n])));
+      const rgb=cells[k]>scale*rules.margin?[shade*.35,shade*.88,shade*.76]:[shade,shade*.94,shade*.84];
+      image.data.set([...rgb,255],((n-1-Math.floor(k/n))*n+k%n)*4);
+    }
+    ctx.putImageData(image,0,0);
+  },[mask,rules]);
+  const a=rules.areas[idx];
+  const change=(r:Rules)=>{set(r);say("");};
+  const patch=(p:Partial<Area>)=>change({...rules,areas:rules.areas.map((v,i)=>idx===i?{...v,...p}:v)});
+  const point=(e:PointerEvent<SVGSVGElement>)=>{
+    const b=e.currentTarget.getBoundingClientRect();
+    return [(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height].map(v=>Math.min(1,Math.max(0,v)));
+  };
+  const ready=!!draft&&JSON.stringify(draft.rules)===JSON.stringify(rules);
+  const dirty=JSON.stringify(rules)!==JSON.stringify(draft?.rules??live?.rules??template("full"));
+  async function commit(stage:"draft"|"live"){
+    if(stage==="live"&&!confirm(t("確認已核對型號、比例及加工區？","Release reviewed regions for ")+item.code+"?"))return;
+    setBusy(true);
+    try{await save(item,rules,stage);say(stage==="draft"?t("草稿已儲存","Draft saved"):t("已發布","Released"));}
+    catch{say(t("儲存失敗，請重新載入並核對版本。","Save failed. Reload and check revision."));}
+    finally{setBusy(false);}
+  }
+  return <>
+    <div className="pd-tools"><button disabled={busy} onClick={()=>{if(!dirty||confirm(t("放棄未儲存變更？","Discard unsaved changes?")))back();}}>← {t("返回列表","Products")}</button>
+      {item.code} {data?.extent.toFixed(2)} mm · {t("正面","Front")} · {t("發布版本","Release")} {live?.revision??"—"}
+      <button disabled={busy||!data} onClick={()=>commit("draft")}>{t("儲存草稿","Save draft")}</button>
+      <button className="pd-main" disabled={busy||!data||!ready} onClick={()=>commit("live")}>{t("確認發布","Release")}</button>
+    </div>
+    {!data?<p>{failed?t("模型載入失敗","Load failed"):"…"}</p>:<div className="pd-panel">
+      <div className="pd-stage"><div className="pd-frame">
+        <canvas ref={canvas} width={384} height={384}/>
+        <svg viewBox="0 0 1 1" onPointerDown={e=>{if(busy||rules.areas.length>=64)return;origin.current=point(e);e.currentTarget.setPointerCapture(e.pointerId);}}
+          onPointerMove={e=>{if(!origin.current)return;const [x,y]=origin.current,[u,v]=point(e);
+            mark({x:Math.min(x,u),y:Math.min(y,v),w:Math.abs(x-u),h:Math.abs(y-v),mode,shape,engrave:true,print:true,logo:true});}}
+          onPointerCancel={()=>{origin.current=undefined;mark(undefined);}}
+          onPointerUp={()=>{if(ghost&&ghost.w>.01&&ghost.h>.01){pick(rules.areas.length);change({...rules,areas:[...rules.areas,ghost]});}origin.current=undefined;mark(undefined);}}>
+          {[...rules.areas,ghost].map((r,i)=>{
+            if(!r)return null;
+            const attrs={fill:r.mode==="deny"?"#da533f66":"none",stroke:r.mode==="deny"?"#d44832":"#155c50",strokeWidth:i===idx?.006:.003};
+            return r.shape==="rect"?<rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} {...attrs}/>:<ellipse key={i} cx={r.x+r.w/2} cy={r.y+r.h/2} rx={r.w/2} ry={r.h/2} {...attrs}/>;
+          })}
+        </svg>
+      </div><p>{t("綠色可加工  /  紅色禁區  /  米色保留","Green allowed · Red excluded · Beige protected")}</p></div>
+      <fieldset disabled={busy}>
+        <b>01 {t("預覽加工方式","Preview process")}</b>
+        <select value={op} onChange={e=>preview(e.target.value as Operation)}>
+          {["engrave","print","engraveLogo","printLogo"].map((v,i)=><option key={v} value={v}>{enName(i,t)}</option>)}
+        </select>
+        <label>{t("安全距離","Margin")} {rules.margin} mm</label>
+        <input type="range" min=".5" max="4" step=".1" value={rules.margin} onChange={e=>change({...rules,margin:+e.target.value})}/>
+        <b>02 {t("在模型上拖畫","Drag on the model")}</b>
+        <div className="pd-tools">{(["rect","ellipse"] as const).map(s=><button key={s} aria-pressed={shape===s} onClick={()=>tool(s)}>{s==="rect"?t("矩形","Box"):t("橢圓","Oval")}</button>)}
+        {(["allow","deny"] as const).map(s=><button key={s} aria-pressed={mode===s} onClick={()=>paint(s)}>{s==="allow"?t("允許","Allow"):t("禁止","Deny")}</button>)}</div>
+        <b>03 {t("區域與權限","Areas & permissions")}</b>
+        <select value={idx} onChange={e=>pick(+e.target.value)}>{rules.areas.map((r,i)=><option key={i} value={i}>#{i+1} {r.mode==="deny"?t("禁止加工","Excluded"):t("可加工","Allowed")} · {r.shape==="rect"?t("矩形","Box"):t("橢圓","Oval")}</option>)}</select>
+        {a?.mode==="allow"&&<div className="pd-tools">{(["engrave","print","logo"] as const).map((k,i)=><label key={k}><input type="checkbox" checked={a[k]} onChange={()=>patch({[k]:!a[k]})}/> {[t("刻字","Engrave"),t("印刷","Print"),"Logo"][i]}</label>)}</div>}
+        <div className="pd-tools"><button disabled={!a} onClick={()=>{change({...rules,areas:rules.areas.filter((_,i)=>i!==idx)});pick(0);}}>{t("刪除區域","Delete area")}</button>
+        <button disabled={!live} onClick={()=>{change(live!.rules);pick(0);}}>{t("載入已發布版","Load release")}</button></div>
+        <p>{t("禁止優先。Logo 亦須勾選對應工藝。未允許的範圍不可加工。","Exclusions override permissions. Logo also requires a process. Unlisted areas are blocked.")}</p>
+        {data.fixture==="button"&&<p>{t("四孔鈕原型 · 模擬孔位","Prototype · simulated holes")}</p>}
+        {!mask?.cells.some(c=>c>mask.scale*rules.margin)&&<strong>{t("此工藝無可用範圍","No area for this process")}</strong>}
+        <strong role="status">{note}</strong>
+      </fieldset>
+    </div>}
+  </>;
+}
+function enName(i:number,t:(a:string,b:string)=>string){
+  return [t("文字 · 雕刻 / 壓紋","Text · Relief"),t("文字 · 印刷","Text · Print"),t("Logo · 雕刻 / 壓紋","Logo · Relief"),t("Logo · 印刷","Logo · Print")][i];
+}
