@@ -79,6 +79,8 @@ export const materialRecipeSchema = z.object({
   patinaReflectanceRetention: numberFor("patinaReflectanceRetention").default(0),
   patinaPatchContribution: numberFor("patinaPatchContribution").optional(),
   patinaEdgeWidthMm: numberFor("patinaEdgeWidthMm").optional(),
+  recessOxidation: z.number().finite().min(0).max(1).optional(),
+  ridgeWear: z.number().finite().min(0).max(1).optional(),
   patinaPatternStrength: numberFor("patinaPatternStrength").default(1),
   patinaMask: z.enum(["uniform", "edge"]),
   clearcoat: numberFor("clearcoat"),

@@ -246,7 +246,9 @@
         "seed": 1005,
         "patinaEdgeWidthMm": 1.55,
         "patinaPatchContribution": 0.76,
-        "patinaRoughness": 0.54
+        "patinaRoughness": 0.54,
+        "recessOxidation": 0.68,
+        "ridgeWear": 0.58
       }
     },
     "WINC-ANTIQUE-COPPER": {
@@ -285,18 +287,20 @@
         "patinaDetail": 0.24,
         "patinaMorphology": 0.48,
         "patinaMorphologyScale": 0.35,
-        "patinaBoundarySoftness": 0.18,
+        "patinaBoundarySoftness": 0.16,
         "patinaBoundaryRoughness": 0,
         "patinaMaterialBlend": 0.82,
         "patinaReflectanceRetention": 0,
-        "patinaPatternStrength": 0.84,
+        "patinaPatternStrength": 0.88,
         "patinaMask": "uniform",
         "clearcoat": 0,
         "coatRoughness": 0.15,
         "ior": 1.5,
         "pearlAmount": 0,
         "seed": 1006,
-        "patinaRoughness": 0.64
+        "patinaRoughness": 0.64,
+        "recessOxidation": 0.69,
+        "ridgeWear": 0.44
       }
     },
     "WINC-ANTIQUE-SILVER": {
@@ -347,7 +351,9 @@
         "pearlAmount": 0,
         "seed": 1007,
         "patinaPatchContribution": 0.79,
-        "patinaEdgeWidthMm": 2.4
+        "patinaEdgeWidthMm": 2.4,
+        "recessOxidation": 0.49,
+        "ridgeWear": 0.4
       }
     },
     "WINC-BRUSHED-NICKEL": {

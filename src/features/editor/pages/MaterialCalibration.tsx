@@ -797,6 +797,16 @@ export default function MaterialCalibration() {
           {controlRecipe.brushMode === "linear" && controlRecipe.grooveDepth > 0 && <NumberControl
             label="Groove offset (mm)" value={Math.round(grooveOffset * 1000) / 1000} min={-1000} max={1000} step={0.1}
             onValue={(value, transaction) => setParameter("brushOrigin", [acrossX * value, acrossY * value], transaction)} />}
+          {shape === "product" && recipe.oxideCoverage > 0 && <details className="fl-group" open>
+            <summary className="cursor-pointer text-sm font-semibold">Product relief</summary>
+            <div className="fl-group-body">
+              <NumberControl label="Recess oxidation" min={0} max={1} step={0.01} value={recipe.recessOxidation ?? 0}
+                onValue={(value, transaction) => setParameter("recessOxidation", value, transaction)} />
+              <NumberControl label="Raised edge wear" min={0} max={1} step={0.01} value={recipe.ridgeWear ?? 0}
+                onValue={(value, transaction) => setParameter("ridgeWear", value, transaction)} />
+              <p className="text-xs">Uses local surface height. Hidden undercuts and details smaller than the sampling grid may be missed.</p>
+            </div>
+          </details>}
           {([ ["Colour and reflection", ["tone", "metalness", "roughness", "anisotropy", "ior"]], ["Surface brushing", ["brushAngle", "groovePitch", "grooveDepth"]], ["Microtexture", ["grainSize", "grainStrength", "microRoughness"]], ["Oxidation and ageing", ["oxideCoverage", "patinaSpread", "patinaDetail", "patinaMorphology", "patinaMorphologyScale", "patinaBoundarySoftness", "patinaBoundaryRoughness", "patinaMaterialBlend", "patinaRoughness", "patinaReflectanceRetention", "patinaPatchContribution", "patinaEdgeWidthMm", "patinaPatternStrength"]], ["Coating", ["clearcoat", "coatRoughness", "pearlAmount", "pearlIor", "pearlThickness"]], ["Procedural seed", ["seed"]] ] as [string, NumericParameter[]][]).map(([title, keys]) => {
             const active = NUMBER_KEYS.filter((key) => keys.includes(key) && supportsCalibrationParameter(key, mapping) && isParameterActive(key, controlRecipe));
             if (!active.length) return null;

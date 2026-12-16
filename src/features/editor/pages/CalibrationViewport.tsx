@@ -7,6 +7,7 @@ import { ProceduralStudio } from "../components/ProceduralStudio";
 import { finishMaterial } from "../lib/finishMaterial";
 import { GL_SETTINGS } from "../lib/renderSettings";
 import { BALANCED_CALIBRATION_STUDIO, DIRECTIONAL_INSPECTION_STUDIO, STUDIO } from "../lib/studioEnvironment";
+import { productRelief } from "../lib/materials/productRelief";
 import { compileMaterial } from "../lib/materials/compileMaterial";
 import { COPPER_LEGACY, copperCoupon } from "../lib/materials/copperFixture";
 import type { MaterialRecipe } from "../lib/materials/recipe";
@@ -19,7 +20,7 @@ import { calibrationLightPosition } from "./calibrationLighting";
 
 export type Renderer = "legacy" | "shared" | "editor";
 export type Light = "studio" | "direction" | "inspection" | "balanced";
-type SamplePart = { geometry: BufferGeometry; surface?: MaterialSurface; mapping?: "radial" | "volume" | "cylinder" };
+type SamplePart = { relief?: ReturnType<typeof productRelief>; geometry: BufferGeometry; surface?: MaterialSurface; mapping?: "radial" | "volume" | "cylinder" };
 
 const UNIT_SURFACE = { halfSizeMm: new Vector2(1, 1), centreMm: new Vector2() };
 const PREPARE = { prepare: prepareMaterialSurface, compile: compileMaterial };
@@ -33,7 +34,11 @@ function mappedPart(geometry: BufferGeometry, frontZ: number): SamplePart {
 
 export function useCalibrationParts(shape: PreviewGeometry, sizeMm: number, product?: BufferGeometry[]) {
   const parts = useMemo<SamplePart[]>(() => {
-    if (shape === "product") return product?.map(geometry => ({ geometry: prepareVolumeFixture(geometry), mapping: "volume" })) ?? [];
+    if (shape === "product") {
+      if (!product?.length) return [];
+      const relief = productRelief(product, sizeMm);
+      return product.map(geometry => ({ geometry: prepareVolumeFixture(geometry), mapping: "volume", relief }));
+    }
     if (shape === "cylinder") {
       const surface = cylinderFixture(sizeMm / 2, sizeMm);
       return [{ geometry: surface.geometry, surface, mapping: "cylinder" }];
@@ -50,7 +55,10 @@ export function useCalibrationParts(shape: PreviewGeometry, sizeMm: number, prod
     rear.dispose();
     return [{ ...mappedPart(front, 1.5), mapping: shape === "disc" ? "radial" : undefined }, { geometry: mappedEdge, mapping: "volume" }, { geometry: mappedRear, mapping: "volume" }];
   }, [shape, sizeMm, product]);
-  useEffect(() => () => parts.forEach(({ geometry }) => geometry.dispose()), [parts]);
+  useEffect(() => () => {
+    parts[0]?.relief?.texture.dispose();
+    parts.forEach(({ geometry }) => geometry.dispose());
+  }, [parts]);
   return parts;
 }
 
@@ -68,7 +76,7 @@ function SamplePartMesh({ part, recipe, renderer, effectivePitch }: {
     const compilerMapping = mapping === "fallback" ? "planar" : mapping;
     const material = renderer === "legacy"
       ? finishMaterial(COPPER_LEGACY)
-      : compileMaterial(effective, part.surface ?? UNIT_SURFACE, compilerMapping);
+      : compileMaterial(effective, part.surface ?? UNIT_SURFACE, compilerMapping, part.relief);
     if (!part.surface && part.mapping !== "volume") {
       // Preserve the compiler's clean reflectance, roughness and coating.
       // Unsupported parts use the stock isotropic shader without a planar map.
