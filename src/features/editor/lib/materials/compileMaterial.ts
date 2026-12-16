@@ -107,7 +107,7 @@ float g1Mix = g1Coverage * g1PatinaField;
 const VOLUME_MAPPING_DECLARATIONS = /* glsl */ `
 varying vec3 vR5Mm, vR5Normal, vR5BrushAcrossView;
 uniform float r5Size, r5Strength, r5Coverage, r5Spread, r5Detail, r5Morphology, r5MorphologyScale, r5PatinaFieldModel, r5BoundarySoftness, r5BoundaryRoughness, r5MaterialBlend, r5ReflectanceRetention, r5OxideRoughness, r5Edge, r5EdgeWidthMm, r5PatchContribution, r5IsCylinder,
-              r5BrushMode, r5BrushPitch, r5BrushDepth, r5MicroRoughness, r5Threshold;
+              r5RadialCycles, r5BrushMode, r5BrushPitch, r5BrushDepth, r5MicroRoughness, r5Threshold;
 uniform vec3 r5OxideOrigin, r5BrushOrigin, r5BrushAcross;
 vec3 r5BrushT;
 float r5BrushCentreWeight;
@@ -155,19 +155,36 @@ float r5Fade = 1.0 - smoothstep(0.25, 0.5, r5Footprint);
 float r5Height = r5FieldR(r5GrainP, vR5Normal);
 float r5GrooveHeight = 0.0;
 if (r5IsCylinder < 0.5) {
-  vec3 r5AcrossView = vR5BrushAcrossView;
+  // The radial axis is locked to product coordinates, not to the camera.
+  bool radialBrush = r5BrushMode > 1.5;
+  vec2 spoke = vR5Mm.xy - r5BrushOrigin.xy;
+  float radius = length(spoke);
+  float pixel = max(length(dFdx(spoke)), length(dFdy(spoke)));
+  float hub = smoothstep(0.0, max(2.0 * pixel, r5BrushPitch), radius);
+  vec3 r5AcrossView = radialBrush ? vR5BrushAcrossView / max(radius, 1e-5) : vR5BrushAcrossView;
   vec3 r5AcrossTangent = r5AcrossView - normal * dot(normal, r5AcrossView);
   float r5AcrossLength = length(r5AcrossTangent);
   if (r5BrushMode > 0.5 && r5BrushPitch > 0.0 && r5BrushDepth > 0.0) {
+    if (radialBrush) {
+      // Analytic angle derivatives avoid an atan seam. Unresolved grooves
+      // fade out, leaving the continuous, view-dependent GGX highlight.
+      vec2 tangent = vec2(-spoke.y,spoke.x) / max(radius,1e-5);
+      vec2 footprint = vec2(dot(tangent,dFdx(spoke)), dot(tangent,dFdy(spoke)));
+      float rate = r5RadialCycles / max(radius,1e-5);
+      float fade = 1.0 - smoothstep(0.20,0.46,length(footprint)*rate/6.28318530718);
+      float angle = radius > 1e-5 ? atan(spoke.y,spoke.x) : 0.0;
+      r5GrooveHeight = sin(angle*r5RadialCycles) * min(0.5*r5BrushDepth,0.12/rate) * fade * hub;
+    } else {
     float r5Distance = dot(vR5Mm - r5BrushOrigin, r5BrushAcross);
     float r5Frequency = 6.28318530718 / r5BrushPitch;
     float r5CyclesPerPixel = max(abs(dFdx(r5Distance)), abs(dFdy(r5Distance))) / r5BrushPitch;
     float r5GrooveFilter = 1.0 - smoothstep(0.3, 0.5, r5CyclesPerPixel);
     r5GrooveHeight = sin(r5Distance * r5Frequency) * (0.5 * r5BrushDepth) * r5GrooveFilter;
+    }
   }
   if (r5AcrossLength > 1e-5) {
     r5BrushT = r5AcrossTangent / r5AcrossLength;
-    r5BrushCentreWeight = smoothstep(0.0, 0.08, r5AcrossLength) * step(0.5, r5BrushMode);
+    r5BrushCentreWeight = smoothstep(0.0, 0.08, r5AcrossLength) * step(0.5, r5BrushMode) * (radialBrush ? hub : 1.0);
   } else {
     vec3 r5Fallback = abs(normal.x) < 0.8 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
     r5BrushT = normalize(r5Fallback - normal * dot(normal, r5Fallback));
@@ -387,7 +404,8 @@ export function compileMaterial(input: unknown, surface: Pick<MaterialSurface, "
     clearcoatRoughness: recipe.coatRoughness,
   });
   if (mapping === "volume") {
-    material.anisotropy = recipe.brushMode === "linear" ? recipe.anisotropy : 0;
+    const radial = recipe.brushMode === "radial";
+    material.anisotropy = radial || recipe.brushMode === "linear" ? recipe.anisotropy : 0;
     const reliefMap = recipe.oxideCoverage > 0 && (recipe.recessOxidation || recipe.ridgeWear) ? relief : undefined;
     material.customProgramCacheKey = () => `wincyc-r5-volume-r162-v6-${reliefMap ? "relief-" : ""}${recipe.patinaRoughness !== undefined ? "oxide-roughness-" : ""}${recipe.patinaMode}${patinaPatternStrength < 1 ? "-patina-pattern-v1" : ""}`;
     material.onBeforeCompile = shader => {
@@ -415,14 +433,15 @@ export function compileMaterial(input: unknown, surface: Pick<MaterialSurface, "
         ...(patinaPatternStrength < 1 ? { r5PatinaPatternStrength: { value: patinaPatternStrength } } : {}),
         r5Edge: { value: recipe.patinaMask === "edge" ? 1 : 0 }, r5IsCylinder: { value: 0 },
         r5OxideOrigin: { value: new Vector3(recipe.oxideOrigin[0], recipe.oxideOrigin[1], 0) },
-        r5BrushMode: { value: recipe.brushMode === "linear" ? 1 : 0 },
-        g1Anisotropy: { value: recipe.brushMode === "linear" ? recipe.anisotropy : 0 },
+        r5BrushMode: { value: radial ? 2 : recipe.brushMode === "linear" ? 1 : 0 },
+        r5RadialCycles: { value: relief ? radialBrushPeriod(0.5/relief.scale,recipe.groovePitch).cycles : radialCycles },
+        g1Anisotropy: { value: material.anisotropy },
         r5BrushPitch: { value: recipe.groovePitch }, r5BrushDepth: { value: recipe.grooveDepth },
         r5BrushOrigin: { value: new Vector3(recipe.brushOrigin[0], recipe.brushOrigin[1], 0) },
         r5BrushAcross: { value: new Vector3(-Math.sin(brushAngle), Math.cos(brushAngle), 0) },
       });
-      shader.vertexShader = after(shader.vertexShader, "common", "attribute vec3 g1ProductMm; attribute vec3 g1ProductNormal; varying vec3 vR5Mm, vR5Normal, vR5BrushAcrossView; uniform vec3 r5BrushAcross;");
-      shader.vertexShader = after(shader.vertexShader, "begin_vertex", "vR5Mm = g1ProductMm; vR5Normal = normalize(g1ProductNormal); vR5BrushAcrossView = normalize(mat3(modelViewMatrix) * r5BrushAcross);");
+      shader.vertexShader = after(shader.vertexShader, "common", "attribute vec3 g1ProductMm; attribute vec3 g1ProductNormal; varying vec3 vR5Mm, vR5Normal, vR5BrushAcrossView; uniform vec3 r5BrushAcross, r5BrushOrigin; uniform float r5BrushMode;");
+      shader.vertexShader = after(shader.vertexShader, "begin_vertex", "vR5Mm = g1ProductMm; vR5Normal = normalize(g1ProductNormal); vR5BrushAcrossView = normalize(mat3(modelViewMatrix) * r5BrushAcross); if (r5BrushMode > 1.5) { vec2 d = vR5Mm.xy - r5BrushOrigin.xy; vR5BrushAcrossView = mat3(modelViewMatrix) * vec3(-d.y, d.x, 0.0) / max(length(modelViewMatrix[0].xyz), 1e-5); }");
       shader.fragmentShader = after(shader.fragmentShader, "common", `
         uniform sampler2D g1Field, g1IslandField, g1ConnectedField; uniform vec2 g1HalfSize, g1Centre; uniform vec3 g1Oxide;
         uniform float g1Anisotropy;

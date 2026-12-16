@@ -15,7 +15,7 @@ export function originalArtwork(product: EditorProduct) {
 
 function Picture({ model }: { model: DisplayModel }) {
   if (model.chunks.length) return <img alt="" loading="lazy" className="h-full w-full object-contain"
-    src={'/artwork-cards/'+model.id+'-07.webp'} />;
+    src={'/artwork-cards/'+model.id+'-07.webp?v=c'} />;
   return <svg viewBox="0 0 100 100" className="h-full w-full" fill="#928975" fillRule="evenodd">
     {model.id==="button" ? <><circle cx="50" cy="50" r="38"/>{[40,60].flatMap(x=>[40,60].map(y=><circle key={x+'-'+y} cx={x} cy={y} r="5" fill="white"/>))}</>
       : <path d={model.id==="plate"?"M5 26H95V74H5Z":"M28 12H72L65 88H35ZM40 20V37H60V20Z"}/>}

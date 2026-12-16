@@ -330,7 +330,8 @@ test("surface mappings preserve product-local linear brushing while retaining ex
   assert.equal(circularVolume.brushMode, "off", "circular brushing remains unsupported on volume surfaces");
   const radialAuthored = { ...recipe, brushMode: "radial" };
   const radialVolume = resolveCalibrationRecipe(radialAuthored, "volume");
-  assert.equal(radialVolume.brushMode, "off", "radial-line brushing remains unsupported on volume surfaces");
+  assert.equal(radialVolume.brushMode, "radial");
+  assert.equal(radialVolume.anisotropy, radialAuthored.anisotropy);
   const radialCylinder = resolveCalibrationRecipe(radialAuthored, "cylinder");
   assert.equal(radialCylinder.brushMode, "off", "radial-line brushing remains unsupported on cylindrical fixtures");
   assert.equal(radialAuthored.brushMode, "radial", "geometry fallback does not rewrite the saved recipe");
@@ -452,4 +453,23 @@ test("curved compilers bind product-local oxide detail, grain, and cylinder edge
   assert.equal(radialShader.uniforms.g1Detail.value, 0);
   assert.match(radialShader.fragmentShader, /mix\(g1PatinaSamples\.y, g1PatinaSamples\.z, g1Detail\)/);
   radial.dispose();
+});
+
+test("volume radial reflections use a local axis, integer periods and a filtered hub", () => {
+  const radial = resolveCalibrationRecipe(materialRecipeSchema.parse({...recipe,brushMode:"radial"}),"volume");
+  const mat = compileMaterial(radial,{halfSizeMm:new Vector2(12,12),centreMm:new Vector2()},"volume");
+  const shader={uniforms:{},fragmentShader:ShaderLib.physical.fragmentShader, vertexShader:ShaderLib.physical.vertexShader};
+  mat.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.r5BrushMode.value,2);
+  assert.equal(shader.uniforms.g1Anisotropy.value,radial.anisotropy);
+  assert.ok(Number.isInteger(shader.uniforms.r5RadialCycles.value));
+  assert.match(shader.vertexShader,/vR5Mm.xy - r5BrushOrigin.xy/);
+  assert.match(shader.fragmentShader,/radialBrush \? hub/);
+  mat.dispose();
+});
+
+test("Lab smoothing is bounded and remains optional on existing recipes",()=>{
+  assert.equal(materialRecipeSchema.parse(recipe).smoothingAngle,undefined);
+  for (const smoothingAngle of [0,25,45]) assert.equal(materialRecipeSchema.parse({...recipe,smoothingAngle}).smoothingAngle,smoothingAngle);
+  for (const smoothingAngle of [-1,46,Infinity]) assert.equal(materialRecipeSchema.safeParse({...recipe,smoothingAngle}).success,false);
 });

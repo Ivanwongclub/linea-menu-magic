@@ -1,5 +1,7 @@
 import { catalogue, loadDisplay, type DisplayModel } from "./displayGeometry";
 import { examples } from "./artworkExamples";
+import { ARTWORK_ANGLE } from "./materials/approvedPreview";
+import { shadeArtwork } from "./materials/artworkSurface";
 import { displayLayers } from "./displayLayers";
 import type { EditorProduct } from "../hooks/useEditorProduct";
 import type { PickerFinish } from "../hooks/useFinishOptions";
@@ -13,7 +15,7 @@ const names = [
 export const displayFinishes = Object.entries(profiles.finishes).map(([id,{recipe}], index) => ({
   id, cyc_code: String(index+1).padStart(2,"0"), marketing_name: id.slice(5).replace(/-/g," "),
   marketing_name_zh_hant:names[index][0], marketing_name_zh_hans:names[index][1],
-  swatch_url:"/finish-previews/"+String(index+1).padStart(2,"0")+".webp",
+  swatch_url:"/finish-previews/"+String(index+1).padStart(2,"0")+".webp?v=c",
   base_color_hex: recipe.baseColour, hex_approx: recipe.baseColour, metalness: recipe.metalness,
   roughness: recipe.roughness, anisotropy: recipe.anisotropy, clearcoat: recipe.clearcoat,
   clearcoat_roughness: recipe.coatRoughness, two_tone: false, is_public: true,
@@ -36,11 +38,14 @@ export function displayProduct(model: DisplayModel, size: number): EditorProduct
   };
 }
 
-export async function displayGroup(key: string) {
-  const signal = new AbortController().signal;
+export async function displayGroup(key: string, signal = new AbortController().signal, angle = ARTWORK_ANGLE) {
   const model = (await displayList(signal)).find(item => item.key === key);
   if (!model) throw Error("Artwork unavailable");
   const parts = await loadDisplay(model,signal,()=>{});
-  try { return displayLayers(parts,model.layers,model.points); }
+  try {
+    const group = displayLayers(parts,model.layers,model.points);
+    await shadeArtwork(group,angle,signal);
+    return group;
+  }
   finally { parts.forEach(g=>g.dispose()); }
 }

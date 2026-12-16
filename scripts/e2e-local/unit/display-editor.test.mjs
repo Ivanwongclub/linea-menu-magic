@@ -129,3 +129,18 @@ test("branding visibility is independent, undoable and survives artwork draft re
   assert.equal(restored.layers[0].content.value, "WINC");
   assert.equal(restored.layers[1].content.asset_id, "logo-file");
 });
+
+import { smoothNormals, shadeLayers } from "../../../src/features/editor/lib/materials/surfaceNormals.ts";
+test("smooth only same-layer shallow corners, preserving engraving walls and triangle coordinates",()=>{
+  const vertices = new Float32Array([0,0,0,1,0,0,0,1,0, 0,0,0,0,1,0,-1,0,0.2, 0,0,0,0,1,0,0,0,1]);
+  const normals = new Float32Array([0,0,1, 0,0,1, 0,0,1, .196,0,.981, .196,0,.981, .196,0,.981, 1,0,0, 1,0,0, 1,0,0]);
+  const raw=vertices.slice(),original=normals.slice();
+  const smooth=smoothNormals(vertices,normals,25);
+  assert.ok(smooth[0]>0 && smooth[0]<.196);
+  assert.equal(smooth[0],smooth[9]);
+  assert.deepEqual(smooth.slice(18),original.slice(18));
+  assert.deepEqual(smoothNormals(vertices,normals,0),original);
+  shadeLayers([0,9,18].map(i=>({position:vertices.subarray(i,i+9),normal:normals.subarray(i,i+9)})),25);
+  assert.deepEqual(vertices,raw);
+  assert.deepEqual(normals,original);
+});

@@ -1,3 +1,5 @@
+import { displayGroup } from "../lib/displayProduct";
+import { displayBatches } from "../lib/displayBatch";
 import { useEffect, useState } from "react";
 import { Box3, Matrix4, Mesh, Vector3, type BufferGeometry } from "three";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,7 +13,7 @@ interface ProductSample {
   sizeMm: number;
 }
 
-export function useCalibrationProduct(enabled: boolean, product?: EditorProduct): { sample?: ProductSample; error?: string } {
+export function useCalibrationProduct(enabled: boolean, product?: EditorProduct, angle = 0): { sample?: ProductSample; error?: string } {
   const storagePath = product?.model_storage_path;
   const scale = product?.model_scale_status === "confirmed" ? product.model_scale_factor : null;
   const [loaded, setLoaded] = useState<{ productId: string; path: string; scale: number; sample?: ProductSample; error?: string }>();
@@ -20,6 +22,16 @@ export function useCalibrationProduct(enabled: boolean, product?: EditorProduct)
     const controller = new AbortController();
     const parts: BufferGeometry[] = [];
     const load = async () => {
+      if (storagePath.startsWith("display:")) {
+        const group = await displayGroup(storagePath.slice(8), controller.signal, angle);
+        if (controller.signal.aborted) return;
+        // The display loader already oriented and scaled the model. Reuse
+        // its contiguous arrays rather than duplicating them for the Lab.
+        const batches = displayBatches(group.children as Mesh[]);
+        for (const batch of batches) parts.push(batch.geometry);
+        setLoaded({productId:product.id,path:storagePath,scale,sample:{parts,sizeMm:24}});
+        return;
+      }
       const { publicUrl } = supabase.storage.from("product-models").getPublicUrl(storagePath).data;
       const root = await loadCatalogueModel(publicUrl, controller.signal);
       try {
@@ -47,7 +59,7 @@ export function useCalibrationProduct(enabled: boolean, product?: EditorProduct)
       parts.forEach((geometry) => geometry.dispose());
       setLoaded((current) => current?.productId === product.id && current.path === storagePath && current.scale === scale ? undefined : current);
     };
-  }, [enabled, product?.id, storagePath, scale]);
+  }, [enabled, product?.id, storagePath, scale, angle]);
 
   const current = enabled && product && loaded && loaded.productId === product.id && loaded.path === storagePath && loaded.scale === scale ? loaded : undefined;
   if (!enabled) return {};

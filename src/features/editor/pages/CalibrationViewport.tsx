@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Group, Material, Matrix4, Mesh, Vector2, type BufferGeometry } from "three";
+import { DoubleSide, Group, Material, Matrix4, Mesh, Vector2, type BufferGeometry } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { EditorModelScene } from "../components/EditorModel";
 import { ProceduralStudio } from "../components/ProceduralStudio";
@@ -37,7 +37,7 @@ export function useCalibrationParts(shape: PreviewGeometry, sizeMm: number, prod
     if (shape === "product") {
       if (!product?.length) return [];
       const relief = productRelief(product, sizeMm);
-      return product.map(geometry => ({ geometry: prepareVolumeFixture(geometry), mapping: "volume", relief }));
+      return product.map(geometry => ({ geometry: geometry.hasAttribute("g1ProductMm") ? geometry : prepareVolumeFixture(geometry), mapping: "volume", relief }));
     }
     if (shape === "cylinder") {
       const surface = cylinderFixture(sizeMm / 2, sizeMm);
@@ -84,6 +84,7 @@ function SamplePartMesh({ part, recipe, renderer, effectivePitch }: {
       material.customProgramCacheKey = Material.prototype.customProgramCacheKey;
       material.anisotropy = 0;
     }
+    if (part.relief) material.side = DoubleSide;
     target.material = material;
     invalidate();
     return () => material.dispose();

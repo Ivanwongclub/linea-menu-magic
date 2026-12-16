@@ -5,14 +5,20 @@ import { compileMaterial } from "./compileMaterial";
 import { productRelief } from "./productRelief";
 import { materialRecipeSchema } from "./recipe";
 
+// One common crease threshold keeps the surface continuous when switching finishes.
+export const ARTWORK_ANGLE = 25;
+export function approvedRecipe(name: string) {
+  const entry = profiles.finishes[name as keyof typeof profiles.finishes];
+  return materialRecipeSchema.parse({...entry.recipe,smoothingAngle:ARTWORK_ANGLE});
+}
+
 export const finishNames = Object.keys(profiles.finishes);
 export interface FinishPreview { url: string; name: string; part: number }
 
 /** The caller retains ownership of the shared relief texture. Use only the selected part to avoid projecting
  * neighbouring objects onto the metal's recess map. */
 export function compilePreviewFinish(name: string, relief: ReturnType<typeof productRelief>) {
-  const entry = profiles.finishes[name as keyof typeof profiles.finishes];
-  const recipe = materialRecipeSchema.parse(entry.recipe);
+  const recipe = approvedRecipe(name);
   return compileMaterial(resolveCalibrationRecipe(recipe, "volume"), {
     centreMm: new Vector2(), halfSizeMm: new Vector2(1, 1),
   }, "volume", relief);

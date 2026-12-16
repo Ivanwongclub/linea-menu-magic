@@ -36,8 +36,8 @@ export function resolveCalibrationRecipe(recipe: MaterialRecipe, mapping: Calibr
       return { ...recipe, brushMode, brushAngle: 90, groovePitch: effectivePitch, anisotropy: brushMode === "linear" ? recipe.anisotropy : 0 };
     }
     case "volume": {
-      const brushMode = recipe.brushMode === "linear" ? "linear" : "off";
-      return { ...recipe, brushMode, anisotropy: brushMode === "linear" ? recipe.anisotropy : 0, patinaMask: "uniform" };
+      const brushMode = recipe.brushMode === "circular" ? "off" : recipe.brushMode;
+      return { ...recipe, brushMode, anisotropy: brushMode !== "off" ? recipe.anisotropy : 0, patinaMask: "uniform" };
     }
     case "fallback": return { ...recipe, brushMode: "off", anisotropy: 0, grooveDepth: 0, grainStrength: 0, microRoughness: 0, oxideCoverage: 0 };
   }

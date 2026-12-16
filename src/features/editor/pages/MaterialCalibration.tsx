@@ -1,3 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
+import { catalogue } from "../lib/displayGeometry";
+import { displayProduct } from "../lib/displayProduct";
+import { approvedRecipe, finishNames } from "../lib/materials/approvedPreview";
 import { Aperture, Box, Check, ChevronDown, Focus, Images, Redo2, Search, SlidersHorizontal, SplitSquareHorizontal, Sun, Undo2, ZoomIn } from "lucide-react";
 import { REPRESENTATIVE_PRESETS } from "../lib/materials/representativePresets";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
@@ -74,18 +78,24 @@ export default function MaterialCalibration() {
   const [reviewPack, setReviewPack] = useState<ReturnType<typeof parseWincCalibrationProfiles>>({});
   const [packError, setPackError] = useState("");
   const [query, setQuery] = useState("");
-  const [shape, setShape] = useState<PreviewGeometry>("disc");
+  const [shape, setShape] = useState<PreviewGeometry>(import.meta.env.PROD ? "product" : "disc");
   const [couponSize, setCouponSize] = useState(30);
   const [cylinderDiameter, setCylinderDiameter] = useState(30);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [productSearch, setProductSearch] = useState("");
   const productCatalog = useEditorProductsWithModels(shape === "product");
-  const matchingProducts = productCatalog.products.filter(item => `${item.name} ${item.item_code} ${item.slug}`.toLowerCase().includes(productSearch.trim().toLowerCase()));
-  const selectedProduct = productCatalog.products.find(item => item.id === selectedProductId);
-  const product = useCalibrationProduct(shape === "product", selectedProduct);
-  const sizeMm = shape === "coupon" ? couponSize
-    : shape === "cylinder" ? cylinderDiameter : product.sample?.sizeMm ?? 30;
-  const parts = useCalibrationParts(shape, sizeMm, product.sample?.parts);
+  const artworkList = useQuery({
+    queryKey: ["lab-display-list"], enabled: shape === "product", staleTime: 60000,
+    queryFn: ({signal}) => catalogue(signal),
+  });
+  const artworks = (artworkList.data ?? []).map(m=>displayProduct(m,24));
+  const allProducts = [...artworks, ...productCatalog.products];
+  const matchingProducts = allProducts.filter(item => (item.id.startsWith("display:")
+    ? item.name + " " + item.item_code
+    : item.name + " " + item.item_code + " " + item.slug).toLowerCase().includes(productSearch.trim().toLowerCase()));
+  const selectedProduct = selectedProductId ? allProducts.find(item => item.id === selectedProductId)
+    : artworks.find(item=>item.item_code==="#073") ?? artworks[0];
+  const artwork = selectedProduct?.id.startsWith("display:");
   const [camera, setCamera] = useState(() => homeCamera(30));
   const [beforeMacro, setBeforeMacro] = useState<CameraPose | null>(null);
   const [compare, setCompare] = useState(false);
@@ -96,7 +106,7 @@ export default function MaterialCalibration() {
     const initialCode = loadLastSelectedWincFinish() ?? WINC_FINISHES[0].id;
     const initialFinish = WINC_FINISHES.find(finish => finish.id === initialCode) ?? WINC_FINISHES[0];
     const initialAssignment = wincFinishAssignment(initialFinish);
-    const savedRecipe = loadWincCalibrationProfile(initialFinish.id);
+    const savedRecipe = loadWincCalibrationProfile(initialFinish.id) ?? approvedRecipe(initialFinish.id);
     initialEditing.current = {
       assignment: savedRecipe ? applyCustom(initialAssignment, savedRecipe) : initialAssignment,
       toneStandard: loadWincCalibrationStandardTone(initialFinish.id) ?? savedRecipe?.tone ?? initialAssignment.recipe.tone,
@@ -123,9 +133,13 @@ export default function MaterialCalibration() {
   const representative = !!selectedWinc || !!REPRESENTATIVE_PRESETS[selectedCode];
   const limitations = selectedWinc ? wincRecipeLimitations(selectedWinc) : calibrationLimitations(selectedChart!);
   const { recipe } = assignment;
+  const product = useCalibrationProduct(shape==="product", selectedProduct, artwork ? recipe.smoothingAngle ?? 0 : 0);
+  const sizeMm = shape === "coupon" ? couponSize
+    : shape === "cylinder" ? cylinderDiameter : product.sample?.sizeMm ?? 30;
+  const parts = useCalibrationParts(shape, sizeMm, product.sample?.parts);
   const mapping = calibrationMappingForGeometry(shape);
   const controlRecipe = resolveCalibrationRecipe(recipe, mapping);
-  const unsupportedStoredPlanarBrush = (shape === "cylinder" || mapping === "volume") && (recipe.brushMode === "circular" || recipe.brushMode === "radial");
+  const unsupportedStoredPlanarBrush = controlRecipe.brushMode === "off" && recipe.brushMode !== "off";
   const [rendererA, setRendererA] = useState<Renderer>("legacy");
   const [rendererB, setRendererB] = useState<Renderer>("editor");
   const [lighting, setLighting] = useState<Light>("balanced");
@@ -164,8 +178,8 @@ export default function MaterialCalibration() {
     if (!selectedWinc) return;
     try {
       saveLastSelectedWincFinish(selectedWinc.id);
-      const ownerStartingRecipe = wincFinishAssignment(selectedWinc).recipe;
-      if (JSON.stringify(recipe) === JSON.stringify(ownerStartingRecipe) && toneStandard === ownerStartingRecipe.tone) clearWincCalibrationProfile(selectedWinc.id);
+      const releaseRecipe = approvedRecipe(selectedWinc.id);
+      if (JSON.stringify(recipe) === JSON.stringify(releaseRecipe) && toneStandard === releaseRecipe.tone) clearWincCalibrationProfile(selectedWinc.id);
       else saveWincCalibrationProfileWithStandardTone(selectedWinc.id, recipe, toneStandard);
       setProfileSaveError("");
     } catch {
@@ -290,7 +304,7 @@ export default function MaterialCalibration() {
     const finish = calibrationCatalogue.find(item => item.code === code);
     if (!wincFinish && !preset && !finish) return;
     const ownerStartingAssignment = wincFinish ? wincFinishAssignment(wincFinish) : undefined;
-    const savedRecipe = wincFinish ? loadWincCalibrationProfile(wincFinish.id) : undefined;
+    const savedRecipe = wincFinish ? loadWincCalibrationProfile(wincFinish.id) ?? approvedRecipe(wincFinish.id) : undefined;
     const next = ownerStartingAssignment
       ? savedRecipe ? applyCustom(ownerStartingAssignment, savedRecipe) : ownerStartingAssignment
       : preset ?? calibrationStarter(finish!);
@@ -302,8 +316,9 @@ export default function MaterialCalibration() {
   }
   function resetRecipe() {
     const wincFinish = WINC_FINISHES.find(item => item.id === selectedCode);
-    if (wincFinish) clearWincCalibrationProfile(wincFinish.id);
-    selectPreset(selectedCode);
+    if (!wincFinish) return selectPreset(selectedCode);
+    const start = wincFinishAssignment(wincFinish);
+    dispatch({type:"edit",update:current=>({...current,assignment:start,toneStandard:start.recipe.tone})});
   }
 
   function saveBaseline() {
@@ -342,7 +357,7 @@ export default function MaterialCalibration() {
   const effectiveRendererA = viewARenderers.includes(rendererA) ? rendererA : "shared";
   const effectiveRenderer = (renderer: Renderer) => (renderer === "legacy" && selectedCode !== COPPER_CODE) || (renderer === "editor" && (shape !== "coupon" || selectedCode !== COPPER_CODE)) ? "shared" : renderer;
   const viewportProps = { shape, parts, sizeMm, pose: camera, onCameraChange: setCamera, lighting, lightAngle, lightElevation, lightIntensity, environmentStrength, exposure, focusResolution: focusPreview,
-    empty: productCatalog.isLoading ? "Loading public product models…"
+    empty: artwork ? product.error ?? "Loading artwork…" : productCatalog.isLoading ? "Loading public product models…"
       : productCatalog.error ? "The public product model list could not load."
       : product.error ?? `Loading ${selectedProduct?.name ?? "product model"}…` };
   useEffect(() => () => {
@@ -504,6 +519,7 @@ export default function MaterialCalibration() {
   const matches = WINC_FINISHES.filter(f => `${f.id} ${f.name}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <main className={`fl-shell${focusPreview ? " fl-preview-focus" : ""}`}>
     <header className="fl-header">
+      {import.meta.env.PROD && <a href="/admin/finishes" className="text-xs underline">← CMS</a>}
       <h1><Aperture aria-hidden="true" size={22}/> Material &amp; Finish Lab</h1>
       <p className="mt-1 text-sm" data-testid="calibration-assignment-identity" data-kind={assignment.kind}
         data-cyc-code={assignment.kind === "standard" ? assignment.cycCode : undefined}
@@ -528,7 +544,7 @@ export default function MaterialCalibration() {
           {matches.map(f =>
             <button key={f.id} type="button" data-testid="calibration-finish" data-code={f.id}
               aria-pressed={f.id === selectedCode} className={f.id === selectedCode ? "fl-active" : ""} onClick={() => selectPreset(f.id)}>
-              <span className="fl-swatch" style={{ backgroundColor: f.hex }} />
+              <img alt="" className="fl-swatch" src={"/finish-previews/"+String(finishNames.indexOf(f.id)+1).padStart(2,"0")+".webp?v=c"} />
               <span><strong>{f.name}</strong><small>{f.hex}{reviewPack[f.id] ? " · Loaded" : ""}</small></span>
               {f.id === selectedCode && <Check size={15} aria-hidden="true" />}
             </button>)}
@@ -592,20 +608,20 @@ export default function MaterialCalibration() {
             </select>
           </label>}
           {shape === "product" && <div className="grid min-w-[210px] gap-1">
-            <p className="text-xs text-muted-foreground">Only active public products with stored 3D models are listed. A product renders here only after its physical scale is confirmed in the catalogue.</p>
-            <label className="text-sm">Find catalogue product
-              <input aria-label="Find catalogue product" className={FIELD_CLASS} value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Search loaded names or item codes" />
+            <p className="text-xs text-muted-foreground">Artwork previews use a 24 mm reference size.</p>
+            <label className="text-sm">Find artwork or product
+              <input aria-label="Find artwork or product" className={FIELD_CLASS} value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Search loaded names or item codes" />
             </label>
             <label className="text-sm">Product model
-              <select aria-label="Product model" className={FIELD_CLASS} value={selectedProductId} onChange={event => setSelectedProductId(event.target.value)}>
-                <option value="">Choose an active public model</option>
-                {matchingProducts.map(item => <option key={item.id} value={item.id}>{item.name} · {item.item_code} · {item.model_scale_status === "confirmed" && item.model_scale_factor ? "scale confirmed" : "scale unconfirmed"}</option>)}
+              <select aria-label="Product model" className={FIELD_CLASS} value={selectedProduct?.id ?? ""} onChange={event => setSelectedProductId(event.target.value)}>
+                <option value="">Default artwork</option>
+                {matchingProducts.map(item => <option key={item.id} value={item.id}>{item.id.startsWith("display:") ? item.item_code+" · "+item.name.split(" · ")[0] : item.name+" · "+item.item_code}</option>)}
               </select>
             </label>
             {productCatalog.hasNextPage && <button type="button" className={FIELD_CLASS} disabled={productCatalog.isFetchingNextPage} onClick={() => void productCatalog.fetchNextPage()}>
               {productCatalog.isFetchingNextPage ? "Loading products…" : "Load next 250 products"}
             </button>}
-            {selectedProduct && <p className="text-xs text-muted-foreground" data-testid="product-scale-status">{selectedProduct.model_scale_status === "confirmed" && selectedProduct.model_scale_factor ? "Confirmed scale" : "Scale not confirmed"} · preview uses the stored physical-size transform only after confirmation.</p>}
+            {selectedProduct && !artwork && <p className="text-xs text-muted-foreground" data-testid="product-scale-status">{selectedProduct.model_scale_status === "confirmed" && selectedProduct.model_scale_factor ? "Confirmed scale" : "Scale not confirmed"} · preview uses the stored physical-size transform only after confirmation.</p>}
             {!productCatalog.isLoading && !matchingProducts.length && <p className="text-xs text-muted-foreground">{productCatalog.hasNextPage ? "No loaded products match this search yet. Load the next page to search further." : "No public products with stored models match this search."}</p>}
             {selectedProduct && product.error && <p className="text-xs text-amber-300" role="status">{product.error}</p>}
             {selectedProduct && product.sample && <p className="text-xs text-muted-foreground" data-testid="calibration-product-loaded">Loaded · maximum model extent {product.sample.sizeMm.toFixed(2)} mm</p>}
@@ -721,7 +737,7 @@ export default function MaterialCalibration() {
         <details className="fl-drawer">
           <summary>Recipe &amp; preview details <ChevronDown size={15} aria-hidden="true"/></summary>
       <p className="mt-1 text-sm text-muted-foreground">{selectedWinc ? "WINC colour reference" : "Chart colour reference"} {selected.hex} (sRGB) · {recipe.conductorF0 ? `Conductor F0 [${recipe.conductorF0.join(", ")}] (linear RGB)` : "Dielectric material"} · {recipe.conductorF0 ? `WINC R/A/Ring/Grv/Age applied · metal F0 kept separate from HEX${selectedWinc && recipe.tone !== 0 ? ` · Lab tone ${recipe.tone.toFixed(2)}` : ""}${selectedWinc && recipe.baseColour.toUpperCase() !== "#FFFFFF" ? ` · Lab reflectance tint ${recipe.baseColour}` : ""}` : "Dielectric material inputs applied"} · {selectedWinc ? "browser profile autosaves" : `online visual-match review ${representative ? "pending" : "not yet calibrated"}`}</p>
-      {selectedWinc && <p className="mt-1 text-xs text-muted-foreground" data-testid="winc-recipe-values">WINC values · R {selectedWinc.roughness.toFixed(2)} · A {selectedWinc.anisotropy.toFixed(2)} · Ring {selectedWinc.ringDegrees}° · Grv {selectedWinc.grooveStrength.toFixed(2)} · Age {selectedWinc.age.toFixed(2)}. Ring remains unchanged and sets the linear brush direction. Select Radial lines in the Lab controls for center-out brushing on planar previews. Grv is normalized to 0–0.1 mm peak-to-valley depth; Age controls procedural patina coverage.</p>}
+      {selectedWinc && <p className="mt-1 text-xs text-muted-foreground" data-testid="winc-recipe-values">WINC values · R {selectedWinc.roughness.toFixed(2)} · A {selectedWinc.anisotropy.toFixed(2)} · Ring {selectedWinc.ringDegrees}° · Grv {selectedWinc.grooveStrength.toFixed(2)} · Age {selectedWinc.age.toFixed(2)}. Ring remains unchanged and sets the linear brush direction. Select Radial lines in the Lab controls for center-out brushing on products and planar previews. Grv is normalized to 0–0.1 mm peak-to-valley depth; Age controls procedural patina coverage.</p>}
         <p className="text-sm text-muted-foreground">
           {shape === "disc" || shape === "plate" ? "Planar front supports mapped brushing, grain and oxidation. Bevel, sides and rear use product-local triplanar grain and oxidation; directional brushing applies to the front only."
             : shape === "coupon" ? "Original planar regression coupon with physical millimetre mapping."
@@ -739,12 +755,21 @@ export default function MaterialCalibration() {
           <h2>Adjustments</h2>
           <button type="button" aria-label="Undo" title="Undo" disabled={!history.past.length} onClick={() => dispatch({ type: "undo" })}><Undo2 size={15}/></button>
           <button type="button" aria-label="Redo" title="Redo" disabled={!history.future.length} onClick={() => dispatch({ type: "redo" })}><Redo2 size={15}/></button>
+          {selectedWinc && <button type="button" title="Use the live C profile" onClick={()=>{
+            const next=approvedRecipe(selectedWinc.id);
+            dispatch({type:"edit",update:current=>({...current,assignment:applyCustom(current.assignment,next),toneStandard:next.tone})});
+          }}>Load C</button>}
           <button type="button" title="Restore WINC starting values" onClick={resetRecipe}>Reset recipe</button>
         </div>
         <div className="fl-control-mode" role="group" aria-label="Material control level">
           <button type="button" aria-pressed={controlMode === "simple"} onClick={() => setControlMode("simple")}>Simple</button>
           <button type="button" aria-pressed={controlMode === "advanced"} onClick={() => setControlMode("advanced")}>Advanced</button>
         </div>
+        {shape==="product" && artwork && <label className="fl-choice">Surface smoothing
+          <select aria-label="Surface smoothing" value={recipe.smoothingAngle ?? 0} onChange={e=>setParameter("smoothingAngle",Number(e.target.value))}>
+            {[0,10,15,20,25,30,35,40,45].map(n=><option key={n} value={n}>{n?n+"°":"Off"}</option>)}
+          </select>
+        </label>}
         {controlMode === "simple" ? <div className="fl-simple-controls" data-testid="simple-material-controls">
           <CalibrationColourControl label={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
           <div className="space-y-1" role="group" aria-label="Quick tone options" data-testid="quick-tone-options">
@@ -772,10 +797,10 @@ export default function MaterialCalibration() {
           </label>}
           {(mapping === "planar" || mapping === "radial" || mapping === "cylinder" || mapping === "volume") && <label className="block text-sm">Brushing
             <select aria-label="Brushing" className={FIELD_CLASS} value={controlRecipe.brushMode} onChange={(e) => setParameter("brushMode", e.target.value as MaterialRecipe["brushMode"])}>
-              <option value="off">Off</option><option value="linear">Linear</option>{(mapping === "planar" || mapping === "radial") && <><option value="circular">Concentric circular</option><option value="radial">Radial lines</option></>}
+              <option value="off">Off</option><option value="linear">Linear</option>{mapping==="volume" && <option value="radial">Radial lines</option>}{(mapping === "planar" || mapping === "radial") && <><option value="circular">Concentric circular</option><option value="radial">Radial lines</option></>}
             </select>
           </label>}
-          {unsupportedStoredPlanarBrush && <p className="text-xs text-muted-foreground">This curved preview supports linear brushing only. The saved planar brush mode is preserved but inactive on this geometry.</p>}
+          {unsupportedStoredPlanarBrush && <p className="text-xs text-muted-foreground">This brush mode is inactive on the current geometry.</p>}
           <p className="text-xs text-muted-foreground">Reset recipe restores WINC starting values. Undo reverses the last change.</p>
         </div> : <>
           <div className="grid grid-cols-2 gap-2">
@@ -792,10 +817,10 @@ export default function MaterialCalibration() {
           </> : <>
             <label className="block text-sm">Brush mode
               <select aria-label="Brush mode" className={FIELD_CLASS} value={controlRecipe.brushMode} onChange={(e) => setParameter("brushMode", e.target.value as MaterialRecipe["brushMode"])}>
-                <option value="off">Off</option><option value="linear">Linear</option>
+                <option value="off">Off</option><option value="linear">Linear</option><option value="radial">Radial lines</option>
               </select>
             </label>
-            <p className="text-xs text-muted-foreground">Curved surfaces use a product-local linear pattern projected onto the tangent surface. Concentric and radial brushing are unavailable; anisotropy fades near points where the pattern direction aligns with the surface normal. Triplanar microtexture and patch oxidation remain active.</p>
+            <p className="text-xs text-muted-foreground">Radial highlights follow the local surface and viewing angle. Use the origin controls to move the centre.</p>
           </>}
           {controlRecipe.oxideCoverage > 0 && (mapping === "planar" || mapping === "radial" || mapping === "cylinder") && <label className="block text-sm">Patina distribution
             <select aria-label="Patina distribution" className={FIELD_CLASS} value={recipe.patinaMask} onChange={(e) => setParameter("patinaMask", e.target.value as MaterialRecipe["patinaMask"])}>
@@ -811,7 +836,7 @@ export default function MaterialCalibration() {
           {controlRecipe.oxideCoverage > 0 && mapping === "volume" && <p className="text-xs text-muted-foreground">Curved surfaces use seamless patch oxidation; edge-only masks are not available here.</p>}
           {(["brushOrigin", "oxideOrigin"] as const).map((key) => {
             const show = key === "oxideOrigin" ? controlRecipe.oxideCoverage > 0
-              : (mapping === "planar" || mapping === "radial") && (recipe.brushMode === "circular" || recipe.brushMode === "radial") && (recipe.grooveDepth > 0 || recipe.anisotropy > 0);
+              : (mapping === "planar" || mapping === "radial" || mapping === "volume") && (controlRecipe.brushMode === "circular" || recipe.brushMode === "radial") && (recipe.grooveDepth > 0 || recipe.anisotropy > 0);
             if (!show) return null;
             return <div key={key} className="grid grid-cols-2 gap-2">
               {(["X", "Y"] as const).map((axis, index) => <NumberControl key={axis}

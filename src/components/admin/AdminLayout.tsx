@@ -55,6 +55,7 @@ export default function AdminLayout() {
                   </Link>
                 );
               })}
+              <Link className="px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground" to="/admin/material-lab">Material Lab</Link>
             </nav>
           </div>
           <div className="flex items-center gap-2">
