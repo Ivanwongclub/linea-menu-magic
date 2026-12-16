@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {BoxGeometry,BufferGeometry,Float32BufferAttribute} from "three";
+import {allocateAtlas} from "../../../src/features/editor/lib/exportAtlas.ts";
+
+test("independent UV islands preserve all input vertices including coincident parts",()=>{
+  const g=new BoxGeometry(15,2,1).toNonIndexed();
+  const before=g.attributes.position.array.slice();
+  const {islands,size}=allocateAtlas([g,g]);
+  const boxes=[];
+  for(const uv of islands) {
+    assert.equal(uv.length,g.attributes.position.count*2);
+    for(let i=0;i<uv.length;i+=6){
+      const [x,y,r,, ,b]=uv.slice(i,i+6);
+      assert.ok(x>=0 && y>=0 && r<=1 && b<=1);
+      assert.ok((r-x)*size>=3);
+      for(const [left,top,right,bottom] of boxes) assert.ok(x>=right||y>=bottom||r<=left||b<=top);
+      boxes.push([x,y,r,b]);
+    }
+  }
+  assert.deepEqual(g.attributes.position.array,before);
+  assert.equal(boxes.length,24);
+});
+test("invalid and indexed surfaces fail before the renderer is allocated",()=>{
+  assert.throws(()=>allocateAtlas([]));
+  assert.throws(()=>allocateAtlas([new BoxGeometry()]));
+  const g=new BufferGeometry();
+  g.setAttribute("position",new Float32BufferAttribute([0,0,0,1,0,0,0,NaN,0],3));
+  assert.throws(()=>allocateAtlas([g]));
+});
+
+test("a planar face shares coordinates along the diagonal even with duplicated vertices",()=>{
+  const g=new BufferGeometry();
+  g.setAttribute("position",new Float32BufferAttribute([
+    0,0,1, 1,0,1, 1,1,1, 0,0,1, 1,1,1, 0,1,1,
+  ],3));
+  g.computeBoundingBox();
+  const {islands:[uv],planar}=allocateAtlas([g]);
+  assert.deepEqual([...planar],[1,1]);
+  assert.deepEqual(uv.slice(0,2),uv.slice(6,8));
+  assert.deepEqual(uv.slice(4,6),uv.slice(8,10));
+});

@@ -1,0 +1,92 @@
+import { Vector3, type BufferGeometry } from "three";
+
+// Unique UV islands, with continuous projection on large flat caps. Allocate more pixels to large faces without
+// welding vertices, reordering faces or changing the source coordinates.
+export function allocateAtlas(geometries: BufferGeometry[]) {
+  const count = geometries.reduce((n,g)=>n+g.attributes.position.count/3,0);
+  if (!Number.isInteger(count) || !count) throw new Error("No triangles to bake.");
+  const size = count <= 65536 ? 2048 : count <= 1048576 ? 4096 : 8192;
+  const minimum = count*16 <= size*size ? 4 : 2;
+  if (count*minimum*minimum > size*size) throw new Error("Export smaller selections to preserve every face.");
+  const area = new Float32Array(count);
+  const a = new Vector3(), b = new Vector3(), c = new Vector3();
+  let total=0, i=0;
+  for (const g of geometries) {
+    const p=g.attributes.position;
+    if (g.index || p.count%3) throw new Error("Expected unshared triangle vertices.");
+    for (let j=0;j<p.count;j+=3) {
+      a.fromBufferAttribute(p,j);
+      b.fromBufferAttribute(p,j+1).sub(a);
+      c.fromBufferAttribute(p,j+2).sub(a);
+      total += area[i++] = b.cross(c).length();
+    }
+  }
+  if (!Number.isFinite(total)) throw new Error("Invalid model coordinates.");
+  // Quadtree allocation. Each rounded-down tile fits its share of the budget.
+
+  const bins = new Map<number,number[]>([[size,[0]]]);
+  function take(side:number):number {
+    const bin=bins.get(side) ?? [];
+    if (!bin.length) {
+      if (side>=size) throw new Error("Texture atlas is full.");
+      const parent=take(side*2);
+      bin.push(parent,parent+side,parent+size*side,parent+size*side+side);
+      bins.set(side,bin);
+    }
+    return bin.pop()!;
+  }
+  // Keep neighbouring coplanar triangles on a single texel grid. This
+  // matters for derivative-based radial grooves and signed zone shoulders.
+  const caps:{g:BufferGeometry;z:number;area:number;slot:number}[]=[];
+  if(count*minimum**2<=size*size/2 && total>0 && geometries.length<4096) {
+    let start=0;
+    for (const g of geometries) {
+      const p=g.attributes.position;
+      if(!g.boundingBox) continue;
+      const {min,max}=g.boundingBox;
+      for (const z of new Set([min.z,max.z])) {
+        let sum=0;
+        for(let j=0;j<p.count;j+=3) {
+          if(p.getZ(j)===z && p.getZ(j+1)===z && p.getZ(j+2)===z) sum+=area[start+j/3];
+        }
+        if(sum>total*.1) caps.push({g,z,area:sum,slot:0});
+      }
+      start+=p.count/3;
+    }
+    caps.sort((a,b)=>b.area-a.area);
+    caps.splice(2);
+    for(const cap of caps) cap.slot=take(size/2);
+  }
+  const remaining=total-caps.reduce((n,c)=>n+c.area,0);
+  const budget=(size*size*(1-caps.length/4)-count*minimum**2)/Math.max(remaining,1e-12);
+  i=0;
+  const planar=new Uint8Array(count);
+  const islands=geometries.map(g=>{
+    const p=g.attributes.position, planes=caps.filter(c=>c.g===g);
+    const coords=new Float32Array(g.attributes.position.count*2);
+    for(let j=0;j<coords.length;j+=6) {
+      const v=j/2;
+      const cap=planes.length ? planes.find(c=>p.getZ(v)===c.z && p.getZ(v+1)===c.z && p.getZ(v+2)===c.z) : undefined;
+      if(cap) {
+        const {min,max}=g.boundingBox!;
+        const unit=(size/2-6)/Math.max(max.x-min.x,max.y-min.y);
+        for(let k=0;k<3;k++){
+          coords[j+k*2]=(cap.slot%size+3+(p.getX(v+k)-min.x)*unit)/size;
+          coords[j+k*2+1]=(Math.floor(cap.slot/size)+3+(p.getY(v+k)-min.y)*unit)/size;
+        }
+        planar[i++]=1;
+        continue;
+      }
+      const share=minimum**2+area[i++]*budget;
+      const side=Math.min(1024,2**Math.floor(Math.log2(share)/2)), slot=take(side);
+      const x=slot%size, y=Math.floor(slot/size);
+      const pad=side>=8 ? 1.5 : 0.5;
+      coords[j]=coords[j+4]=(x+pad)/size;
+      coords[j+1]=coords[j+3]=(y+pad)/size;
+      coords[j+2]=(x+side-pad)/size;
+      coords[j+5]=(y+side-pad)/size;
+    }
+    return coords;
+  });
+  return {size,islands,planar};
+}

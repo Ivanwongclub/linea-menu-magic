@@ -868,6 +868,10 @@ test("Editor GLB export applies metre conversion and excludes hidden editor help
     hidden.name = "hidden-part";
     hidden.visible = false;
     scene.add(hidden);
+    const original = scene.getObjectByName("button-body").geometry;
+    original.setAttribute("g1ProductMm",original.getAttribute("position"));
+    original.setAttribute("g1ProductNormal",original.getAttribute("normal"));
+    original.setAttribute("zoneIndex",new THREE.Float32BufferAttribute(new Float32Array(original.attributes.position.count),1));
     const result = await exportDesign(scene, "glb", "button.glb");
     const bytes = await result.blob.arrayBuffer();
     const json = glbJson(bytes);
@@ -877,6 +881,10 @@ test("Editor GLB export applies metre conversion and excludes hidden editor help
     const size = new THREE.Box3().setFromObject(loaded.scene.getObjectByName("button-body")).getSize(new THREE.Vector3());
 
     assert.equal(result.filename, "button.glb");
+    assert.ok(original.attributes.zoneIndex && original.attributes.g1ProductMm && original.attributes.g1ProductNormal);
+    for (const mesh of json.meshes) for (const primitive of mesh.primitives) {
+      assert.ok(!Object.keys(primitive.attributes).some(name=>/^_(ZONEINDEX|G1PRODUCT)/.test(name)));
+    }
     assert.ok(Math.abs(size.x - 0.02) < 1e-6, "20 mm design geometry reloads as 0.02 m");
     assert.ok(!names.includes("hidden-part"));
     const editorModel = await groupFromGlbData(bytes);

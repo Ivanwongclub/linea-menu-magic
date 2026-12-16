@@ -1,0 +1,276 @@
+import * as T from "three";
+import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
+import { allocateAtlas } from "./exportAtlas.ts";
+import { createGlbExportScene, createSelectedExportScene, EXPORT_PART_ID_USER_DATA_KEY,
+  type DesignExportResult, type DesignExportSelection } from "./exportScene.ts";
+
+// A GLB has no stencil buffer contract. Project the editor's existing opening
+// triangles into the product atlas as alpha cutouts so its actual recess walls
+// and floors are visible. Product vertices remain untouched.
+function openings(root:T.Group) {
+  root.updateWorldMatrix(true,true);
+  const inverse=root.parent ? root.parent.matrixWorld.clone().invert() : new T.Matrix4();
+  const bounds=new T.Box3();
+  const masks:{geometry:T.BufferGeometry;matrix:T.Matrix4}[]=[];
+  let floor=Infinity;
+  root.traverseVisible(o=>{
+    if(!(o instanceof T.Mesh) || !o.parent || !(o.material instanceof T.MeshBasicMaterial)
+      || o.material.colorWrite || !o.material.stencilWrite) return;
+    const matrix=inverse.clone().multiply(o.matrixWorld);
+    masks.push({geometry:o.geometry,matrix});
+    const box=new T.Box3().setFromBufferAttribute(o.geometry.attributes.position).applyMatrix4(matrix);
+    bounds.union(box);
+    for(const child of o.parent.children) {
+      if(child instanceof T.Mesh && child.material.stencilFunc===T.EqualStencilFunc) {
+        const layer=new T.Box3().setFromBufferAttribute(child.geometry.attributes.position);
+        floor=Math.min(floor,layer.applyMatrix4(inverse.clone().multiply(child.matrixWorld)).min.z);
+      }
+    }
+  });
+  if(!masks.length || !Number.isFinite(floor)) return null;
+  bounds.expandByScalar(.15);
+  const canvas=document.createElement("canvas");
+  canvas.width=canvas.height=2048;
+  const ctx=canvas.getContext("2d")!;
+  const {min,max}=bounds;
+  const pos=new T.Vector3();
+  ctx.beginPath();
+  for(const {geometry,matrix} of masks) {
+    const attr=geometry.attributes.position;
+    for(let i=0;i<(geometry.index?.count??attr.count);i++){
+      pos.fromBufferAttribute(attr,geometry.index?.getX(i)??i).applyMatrix4(matrix);
+      const x=2048*(pos.x-min.x)/(max.x-min.x),y=2048*(pos.y-min.y)/(max.y-min.y);
+      if(i%3===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      if(i%3===2) ctx.closePath();
+    }
+  }
+  ctx.fill();
+  const texture=new T.CanvasTexture(canvas);
+  texture.flipY=false;
+  return {texture,box:new T.Vector4(min.x,min.y,max.x-min.x,max.y-min.y),floor};
+}
+
+// Render the editor's own material program into UV space before lighting.
+// This retains calibrated finish and zone uniforms without freezing a camera,
+// an HDR reflection or a particular studio exposure into the colour map.
+function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:number, cut:ReturnType<typeof openings>) {
+  const mat=source.clone();
+  mat.side=T.DoubleSide;
+  mat.transparent=false;
+  mat.blending=T.NoBlending;
+  mat.depthTest=mat.depthWrite=false;
+  mat.stencilWrite=false;
+  mat.customProgramCacheKey=()=>source.uuid+"-export"+Boolean(cut);
+  mat.onBeforeCompile=(shader,renderer)=>{
+    source.onBeforeCompile(shader,renderer);
+    shader.uniforms.exportPass=pass;
+    if(cut) {
+      shader.uniforms.wincOpening={value:cut.texture};
+      shader.uniforms.wincBounds={value:cut.box};
+      shader.uniforms.wincFloor={value:cut.floor};
+      shader.vertexShader="varying vec3 wincBakePos;\n"+shader.vertexShader.replace("#include <project_vertex>",
+        "#include <project_vertex>\nwincBakePos=(modelMatrix*vec4(transformed,1.)).xyz;");
+      shader.fragmentShader="varying vec3 wincBakePos;uniform sampler2D wincOpening;uniform vec4 wincBounds;uniform float wincFloor;\n"+shader.fragmentShader;
+    }
+    shader.vertexShader="attribute vec3 exportUV; varying vec3 tile;\n"+shader.vertexShader.replace(/}\s*$/, `
+      if(exportUV.z==0.) {
+        tile=vec3(0.,0.,1.);
+        gl_Position=vec4(exportUV.xy*2.-1.,0.,1.);
+        return;
+      }
+      float width=exportUV.z;
+      float pad=width>=8. ? 1.5 : 0.5;
+      vec2 corner=vec2(gl_VertexID % 3 == 1 ? 1. : 0.,gl_VertexID % 3 == 2 ? 1. : 0.);
+      vec2 origin=exportUV.xy*${size}. - pad - corner*(width-2.*pad);
+      // Extend the sampling triangle to cover its tile, including the gutter.
+      tile=vec3(corner*width*2.,width);
+      gl_Position=vec4((origin+tile.xy)*2./${size}.-1.,0.,1.);
+    }`);
+    shader.fragmentShader=shader.fragmentShader.replace("#include <normal_fragment_begin>",T.ShaderChunk.normal_fragment_begin.replace("gl_FrontFacing ? 1.0 : - 1.0","1.0"));
+    const stop=shader.fragmentShader.indexOf("#include <lights_fragment_begin>");
+    if(stop<0) throw new Error("Cannot bake this shader.");
+    shader.fragmentShader="varying vec3 tile; uniform int exportPass;\n"+shader.fragmentShader.slice(0,stop)+`
+      vec3 n=normalize(nonPerturbedNormal);
+      vec3 dx=dFdx(-vViewPosition), dy=dFdy(-vViewPosition);
+      vec3 t=normalize(dx-n*dot(n,dx));
+      vec3 b=cross(n,t);
+      if(dot(dy,b)<0.) b=-b;
+      if (max(tile.x,tile.y)>=tile.z) discard;
+      float m=clamp(metalnessFactor,0.,1.);
+      vec3 base=diffuseColor.rgb;
+      #ifdef USE_ANISOTROPY
+        vec2 dir=vec2(dot(material.anisotropyT,t),dot(material.anisotropyT,b));
+        vec3 direction=vec3(dir*.5+.5,material.anisotropy);
+      #else
+        vec3 direction=vec3(1.,.5,0.);
+      #endif
+      ${shader.fragmentShader.includes("float r5Mix") ? `
+        // Oxide replaces a fraction of the exposed metal.
+        float oxide=clamp(r5Mix,0.,1.);
+        base=mix(base,g1Oxide,oxide);
+        m*=1.-oxide;
+        ${shader.fragmentShader.includes("float recessed =") ? "base*=1.-.48*recessed;" : ""}
+      ` : ""}
+      vec3 tangentNormal=vec3(dot(normal,t),dot(normal,b),dot(normal,n));
+      if(!(dot(tangentNormal,tangentNormal)>.01)) tangentNormal=vec3(0.,0.,1.);
+      ${cut ? "vec2 cutUV=(wincBakePos.xy-wincBounds.xy)/wincBounds.zw; float openingAlpha=texture2D(wincOpening,cutUV).a; if(wincBakePos.z>wincFloor && all(greaterThan(cutUV,vec2(0.))) && all(lessThan(cutUV,vec2(1.)))) diffuseColor.a*=1.-openingAlpha;" : ""}
+      if(exportPass==0) gl_FragColor=sRGBTransferOETF(vec4(base,diffuseColor.a));
+      else if(exportPass==1) gl_FragColor=vec4(1.,material.roughness,m,1.);
+      else if(exportPass==2) gl_FragColor=vec4(.5+.5*tangentNormal,1.);
+      else gl_FragColor=vec4(direction,1.);
+    }`;
+  };
+  return mat;
+}
+
+type Item={mesh:T.Mesh; source:T.MeshStandardMaterial; geometry:T.BufferGeometry};
+
+function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{dispose():void}>) {
+  for(const item of items) item.geometry.computeBoundingBox();
+  const {size,islands,planar}=allocateAtlas(items.map(i=>i.geometry));
+  const renderer=new T.WebGLRenderer({antialias:false});
+  const target=new T.WebGLRenderTarget(size,size,{depthBuffer:false});
+  const camera=new T.Camera(), scene=new T.Scene(), pass={value:0};
+  const mats=new Map<T.MeshStandardMaterial,T.MeshStandardMaterial>();
+  const anisotropy=new Map<T.Material,T.Texture>();
+  try {
+    if(size>renderer.capabilities.maxTextureSize) throw new Error("Export fewer parts on this device.");
+    renderer.debug.onShaderError=(gl,program,vs,fs)=>{
+      console.error(gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs),gl.getProgramInfoLog(program));
+      throw new Error("Surface bake failed. Please use standard GLB.");
+    };
+    let triangle=0;
+    items.forEach(({mesh,source,geometry},i)=>{
+      const uv=islands[i];
+      const attr=new Float32Array(uv.length*1.5);
+      for(let j=0,k=0;j<uv.length;j+=6) {
+        const extent=Math.round((uv[j+2]-uv[j])*size);
+        const side=planar[triangle++] ? 0 : extent+(extent>=5?3:1);
+        for(let n=0;n<6;n+=2) {
+          attr[k++]=uv[j+n]; attr[k++]=uv[j+n+1]; attr[k++]=side;
+        }
+      }
+      geometry.setAttribute("exportUV",new T.BufferAttribute(attr,3));
+      let mat=mats.get(source);
+      if(!mat) {
+        mat=bakeMaterial(source,pass,size,typeof mesh.userData[EXPORT_PART_ID_USER_DATA_KEY]==="number"?cut:null);
+        mats.set(source,mat);
+        owned.add(mat);
+      }
+      const proxy=new T.Mesh(geometry,mat);
+      proxy.matrixAutoUpdate=false;
+      proxy.matrix.copy(mesh.matrixWorld);
+      proxy.frustumCulled=false;
+      scene.add(proxy);
+    });
+    renderer.setRenderTarget(target);
+    renderer.setClearColor(0,0);
+    function read(channel:number) {
+      pass.value=channel;
+      renderer.render(scene,camera);
+      const bytes=new Uint8Array(size*size*4);
+      renderer.readRenderTargetPixels(target,0,0,size,size,bytes);
+      if(renderer.getContext().isContextLost() || !bytes.some(v=>v!==0)) throw new Error("GPU bake failed. Export smaller selections.");
+      // Dilate the perimeter by one texel for bilinear filtering.
+      if(planar.includes(1)) {
+        const pixels=new Uint32Array(bytes.buffer);
+        const stride=size;
+        for(let y=1;y<size-1;y++){
+          for(let x=1;x<size-1;x++){
+            const i=y*stride+x;
+            if(!pixels[i]) continue;
+            if(!pixels[i-1]) pixels[i-1]=pixels[i];
+            if(!pixels[i+1]) { pixels[i+1]=pixels[i]; x++; }
+          }
+        }
+        for(let x=1;x<size-1;x++){
+          for(let y=1;y<size-1;y++){
+            const i=y*stride+x;
+            if(!pixels[i]) continue;
+            if(!pixels[i-stride]) pixels[i-stride]=pixels[i];
+            if(!pixels[i+stride]) { pixels[i+stride]=pixels[i]; y++; }
+          }
+        }
+      }
+      const texture=new T.DataTexture(bytes,size,size);
+      texture.colorSpace=channel===0?T.SRGBColorSpace:T.NoColorSpace;
+      texture.magFilter=texture.minFilter=T.LinearFilter;
+      texture.needsUpdate=true;
+      owned.add(texture);
+      return texture;
+    }
+    const base=read(0), orm=read(1), normal=read(2);
+    const direction=items.some(i=>(i.source as T.MeshPhysicalMaterial).anisotropy>0) ? read(3) : null;
+    const outputs=new Map<T.Material,T.MeshStandardMaterial>();
+    items.forEach(({mesh,source,geometry},i)=>{
+      const clean=new T.BufferGeometry();
+      for(const name of ["position","normal"]) if(geometry.attributes[name]) clean.setAttribute(name,geometry.attributes[name]);
+      clean.setAttribute("uv",new T.BufferAttribute(islands[i],2));
+      mesh.geometry=clean;
+      owned.add(clean);
+      let output=outputs.get(source);
+      if(!output) {
+        output=new T.MeshStandardMaterial({name:"WINC Finish",map:base,normalMap:normal,
+          roughness:1,metalness:1,roughnessMap:orm,metalnessMap:orm,side:source.side,transparent:source.transparent,
+          alphaTest:cut && typeof mesh.userData[EXPORT_PART_ID_USER_DATA_KEY]==="number" ? .5 : source.alphaTest});
+        outputs.set(source,output);
+        if(direction && (source as T.MeshPhysicalMaterial).anisotropy>0) anisotropy.set(output,direction);
+        owned.add(output);
+      }
+      mesh.material=output;
+    });
+    return anisotropy;
+  } finally {
+    target.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+  }
+}
+
+export async function exportPro(root:T.Group,selection?:readonly DesignExportSelection[]):Promise<DesignExportResult> {
+  const owned=new Set<{dispose():void}>();
+  try {
+    const model=createGlbExportScene(selection ? createSelectedExportScene(root,selection) : root);
+    // Bake in editor millimetres. The final GLB root converts to metres once.
+    model.scale.multiplyScalar(1000);
+    model.updateMatrixWorld(true);
+    const items:Item[]=[];
+    model.traverseVisible(object=>{
+      const part=object.userData[EXPORT_PART_ID_USER_DATA_KEY];
+      if(object.userData.layerId) object.name="Text";
+      if(object.userData.logo) object.name="Logo";
+      if(!(object instanceof T.Mesh)) return;
+      if(typeof part==="number") object.name="Part "+(part+1);
+      const source=object.material;
+      // glTF has no polygon offset. Separate printed ink by one micron.
+      if(source.polygonOffset && typeof part!=="number") object.position.z+=.001;
+      if(!(source instanceof T.MeshStandardMaterial) || source.map ||
+        (typeof part!=="number" && !source.userData.shaderPatch)) return;
+      const geometry=object.geometry.index ? object.geometry.toNonIndexed() : object.geometry.clone();
+      owned.add(geometry);
+      items.push({mesh:object,geometry,source});
+    });
+    const cut=selection ? null : openings(root);
+    if(cut) owned.add(cut.texture);
+    const directions=items.length ? bake(items,cut,owned) : new Map<T.Material,T.Texture>();
+    model.traverse(o=>{o.userData={};});
+    model.scale.multiplyScalar(.001);
+    const exporter=new GLTFExporter();
+    // Three r162 reads anisotropy but does not write the glTF extension.
+    if(directions.size) exporter.register(writer=>({
+      writeMaterial(material,def) {
+        const texture=directions.get(material);
+        if(!texture) return;
+        const api=writer as unknown as {processTexture:(map:T.Texture)=>number;extensionsUsed:Record<string,boolean>};
+        const name="KHR_materials_anisotropy";
+        api.extensionsUsed[name]=true;
+        (def.extensions??={})[name]={anisotropyStrength:1,anisotropyTexture:{index:api.processTexture(texture)}};
+      }
+    }));
+    const bytes=await exporter.parseAsync(model,{binary:true,onlyVisible:true});
+    if(!(bytes instanceof ArrayBuffer)) throw new Error("Incomplete GLB");
+    return {blob:new Blob([bytes],{type:"model/gltf-binary"}),filename:"WINC-Export-Pro.glb",warnings:[]};
+  } finally {
+    owned.forEach(o=>o.dispose());
+  }
+}

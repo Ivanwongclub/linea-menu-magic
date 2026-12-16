@@ -42,7 +42,7 @@ export function resolveDesignExportSelection(
     if (item.kind === "part" || item.kind === "layer") {
       const exists = item.kind === "part" ? partIds.has(item.id) : layerIds.has(item.id);
       if (!exists) return { selection: [], unsupported: true };
-      result.set(`${item.kind}:${item.id}`, item);
+      result.set(`${item.kind}:${item.id}`, {kind:item.kind,id:item.id});
       continue;
     }
     if (item.kind !== "group") return { selection: [], unsupported: true };
@@ -574,12 +574,27 @@ export async function exportDesign(root: Group, format: DesignExportFormat, base
     return { blob: new Blob([result.bytes], { type: "application/zip" }), filename: `${name}.obj.zip`, warnings: [...new Set([...warnings, ...result.warnings])] };
   }
   if (format === "stl") {
-    const binary = new STLExporter().parse(cloneExportContent(content), { binary: true, onlyVisible: true });
+    const binary = new STLExporter().parse(cloneExportContent(content), { binary: true });
     const bytes = new Uint8Array(binary.buffer, binary.byteOffset, binary.byteLength).slice();
     return { blob: new Blob([bytes], { type: "model/stl" }), filename: `${name}.stl`, warnings: [...new Set([...warnings, "STL contains geometry only. It does not preserve colour, finish, texture, object names or editable layers."]) ] };
   }
   const scene = createGlbExportScene(content);
+  // Blender 4.5 can reject a primitive with mixed vector/scalar custom
+  // attributes. These three fields are renderer inputs, never design data.
+  scene.traverse(object => {
+    const mesh = object as Mesh;
+    if (!mesh.isMesh) return;
+    const source = mesh.geometry;
+    const attributes = { ...source.attributes };
+    if (!attributes.zoneIndex && !attributes.g1ProductMm && !attributes.g1ProductNormal) return;
+    delete attributes.zoneIndex;
+    delete attributes.g1ProductMm;
+    delete attributes.g1ProductNormal;
+    // Share the original buffers read-only and isolate the attribute table.
+    mesh.geometry = Object.create(source, { attributes: { value: attributes } });
+  });
   const bytes = await new GLTFExporter().parseAsync(scene, { binary: true, onlyVisible: true });
+  if (!(bytes instanceof ArrayBuffer)) throw new Error("Incomplete GLB");
   return { blob: new Blob([bytes], { type: "model/gltf-binary" }), filename: `${name}.glb`, warnings: [...new Set([...warnings, "GLB preserves standard glTF PBR fields; procedural finish shaders and editor-only appearance controls are not baked into this file."]) ] };
   } finally {
     if (selection?.some(item => item.kind === "zone")) disposeOwnedExportGeometries(content);

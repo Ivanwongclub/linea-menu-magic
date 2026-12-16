@@ -338,6 +338,7 @@ export function EditorViewport({
   const [occlusionState, setOcclusionState] = useState<"idle" | "pending" | "ready">("idle");
   const [bakeStats, setBakeStats] = useState<{ mainThreadMs: number; totalMs: number } | null>(null);
   const [exportPanelOpen, setExportPanelOpen] = useState(false);
+  const [pro,setPro] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [capturingPreview, setCapturingPreview] = useState(false);
   const [previewImageFormat, setPreviewImageFormat] = useState<ViewportImageFormat>("png");
@@ -394,7 +395,9 @@ export function EditorViewport({
         if (root !== exportContentRef.current) return;
       }
       const basename = display ? "WINC-artwork" : localModel?.name ?? exportName ?? modelStoragePath?.split("/").pop() ?? "wincyc-design";
-      const result = await exportDesign(root, exportFormat, basename, selection);
+      const result = display && pro && !selection?.some(item=>item.kind==="zone")
+        ? await (await import("../lib/exportPro")).exportPro(root,selection)
+        : await exportDesign(root, exportFormat, basename, selection);
       setExportResult({ filename: result.filename });
       const href = URL.createObjectURL(result.blob);
       const anchor = document.createElement("a");
@@ -407,7 +410,7 @@ export function EditorViewport({
     } finally {
       setExporting(false);
     }
-  }, [display, memberId, en, unchecked, outside.length, preview, exportFormat, exportName, exportScope, localModel?.name, modelStoragePath, selectedExportItems, selectedExportUnsupported, t]);
+  }, [display, pro, memberId, en, unchecked, outside.length, preview, exportFormat, exportName, exportScope, localModel?.name, modelStoragePath, selectedExportItems, selectedExportUnsupported, t]);
   const downloadViewportImage = useCallback(async () => {
     const canvas = viewportElementRef.current?.querySelector("canvas");
     const root = exportContentRef.current;
@@ -441,9 +444,17 @@ export function EditorViewport({
       <div className={mobile ? "min-h-0 flex-1 overflow-y-auto px-4 pb-3" : "max-h-[min(80vh,42rem)] overflow-y-auto p-3"}>
         {!mobile && <h3 className="text-sm font-medium text-foreground">{t("editor.export.title", { format: exportFormat?.toUpperCase() })}</h3>}
         <p className={mobile ? "text-xs leading-relaxed text-muted-foreground" : "mt-1 text-xs leading-relaxed text-muted-foreground"}>{t(`editor.export.${exportFormat}Units`)}</p>
-        {display && <p className="mt-2 text-xs text-muted-foreground">
-          {en ? "GLB includes visible geometry. For a visual record of Zone effects and finishes, also save a PNG."
-            : "GLB 包含可見模型。如需保留分區及表面處理的畫面效果，請一併下載 PNG。"}
+        {display && <div className="mt-3 grid grid-cols-2 gap-1 rounded-md bg-muted p-1 text-xs">
+          {[true,false].map(value=><button type="button" key={String(value)} disabled={exporting}
+            data-testid={value?"export-pro":"export-standard"} aria-pressed={value===pro}
+            onClick={()=>{setPro(value);setExportResult(null);}}
+            className="rounded px-3 py-2 aria-pressed:bg-teal-800 aria-pressed:text-white">
+            {value?"Export Pro":en?"Standard":"標準"}
+          </button>)}
+        </div>}
+        {display && pro && <p className="mt-2 max-w-xs text-xs leading-relaxed text-muted-foreground">
+          {en ? "Full mesh · Finish textures · Visible text & logos. Zone shading is visual only. Lighting varies by viewer."
+            : "原精度網格 · 表面貼圖 · 可見文字及標誌。分區凹凸為光影效果，顯示取決於軟件及燈光。"}
         </p>}
         <fieldset className="mt-3 space-y-2 text-xs">
           <legend className="mb-1 font-medium text-foreground">{t("editor.export.scope")}</legend>
@@ -459,10 +470,13 @@ export function EditorViewport({
           {!selectedExportUnsupported && selectedZone && <p className="text-muted-foreground">{t("editor.export.scopeZoneHint")}</p>}
           {!selectedExportUnsupported && selectedPaintGroup && <p className="text-muted-foreground">{t("editor.export.scopeGroupHint")}</p>}
         </fieldset>
-        <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-foreground">
+        {display && pro && selectedZone && exportScope==="selection" && <p className="mt-2 text-xs">
+          {en?"For baked zones, export the whole design. Selected zone alone uses standard GLB.":"如要保留分區貼圖，請匯出整個設計。單獨選取分區會使用標準 GLB。"}
+        </p>}
+        {(!display || !pro) && <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-foreground">
           {formatWarnings.map((warning) => <li key={warning}>{warning}</li>)}
           {exportFormat !== "stl" && exportPreflight?.unsupported.map((item) => <li key={`${item.code}:${item.objectName ?? ""}:${item.materialName ?? ""}`}>{item.message}</li>)}
-        </ul>
+        </ul>}
         <div className="mt-3 space-y-2 border-t border-border pt-3" data-testid="preview-image-export">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
