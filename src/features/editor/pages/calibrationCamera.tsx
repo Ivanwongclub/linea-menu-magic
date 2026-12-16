@@ -64,7 +64,7 @@ export function CalibrationCamera({ pose, onChange, fitTallViewport = false }: {
     applying.current = true;
     controls.target.fromArray(pose.target);
     // Keep the calibrated camera pose stable while widening the framing only
-    // for narrow, full-screen inspection viewports. The stored pose remains
+    // for narrow previews, including A/B and full-screen inspection. The stored pose remains
     // normalized, so leaving focus mode restores the exact prior camera.
     fitFactor.current = fitTallViewport && size.height > size.width ? size.height / Math.max(size.width, 1) : 1;
     camera.position.fromArray(pose.position);

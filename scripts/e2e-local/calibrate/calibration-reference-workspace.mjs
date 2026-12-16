@@ -150,6 +150,7 @@ try {
   assert.equal(await gloss.inputValue(), "0.33", "Simple/Advanced switching must preserve roughness");
   assert.equal(await oxidation.inputValue(), "0.2", "Simple/Advanced switching must preserve oxidation");
 
+  await page.locator(".fl-setup > summary").click();
   await page.getByLabel("Lighting", { exact: true }).selectOption("balanced");
   assert.match(await page.locator(".fl-stage").innerText(), /stays identical across recipes; lighting and exposure are not per-finish corrections/);
   assert.equal(await page.getByLabel("Inspection light azimuth (°)").count(), 0, "Balanced environment has no added directional light controls");
@@ -161,6 +162,9 @@ try {
   assert.equal(await page.getByLabel("Lighting", { exact: true }).inputValue(), "balanced");
 
   await page.locator('[data-testid="calibration-finish"][data-code="WINC-BRIGHT-NICKEL"]').click();
+  await page.locator(".fl-setup > summary").click();
+  await page.locator("summary").filter({ hasText: "Reference images" }).click();
+  await page.locator("summary").filter({ hasText: "Recipe & preview details" }).click();
   const finishCodes = await page.getByTestId("calibration-finish").evaluateAll(items => items.map(item => item.dataset.code));
   const loadedCuratedReferences = [];
   for (const code of finishCodes) {
@@ -254,6 +258,7 @@ try {
   const savedOnlineReferenceId = await page.getByLabel("Saved reference").inputValue();
   assert.ok(savedOnlineReferenceId, "online reference should save a device-local record");
   await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("summary").filter({ hasText: "Reference images" }).click();
   await page.getByRole("heading", { name: "Material & Finish Lab" }).waitFor();
   await page.waitForFunction(id => Array.from(document.querySelectorAll('[aria-label="Saved reference"] option')).some(option => option.value === id), savedOnlineReferenceId);
   await page.getByLabel("Saved reference").selectOption(savedOnlineReferenceId);
@@ -266,6 +271,7 @@ try {
   await page.waitForFunction(() => document.querySelector('[aria-label="Saved reference"]')?.value === "");
   await page.locator('[data-testid="calibration-finish"][data-code="WINC-BRIGHT-NICKEL"]').click();
   await page.getByTestId("load-curated-reference").click();
+  await page.locator(".fl-setup > summary").click();
   await page.getByLabel("Lighting", { exact: true }).selectOption("balanced");
   await page.waitForFunction(() => { const view = document.querySelector('[data-testid="coupon-B"]'); const canvas = view?.querySelector("canvas"); return canvas && canvas.dataset.calibrationFrame === view.dataset.calibrationState; });
   if (evidence) await page.screenshot({ path: path.join(evidence, "bright-nickel-balanced-neutral-1440x900.png"), fullPage: true });
@@ -315,6 +321,7 @@ try {
   const savedLocalReferenceId = await page.getByLabel("Saved reference").inputValue();
   assert.ok(savedLocalReferenceId, "local upload should save a device-local record");
   await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("summary").filter({ hasText: "Reference images" }).click();
   await page.getByRole("heading", { name: "Material & Finish Lab" }).waitFor();
   await page.waitForFunction(id => Array.from(document.querySelectorAll('[aria-label="Saved reference"] option')).some(option => option.value === id), savedLocalReferenceId);
   await page.getByLabel("Saved reference").selectOption(savedLocalReferenceId);

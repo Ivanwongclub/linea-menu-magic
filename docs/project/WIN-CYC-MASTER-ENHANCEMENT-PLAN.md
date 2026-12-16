@@ -5428,3 +5428,13 @@ Local Polo-05-07.png compares the original reference, 106f1e5a and this revision
 Stopped this tuning pass after one revision. Against 0b6d6153, Brass recess oxidation went from 0.68 to 0.55 to soften the lettering and circular groove. Its linear brushing and zero stochastic pattern remain intact. Copper pattern strength is 0.95, morphology 0.54, detail 0.28 and boundary softness 0.14. The cloud variation is subtle at 15 mm. No other profile changed, including the retained Silver.
 
 Compared the previous Lab captures with the new 15 mm Polo renders in neutral lighting at 35°/24° and front. Apply, reset, reapply and reload passed for both. Local Polo-05-06.png includes the attributed original references, Polo-05-06-front.png compares front views, and Finishes.html loaded all 39 images. No change to the storefront.
+
+### 25.564 M01 — Owner approval and Material & Finish Lab interface — 2026-12-16
+
+The owner approved all ten digital finish profiles at b853108b. Keep docs/project/WINC-10.json unchanged. The approved pack remains separate from factory starting values and browser edits. Local WINC-Finishes.pdf presents the ten credited references beside their latest approved renders (five A4 pages). It omits earlier rounds. Local Finishes.html retains the review history.
+
+The G1 Lab now shows a compact searchable library, larger live preview and reference, and a Simple/Advanced inspector. Expand Light & camera for numerical adjustments, Reference images for saved/uploaded/alternate sources, and Recipe & preview details for original parameters and geometry limits. Keep Review profiles for explicit imports. Narrow preview panes use the existing camera fit compensation to preserve the stored pose. No new storefront or deployment changes.
+
+Local Material-Lab.html compares 1440 × 900 captures from the same Rose Gold profile, 30 mm disc, neutral studio and cached attributed reference. Lab-comparison.png, Lab-before.png, Lab-after.png and Lab-mobile.png are the static views. The 390 px viewport showed the complete disc without horizontal page overflow.
+
+Production build and 104 targeted unit tests passed. Chromium smoke checks covered search, opening the profile pack, quick tone, undo/redo, baseline save/restore/clear, A/B, Simple/Advanced, lighting, camera, focus/Escape, macro, reference removal/reload and recipe reset. Used isolated browser data and cached references. Full live catalogue suite not run. ESLint reported four Fast Refresh export warnings and no errors. All PDF pages rendered, with ten original-source links and no prior-round labels.

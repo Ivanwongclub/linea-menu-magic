@@ -1,5 +1,6 @@
+import { Aperture, Box, Check, ChevronDown, Focus, Images, Redo2, Search, SlidersHorizontal, SplitSquareHorizontal, Sun, Undo2, ZoomIn } from "lucide-react";
 import { REPRESENTATIVE_PRESETS } from "../lib/materials/representativePresets";
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { COPPER_CODE, COPPER_STANDARD } from "../lib/materials/copperFixture";
 import { applyCustom, isParameterActive, MATERIAL_PARAMETERS, materialAssignmentSchema, materialRecipeSchema, originComponent, type MaterialAssignment, type MaterialRecipe, type NumericParameter } from "../lib/materials/recipe";
 import { CalibrationViewport, useCalibrationParts, type Light, type Renderer } from "./CalibrationViewport";
@@ -262,7 +263,7 @@ export default function MaterialCalibration() {
     setCamera(homeCamera(sizeMm, shape === "coupon"));
   }
 
-  function toggleFocusPreview() {
+  const toggleFocusPreview = useCallback(() => {
     if (focusPreview) {
       setFocusPreview(false);
       if (compareBeforeFocus.current !== null) setCompare(compareBeforeFocus.current);
@@ -272,7 +273,7 @@ export default function MaterialCalibration() {
     compareBeforeFocus.current = compare;
     setCompare(false);
     setFocusPreview(true);
-  }
+  }, [focusPreview, compare]);
 
   useEffect(() => {
     if (!focusPreview) return;
@@ -281,7 +282,7 @@ export default function MaterialCalibration() {
     };
     window.addEventListener("keydown", exitOnEscape);
     return () => window.removeEventListener("keydown", exitOnEscape);
-  }, [focusPreview, compare]);
+  }, [focusPreview, toggleFocusPreview]);
 
   function selectPreset(code: string = selectedCode) {
     const wincFinish = WINC_FINISHES.find(item => item.id === code);
@@ -500,24 +501,41 @@ export default function MaterialCalibration() {
     <option value="shared">{RENDERER_LABELS.shared}</option>
     {shape === "coupon" && selectedCode === COPPER_CODE && <option value="editor">{RENDERER_LABELS.editor}</option>}
   </>;
+  const matches = WINC_FINISHES.filter(f => `${f.id} ${f.name}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <main className={`fl-shell${focusPreview ? " fl-preview-focus" : ""}`}>
     <header className="fl-header">
-      <h1 className="text-2xl font-semibold">Material &amp; Finish Lab</h1>
+      <h1><Aperture aria-hidden="true" size={22}/> Material &amp; Finish Lab</h1>
       <p className="mt-1 text-sm" data-testid="calibration-assignment-identity" data-kind={assignment.kind}
         data-cyc-code={assignment.kind === "standard" ? assignment.cycCode : undefined}
         data-source-code={assignment.kind === "custom" ? assignment.sourceFinishCode : undefined}
         data-winc-id={selectedWinc?.id}>
         {selectedWinc ? `WINC recipe · ${selected.name}` : assignment.kind === "standard" ? `${selected.code} · ${selected.name}` : "Custom calibration · source: " + selected.name}
       </p>
-      <p className="mt-1 text-sm text-muted-foreground">{selectedWinc ? "WINC colour reference" : "Chart colour reference"} {selected.hex} (sRGB) · {recipe.conductorF0 ? `Conductor F0 [${recipe.conductorF0.join(", ")}] (linear RGB)` : "Dielectric material"} · {recipe.conductorF0 ? `WINC R/A/Ring/Grv/Age applied · metal F0 kept separate from HEX${selectedWinc && recipe.tone !== 0 ? ` · Lab tone ${recipe.tone.toFixed(2)}` : ""}${selectedWinc && recipe.baseColour.toUpperCase() !== "#FFFFFF" ? ` · Lab reflectance tint ${recipe.baseColour}` : ""}` : "Dielectric material inputs applied"} · {selectedWinc ? "online appearance target selected · tune in Lab; browser profile autosaves" : `online visual-match review ${representative ? "pending" : "not yet calibrated"}`}</p>
-      {selectedWinc && <p className="mt-1 text-xs text-muted-foreground" data-testid="winc-recipe-values">WINC values · R {selectedWinc.roughness.toFixed(2)} · A {selectedWinc.anisotropy.toFixed(2)} · Ring {selectedWinc.ringDegrees}° · Grv {selectedWinc.grooveStrength.toFixed(2)} · Age {selectedWinc.age.toFixed(2)}. Ring remains unchanged and sets the linear brush direction. Select Radial lines in the Lab controls for center-out brushing on planar previews. Grv is normalized to 0–0.1 mm peak-to-valley depth; Age controls procedural patina coverage.</p>}
+      <span className="fl-status" data-testid="calibration-profile-status" role="status">
+        {profileSaveError || <><Check size={15} aria-hidden="true"/> Autosave · this browser</>}
+      </span>
     </header>
     {focusPreview && <button className="fl-focus-exit" type="button" data-testid="focus-preview-exit" onClick={toggleFocusPreview}>Exit focus · Esc</button>}
     <div className="fl-workspace">
-      <aside className="fl-library"><h2>WINC recipes</h2><p>10 WINC-provided recipes · original factory identities are unchanged</p><input aria-label="Search finishes" placeholder="Search WINC recipe" value={query} onChange={e => setQuery(e.target.value)} />
-      <div className="fl-library-list">{WINC_FINISHES.filter(f => `${f.id} ${f.name}`.toLowerCase().includes(query.toLowerCase())).map(f => <button key={f.id} type="button" data-testid="calibration-finish" data-code={f.id} className={f.id === selectedCode ? "fl-active" : ""} onClick={() => selectPreset(f.id)}><span className="fl-swatch" style={{background:f.hex}}/><span><strong>{f.name}</strong><small>{f.hex} · WINC recipe</small><small>{reviewPack[f.id] ? "Review profile available" : ""}</small></span></button>)}</div><p>WINC recipe references are preserved separately from official CYC factory records.</p><p data-testid="calibration-profile-status">Adjustments are editable here and saved per finish in this browser. Reset recipe restores the WINC starting values.{profileSaveError ? ` ${profileSaveError}` : ""}</p>
-        <details className="text-xs">
-          <summary className="cursor-pointer">Review profiles</summary>
+      <aside className="fl-library" aria-label="Finish library">
+        <h2>WINC finishes <span>{matches.length}</span></h2>
+        <label className="fl-search">
+          <Search size={15} aria-hidden="true" />
+          <input type="search" aria-label="Search finishes" placeholder="Search finishes" value={query} onChange={e => setQuery(e.target.value)} />
+        </label>
+        <div className="fl-library-list">
+          {!matches.length && <p role="status">No matching finishes</p>}
+          {matches.map(f =>
+            <button key={f.id} type="button" data-testid="calibration-finish" data-code={f.id}
+              aria-pressed={f.id === selectedCode} className={f.id === selectedCode ? "fl-active" : ""} onClick={() => selectPreset(f.id)}>
+              <span className="fl-swatch" style={{ backgroundColor: f.hex }} />
+              <span><strong>{f.name}</strong><small>{f.hex}{reviewPack[f.id] ? " · Loaded" : ""}</small></span>
+              {f.id === selectedCode && <Check size={15} aria-hidden="true" />}
+            </button>)}
+        </div>
+        <details className="fl-profiles">
+          <summary>Review profiles</summary>
+          <p>Import a WINC JSON file. Choose a finish to apply its settings.</p>
           <input type="file" aria-label="Open review profiles" accept=".json" className="w-full my-2" onChange={async event => {
             const file = event.currentTarget.files?.[0];
             if (!file) return;
@@ -550,15 +568,14 @@ export default function MaterialCalibration() {
         </details>
       </aside>
       <section aria-label="A/B comparison" className="fl-stage">
+        <div className="fl-stage-bar">
         <div className="fl-toolbar">
-          <label className="text-sm">Lighting
+          <label className="fl-choice"><Sun size={15} aria-hidden="true"/><span className="sr-only">Lighting</span>
             <select aria-label="Lighting" className={FIELD_CLASS} value={lighting} onChange={(e) => setLighting(e.target.value as Light)}>
-              <option value="balanced">Neutral finish-match studio</option><option value="studio">Editor studio</option><option value="direction">Studio + directional light</option><option value="inspection">Directional inspection</option>
+              <option value="balanced">Neutral studio</option><option value="studio">Editor studio</option><option value="direction">Studio + directional light</option><option value="inspection">Directional inspection</option>
             </select>
           </label>
-          <NumberControl label="Environment reflection strength" value={environmentStrength} min={0} max={2} step={0.05} onValue={setEnvironmentStrength} />
-          <NumberControl label="Exposure" value={exposure} min={0.25} max={2} step={0.01} onValue={setExposure} />
-          <label className="text-sm">Preview geometry
+          <label className="fl-choice"><Box size={15} aria-hidden="true"/><span className="sr-only">Preview geometry</span>
             <select aria-label="Preview geometry" className={FIELD_CLASS} value={shape}
               onChange={(event) => setShape(event.target.value as PreviewGeometry)}>
               {Object.entries(PREVIEW_GEOMETRIES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -593,21 +610,29 @@ export default function MaterialCalibration() {
             {selectedProduct && product.error && <p className="text-xs text-amber-300" role="status">{product.error}</p>}
             {selectedProduct && product.sample && <p className="text-xs text-muted-foreground" data-testid="calibration-product-loaded">Loaded · maximum model extent {product.sample.sizeMm.toFixed(2)} mm</p>}
           </div>}
-          <button type="button" data-testid="reset-inspection-conditions" onClick={resetInspectionConditions}>Reset match conditions</button>
         </div>
+        <details className="fl-setup">
+          <summary><SlidersHorizontal size={14} aria-hidden="true"/> Light &amp; camera <ChevronDown size={14} aria-hidden="true"/></summary>
+          <div className="fl-settings">
+          <NumberControl label="Environment reflection strength" value={environmentStrength} min={0} max={2} step={0.05} onValue={setEnvironmentStrength} />
+          <NumberControl label="Exposure" value={exposure} min={0.25} max={2} step={0.01} onValue={setExposure} />
+          <NumberControl label="Orbit yaw" value={yaw} min={-180} max={180} step={1} onValue={(value) => setCamera(cameraFromAngles(camera, value, pitch))} />
+          <NumberControl label="Orbit pitch" value={pitch} min={-88} max={88} step={1} onValue={(value) => setCamera(cameraFromAngles(camera, yaw, value))} />
+          <button type="button" data-testid="reset-inspection-conditions" onClick={resetInspectionConditions}>Reset match conditions</button>
+          </div>
         {(lighting === "direction" || lighting === "inspection") && <div className="grid grid-cols-2 gap-3"><NumberControl label="Inspection light azimuth (°)" value={lightAngle} min={0} max={360} step={1} onValue={setLightAngle}/><NumberControl label="Inspection light elevation (°)" value={lightElevation} min={0} max={90} step={1} onValue={setLightElevation}/><NumberControl label="Inspection light intensity (350 = 1)" value={lightIntensity} min={0} max={1000} step={5} onValue={setLightIntensity}/></div>}
           {lighting === "inspection" && <p className="text-xs text-muted-foreground">A shared neutral reflection floor keeps curved metallic samples visible while the adjustable light inspects brushing and highlight direction. Compare the appearance with the owner-selected online finish image.</p>}
         {lighting === "balanced" && <p className="text-xs text-muted-foreground">Common neutral reflection environment for comparing the ten owner-selected online appearance targets. It stays identical across recipes; lighting and exposure are not per-finish corrections.</p>}
         <p className="text-xs text-muted-foreground" data-testid="shared-inspection-state">A/B views share camera, geometry, lighting, environment reflection strength and exposure. Preview environment strength is separate from the finish recipe. Reset match conditions restores the shared neutral studio, environment strength and default exposure.</p>
+        <p className="text-xs text-muted-foreground" data-testid="camera-navigation-help">Drag to orbit · right-drag or two-finger drag to pan · scroll or pinch to zoom. Pan in Macro to inspect off-centre surface detail.</p>
+        </details>
+        </div>
         <div className="fl-view-actions">
-          <button type="button" aria-pressed={compare} onClick={() => setCompare(!compare)}>{compare ? "Exit A/B" : "Compare A/B"}</button>
-          <button type="button" data-testid="focus-preview-toggle" aria-pressed={focusPreview} onClick={toggleFocusPreview}>Focus preview</button>
+          <button type="button" aria-pressed={compare} onClick={() => setCompare(!compare)}><SplitSquareHorizontal size={15} aria-hidden="true"/>{compare ? "Exit A/B" : "Compare A/B"}</button>
+          <button type="button" data-testid="focus-preview-toggle" aria-pressed={focusPreview} onClick={toggleFocusPreview}><Focus size={15} aria-hidden="true"/> Focus preview</button>
           <button type="button" onClick={resetCamera}>Reset camera</button>
           <button type="button" onClick={() => setCamera(cameraFromAngles(camera, 0, 0))}>Front view</button>
-          <NumberControl label="Orbit yaw" value={yaw} min={-180} max={180} step={1} onValue={(value) => setCamera(cameraFromAngles(camera, value, pitch))} />
-          <NumberControl label="Orbit pitch" value={pitch} min={-88} max={88} step={1} onValue={(value) => setCamera(cameraFromAngles(camera, yaw, value))} />
         </div>
-        <p className="text-xs text-muted-foreground" data-testid="camera-navigation-help">Drag to orbit · right-drag or two-finger drag to pan · scroll or pinch to zoom. Pan in Macro to inspect off-centre surface detail.</p>
         <div className={`fl-display-grid ${reference ? "fl-has-reference" : ""}`} data-testid="calibration-display-grid">
           <div className={`fl-views ${compare ? "fl-compare" : ""}`}>
             {compare && <div className="fl-view">
@@ -651,8 +676,10 @@ export default function MaterialCalibration() {
           <button type="button" onClick={saveBaseline}>{baseline ? "Overwrite A baseline" : "Save A baseline"}</button>
           <button type="button" disabled={!baseline} onClick={restoreBaseline}>Restore A</button>
           <button type="button" disabled={!baseline} onClick={clearBaseline}>Clear baseline</button>
-          <button type="button" aria-pressed={!!beforeMacro} onClick={toggleMacro}>{beforeMacro ? "Exit Macro" : "Macro 8×"}</button>
+          <button type="button" aria-pressed={!!beforeMacro} onClick={toggleMacro}><ZoomIn size={15} aria-hidden="true"/>{beforeMacro ? "Exit Macro" : "Macro 8×"}</button>
         </div>
+        <details className="fl-drawer">
+          <summary><Images size={16} aria-hidden="true"/> Reference images <span>Upload, link or choose a saved image</span><ChevronDown size={15} aria-hidden="true"/></summary>
         <section className="fl-reference-tools" aria-label="Reference image tools">
           <div className="fl-reference-heading"><div><h3 className="text-sm font-semibold">Reference comparison</h3><p className="text-xs text-muted-foreground">Compare the preview with the image currently shown. The source note below follows that image.</p></div>
             {curatedReference && <div className="flex flex-wrap items-center gap-2">{displayedReferenceSource && <a className="text-xs underline" href={displayedReferenceSource.sourceUrl} target="_blank" rel="noopener noreferrer" data-testid="curated-reference-link">{displayedReferenceSource.label}</a>}<button type="button" onClick={loadCuratedReference} data-testid="load-curated-reference">Load primary image</button>{activeReferenceSource && <button type="button" onClick={() => updateReferenceSource(activeReferenceSource.sourceUrl)}>Use as source page</button>}</div>}
@@ -690,32 +717,36 @@ export default function MaterialCalibration() {
           <div className="fl-reference-actions"><button type="button" onClick={useOnlineReference}>Compare online image</button>{referenceError && <span role="alert" className="text-xs">{referenceError}</span>}</div>
           {reference?.kind === "online" && <p className="text-xs text-muted-foreground">Online image content remains hosted by its source. Use images you are authorized to reference and keep the source URL attached.</p>}
         </section>
+        </details>
+        <details className="fl-drawer">
+          <summary>Recipe &amp; preview details <ChevronDown size={15} aria-hidden="true"/></summary>
+      <p className="mt-1 text-sm text-muted-foreground">{selectedWinc ? "WINC colour reference" : "Chart colour reference"} {selected.hex} (sRGB) · {recipe.conductorF0 ? `Conductor F0 [${recipe.conductorF0.join(", ")}] (linear RGB)` : "Dielectric material"} · {recipe.conductorF0 ? `WINC R/A/Ring/Grv/Age applied · metal F0 kept separate from HEX${selectedWinc && recipe.tone !== 0 ? ` · Lab tone ${recipe.tone.toFixed(2)}` : ""}${selectedWinc && recipe.baseColour.toUpperCase() !== "#FFFFFF" ? ` · Lab reflectance tint ${recipe.baseColour}` : ""}` : "Dielectric material inputs applied"} · {selectedWinc ? "browser profile autosaves" : `online visual-match review ${representative ? "pending" : "not yet calibrated"}`}</p>
+      {selectedWinc && <p className="mt-1 text-xs text-muted-foreground" data-testid="winc-recipe-values">WINC values · R {selectedWinc.roughness.toFixed(2)} · A {selectedWinc.anisotropy.toFixed(2)} · Ring {selectedWinc.ringDegrees}° · Grv {selectedWinc.grooveStrength.toFixed(2)} · Age {selectedWinc.age.toFixed(2)}. Ring remains unchanged and sets the linear brush direction. Select Radial lines in the Lab controls for center-out brushing on planar previews. Grv is normalized to 0–0.1 mm peak-to-valley depth; Age controls procedural patina coverage.</p>}
         <p className="text-sm text-muted-foreground">
           {shape === "disc" || shape === "plate" ? "Planar front supports mapped brushing, grain and oxidation. Bevel, sides and rear use product-local triplanar grain and oxidation; directional brushing applies to the front only."
             : shape === "coupon" ? "Original planar regression coupon with physical millimetre mapping."
               : shape === "cylinder" ? "Engineering cylinder: axial linear brushing with whole-period seam continuity. This fixture validates the axial mapping only; it does not apply WINC Ring direction to arbitrary curved products. Product-local triplanar grain and oxidation are active; edge patina follows the cylinder ends only."
                 : shape === "sphere" ? "Product-local triplanar grain, oxidation and linear brushing are active. Brush direction is projected from the product-local XY frame onto the surface; concentric and radial brushing and edge-only patina are unavailable. Anisotropy fades where that direction aligns with the surface normal."
                   : "Confirmed-scale product geometry uses product-local triplanar grain, oxidation and linear brushing. Brush direction projects from the product-local XY frame onto the surface; concentric and radial brushing and edge-only patina are unavailable. Anisotropy fades where the direction aligns with the surface normal."}
-          {" "}{selectedWinc ? "Online appearance comparison reviewed; digital tuning remains partial." : "Online appearance-match review pending; the selected source image is the agreed digital target."}
+
         </p>
         {!selectedWinc && !representative && <p className="border border-amber-700/30 bg-amber-50/40 p-2 text-xs text-amber-950" data-testid="uncalibrated-recipe-notice">Uncalibrated digital starting point. The chart swatch is a colour reference, not metallic F0 or a measured physical reflectance. Editing remains custom and does not activate this CYC code as a preset.</p>}
         {limitations.length > 0 && <p className="text-xs text-muted-foreground" data-testid="calibration-limitations">{limitations.join(" · ")}</p>}
+        </details>
       </section>
       <section aria-label="Material controls" className="fl-inspector">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">{selectedWinc ? `${selected.name} · WINC recipe` : assignment.kind === "custom" ? "Custom calibration" : `${selectedCode} reference`}</h2>
-          <button className="rounded border border-input px-2 py-1 text-sm" type="button" onClick={resetRecipe}>Reset recipe</button>
-        </div>
         <div className="fl-actions">
-          <button type="button" disabled={!history.past.length} onClick={() => dispatch({ type: "undo" })}>Undo</button>
-          <button type="button" disabled={!history.future.length} onClick={() => dispatch({ type: "redo" })}>Redo</button>
+          <h2>Adjustments</h2>
+          <button type="button" aria-label="Undo" title="Undo" disabled={!history.past.length} onClick={() => dispatch({ type: "undo" })}><Undo2 size={15}/></button>
+          <button type="button" aria-label="Redo" title="Redo" disabled={!history.future.length} onClick={() => dispatch({ type: "redo" })}><Redo2 size={15}/></button>
+          <button type="button" title="Restore WINC starting values" onClick={resetRecipe}>Reset recipe</button>
         </div>
         <div className="fl-control-mode" role="group" aria-label="Material control level">
           <button type="button" aria-pressed={controlMode === "simple"} onClick={() => setControlMode("simple")}>Simple</button>
           <button type="button" aria-pressed={controlMode === "advanced"} onClick={() => setControlMode("advanced")}>Advanced</button>
         </div>
         {controlMode === "simple" ? <div className="fl-simple-controls" data-testid="simple-material-controls">
-          <CalibrationColourControl label={recipe.conductorF0 ? "Reflectance tint · changes metal reflection" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
+          <CalibrationColourControl label={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
           <div className="space-y-1" role="group" aria-label="Quick tone options" data-testid="quick-tone-options">
             <div className="flex items-center justify-between text-sm"><span>Brightness tone</span><span aria-live="polite">{recipe.tone.toFixed(2)}</span></div>
             <div className="grid grid-cols-3 gap-1.5">
@@ -728,7 +759,7 @@ export default function MaterialCalibration() {
                 <span>{key === "standard" ? "Standard" : key === "lighter" ? "Lighter" : "Darker"}</span>
               </button>)}
             </div>
-            <p className="text-xs text-muted-foreground">Choices are relative to this finish’s saved Lab Standard. Standard resets tone only; Advanced tone edits set a new standard. Tint stays separate.</p>
+            <p className="text-xs text-muted-foreground">Advanced tone edits set the standard for this finish.</p>
           </div>
           <NumberControl label="Surface gloss" value={controlRecipe.roughness} min={MATERIAL_PARAMETERS.roughness.min} max={MATERIAL_PARAMETERS.roughness.max} step={MATERIAL_PARAMETERS.roughness.step} onValue={value => setParameter("roughness", value)} />
           {supportsCalibrationParameter("oxideCoverage", mapping) && <NumberControl label="Oxidation amount" value={controlRecipe.oxideCoverage} min={0} max={1} step={0.01} onValue={value => setParameter("oxideCoverage", value)} />}
@@ -737,7 +768,7 @@ export default function MaterialCalibration() {
               {calibrationOxidationLookFor(recipe) === "custom" && <option value="custom" disabled>Custom settings</option>}
               {CALIBRATION_OXIDATION_LOOKS.map(look => <option key={look.id} value={look.id}>{look.label}</option>)}
             </select>
-            <span className="mt-1 block text-xs text-muted-foreground">Quick starting patterns only. Connected narrow-band patina is experimental; its frequencies are not factory measurements. Select Advanced to adjust active inputs; the look is saved only in this finish’s editable Lab profile.</span>
+            <span className="mt-1 block text-xs text-muted-foreground">Connected patina is experimental. Adjust patterns in Advanced.</span>
           </label>}
           {(mapping === "planar" || mapping === "radial" || mapping === "cylinder" || mapping === "volume") && <label className="block text-sm">Brushing
             <select aria-label="Brushing" className={FIELD_CLASS} value={controlRecipe.brushMode} onChange={(e) => setParameter("brushMode", e.target.value as MaterialRecipe["brushMode"])}>
@@ -745,7 +776,7 @@ export default function MaterialCalibration() {
             </select>
           </label>}
           {unsupportedStoredPlanarBrush && <p className="text-xs text-muted-foreground">This curved preview supports linear brushing only. The saved planar brush mode is preserved but inactive on this geometry.</p>}
-          <p className="text-xs text-muted-foreground">Quick controls change the active digital recipe. Select Advanced for the full renderer-bound parameter set.</p>
+          <p className="text-xs text-muted-foreground">Reset recipe restores WINC starting values. Undo reverses the last change.</p>
         </div> : <>
           <div className="grid grid-cols-2 gap-2">
             <CalibrationColourControl label={recipe.conductorF0 ? "F0 tint · changes metal reflectance" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />

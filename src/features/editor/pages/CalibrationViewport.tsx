@@ -197,7 +197,7 @@ export function CalibrationViewport({ side, renderer, recipe, shape, parts, size
           <Canvas dpr={focusResolution ? [1, 2] : 1} frameloop="demand" gl={{ ...GL_SETTINGS, antialias: true, preserveDrawingBuffer: true }}
             camera={{ fov: 35, near: 0.03, far: 1200, position: pose.position }}>
             <color attach="background" args={["#242426"]} />
-            <CalibrationCamera pose={pose} onChange={onCameraChange} fitTallViewport={focusResolution} />
+            <CalibrationCamera pose={pose} onChange={onCameraChange} fitTallViewport />
             <CalibrationExposure exposure={exposure} />
             <EnvironmentReflectionStrength strength={environmentStrength} />
             <ProceduralStudio config={lighting === "inspection" ? DIRECTIONAL_INSPECTION_STUDIO : lighting === "balanced" || lighting === "direction" ? BALANCED_CALIBRATION_STUDIO : STUDIO} />
