@@ -37,7 +37,9 @@ export function PartsGroup({
   scrollerRef: RefObject<HTMLElement | null>;
   preview?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const display = useEditorStore(s => !!s.recipe.artwork_key && !s.localModel);
+  const [number,setNumber] = useState("");
   const report = useEditorStore((s) => s.partsReport);
   const hidden = useEditorStore(preview ? (s) => s.previewHiddenParts : selectHiddenGroups);
   const originalLettering = useEditorStore((s) => s.recipe.view.original_lettering === true);
@@ -126,6 +128,25 @@ export function PartsGroup({
         </ul>
       )}
 
+      {display && !preview && groups.length > 1 && (
+        <div className="flex items-center gap-2 py-2 text-xs">
+          <input type="number" min={1} max={report?.groups.length} value={number}
+            aria-label={language==="en"?"Part number":"部件編號"}
+            className="min-w-0 flex-1 border border-border bg-transparent px-2 py-1"
+            placeholder={"# 1 – "+report?.groups.length} onChange={e=>setNumber(e.target.value)} />
+          <button type="button" className="border border-border px-2 py-1 disabled:opacity-40"
+            disabled={!report?.groups.some(g=>g.index===Number(number)-1)}
+            onClick={()=>{
+              const index=Number(number)-1;
+              useEditorStore.getState().setEditorTool("select");
+              select({kind:"part",id:String(index)});
+              if (isolatedPart!==index) isolatePart(index);
+            }}>{language==="en"?"Focus":"單獨查看"}</button>
+          {isolatedPart!=null && <button type="button" className="underline" onClick={()=>isolatePart(isolatedPart)}>
+            {language==="en"?"Restore":"還原"}
+          </button>}
+        </div>
+      )}
       <ul
         ref={list}
         className="border-t border-border"

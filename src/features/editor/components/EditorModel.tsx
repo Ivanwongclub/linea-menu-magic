@@ -1,7 +1,9 @@
+import { displayBatches, visibleRuns } from "../lib/displayBatch";
 import type { Rules } from "../lib/processingRules";
 import { placementFixture } from "../lib/placementFixtures";
 import { useFaceCheck, productGeometry } from "../hooks/useFaceCheck";
-import { previewMetal, type FinishPreview } from "../lib/materials/approvedPreview";
+import { productRelief } from "../lib/materials/productRelief";
+import { compilePreviewFinish, previewMetal, type FinishPreview } from "../lib/materials/approvedPreview";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useLoader, useThree, type ThreeEvent } from "@react-three/fiber";
 import { ContactShadows } from "@react-three/drei";
@@ -212,6 +214,8 @@ export function EditorModelScene({
   const localModel = useEditorStore((s) => s.localModel);
   const materialOverride = useEditorStore((s) => s.modelMaterialOverride?.modelUrl === url ? s.modelMaterialOverride : null);
   const selectedPartIndex = useEditorStore(selectSelectedPartIndex);
+  const isolated = useEditorStore(s => url.startsWith("display:") ? s.isolatedPartIndex : null);
+  const pointIndex = isolated ?? selectedPartIndex;
   const hoveredPartIndex = useEditorStore((s) => s.hoveredPartIndex);
   const setHoveredPart = useEditorStore((s) => s.setHoveredPart);
   const select = useEditorStore((s) => s.select);
@@ -224,7 +228,7 @@ export function EditorModelScene({
   const zoneDraft = useEditorStore(s => s.zoneDraft);
   const zonePicking = useEditorStore(s => s.zonePicking);
   const editingZone = zoneDraft ?? (selection?.kind === "zone" ? zones?.find(zone => zone.id === selection.id) : null);
-  const { camera, gl, size: viewport } = useThree();
+  const { camera, gl, raycaster, size: viewport } = useThree();
 
   const preserveSource = !calibration && (explicitSource || (localModel ? localModel.appearanceMode === "source" : (materialOverride || hasSourceAppearance(source)) && (!modelAppearanceMode || modelAppearanceMode === "source")));
   const twoTone = !preserveSource && !!(isMetal && finish?.two_tone);
@@ -278,7 +282,7 @@ export function EditorModelScene({
     // Stored scale, never a force-rescale (E1 collision 1): factor is mm per
     // raw unit at the reference variant, and variantScale carries any other
     // variant's product-size change (collision 3).
-    const rawBox = new THREE.Box3().setFromObject(clone, true);
+    const rawBox = new THREE.Box3().setFromObject(clone, !url.startsWith("display:"));
     const rawSize = rawBox.getSize(new THREE.Vector3());
     // These two bundled prototypes are unitless. Use the same demonstration
     // dimensions as the comparison page, without modifying the source OBJ.
@@ -286,7 +290,7 @@ export function EditorModelScene({
     const scale = demoSize ? demoSize / Math.max(rawSize.x, rawSize.y) : scaleFactor * variantScale;
     clone.scale.setScalar(scale);
 
-    const scaledBox = new THREE.Box3().setFromObject(clone, true);
+    const scaledBox = new THREE.Box3().setFromObject(clone, !url.startsWith("display:"));
     clone.position.sub(scaledBox.getCenter(new THREE.Vector3()));
     return { model: clone, renderedSizeMm: (url.startsWith("display:") ? 24 : Math.max(rawSize.x, rawSize.y)) * scale };
   }, [prepared, scaleFactor, variantScale, localModel, placement]);
@@ -397,34 +401,60 @@ export function EditorModelScene({
       const mesh = child as THREE.Mesh;
       if (mesh.isMesh) {
         const selected = partMaterials[index] ?? (preserveSource && sourceMaterials[index] ? sourceMaterials[index] : material);
-        (Array.isArray(selected) ? selected : [selected]).forEach(entry => applyModelOpacity(entry, baseOpacity));
+        (Array.isArray(selected) ? selected : [selected]).forEach(entry => {
+          if (url.startsWith("display:")) entry.side = THREE.DoubleSide;
+          applyModelOpacity(entry, baseOpacity);
+        });
         mesh.material = selected;
       }
     });
   }, [model, material, preserveSource, sourceMaterials, partMaterials, baseOpacity]);
-  // A single shared relief pass keeps the finish continuous across part boundaries.
-  useLayoutEffect(() => {
-    if (!approvedFinish || !renderedSizeMm || baseColourHex || baseGradient || zoneStyles?.length) return;
+  // Projection depends on geometry and scale, never on the chosen finish.
+  const artworkSurface = useMemo(() => {
+    if (!url.startsWith("display:") || !renderedSizeMm) return null;
     const meshes = model.children.filter((m): m is THREE.Mesh => m instanceof THREE.Mesh);
-    const geometry = meshes.map(m => model.scale.x === 1 ? m.geometry : productGeometry(model,m));
-    const pass = previewMetal(approvedFinish,geometry,renderedSizeMm);
-    applyModelOpacity(pass.material,baseOpacity);
+    const geometry = meshes.map(m => {
+      if (model.scale.x === 1) return m.geometry;
+      // Display coordinates were pre-oriented. Uniform scaling leaves normals intact.
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position",m.geometry.attributes.position.clone());
+      g.scale(model.scale.x, model.scale.y, model.scale.z);
+      g.setAttribute("normal",m.geometry.attributes.normal);
+      return g;
+    });
+    return { meshes, geometry, relief:productRelief(geometry,renderedSizeMm) };
+  }, [url, model, renderedSizeMm]);
+  useEffect(() => () => {
+    artworkSurface?.relief.texture.dispose();
+    artworkSurface?.geometry.forEach((g,i) => { if(g !== artworkSurface.meshes[i].geometry) g.dispose(); });
+  }, [artworkSurface]);
+  const approvedMaterial = useMemo(() => {
+    if (!approvedFinish || !artworkSurface || baseColourHex || baseGradient || zoneStyles?.length) return null;
+    // Some factory sheets have only one side, others mix winding directions.
+    // Show and pick the supplied triangles from either side without rebuilding them.
+    const result = compilePreviewFinish(approvedFinish,artworkSurface.relief);
+    result.side = THREE.DoubleSide;
+    return result;
+  }, [approvedFinish,artworkSurface,baseColourHex,baseGradient,zoneStyles?.length]);
+  useEffect(() => () => approvedMaterial?.dispose(), [approvedMaterial]);
+  useLayoutEffect(() => {
+    if (!approvedMaterial || !artworkSurface) return;
+    const {meshes,geometry} = artworkSurface;
+    applyModelOpacity(approvedMaterial,baseOpacity);
     meshes.forEach((m,i)=>{
       if (partMaterials[i]) return;
       m.geometry.setAttribute("g1ProductMm",geometry[i].attributes.position);
       m.geometry.setAttribute("g1ProductNormal",geometry[i].attributes.normal);
-      m.material = pass.material;
+      m.material = approvedMaterial;
     });
     return () => {
-      meshes.forEach((m,i)=>{
-        if (m.material === pass.material) m.material=material;
+      meshes.forEach(m=>{
+        if (m.material === approvedMaterial) m.material=material;
         m.geometry.deleteAttribute("g1ProductMm");
         m.geometry.deleteAttribute("g1ProductNormal");
-        if (geometry[i]!==m.geometry) geometry[i].dispose();
       });
-      pass.dispose();
     };
-  }, [approvedFinish,model,renderedSizeMm,baseColourHex,baseGradient,zoneStyleKey,partMaterials,baseOpacity,material,preserveSource,sourceMaterials]);
+  }, [artworkSurface,approvedMaterial,partMaterials,baseOpacity,material,preserveSource,sourceMaterials]);
   useFaceCheck(model, renderedSizeMm, hiddenIndices, layers, !calibration && primaryParts, placement, processingRules);
   useLayoutEffect(() => {
     if (!finishPreview || finishPreview.url !== url || calibration || !primaryParts) return;
@@ -501,11 +531,13 @@ export function EditorModelScene({
    * and where each one's centroid sits in the mm frame — the plane zone
    * classifies against these, and a painted zone indexes into them.
    */
+  const needCentroids = !!editingZone || !!zones?.some(z => z.method === "plane");
   const faceData = useMemo(() => {
     const meshes = model.children.filter((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh[];
     model.updateWorldMatrix(true, true);
     const counts = meshes.map((mesh) => Math.floor((mesh.geometry.getAttribute("position")?.count ?? 0) / 3));
     const total = totalFaces(counts);
+    if (!needCentroids) return { meshes, counts, total, centroids:new Float32Array() };
     const centroids = new Float32Array(total * 3);
     const v = new THREE.Vector3();
     for (const [group, mesh] of meshes.entries()) {
@@ -528,7 +560,7 @@ export function EditorModelScene({
       }
     }
     return { meshes, counts, centroids, total };
-  }, [model, parts]);
+  }, [model, parts, needCentroids]);
 
   /** Each zone's faces, however it was defined (R2/R3). */
   const zoneRuns = useMemo(
@@ -555,11 +587,13 @@ export function EditorModelScene({
     meshes.forEach((mesh, meshIndex) => {
       mesh.userData[EXPORT_PART_ID_USER_DATA_KEY] = parts[meshIndex]?.index;
     });
-    const { overlaps } = resolveZones(total, zoneRuns);
+    const skipZones = url.startsWith("display:") && !zoneRuns.length;
+    const { overlaps } = resolveZones(skipZones ? 0 : total, zoneRuns);
     // Part/brush masks remain face based; the shader evaluates plane masks precisely.
-    const { slots } = resolveZones(total, zoneRuns.map((runs, index) => zones?.[index]?.method === "plane" ? [] : runs));
+    const { slots } = resolveZones(skipZones ? 0 : total, zoneRuns.map((runs, index) => zones?.[index]?.method === "plane" ? [] : runs));
     let face = 0;
     meshes.forEach((mesh, group) => {
+      if (skipZones) { mesh.geometry.deleteAttribute("zoneIndex"); return; }
       const count = counts[group];
       const attribute = new Float32Array(count * 3);
       for (let i = 0; i < count; i++) {
@@ -592,7 +626,7 @@ export function EditorModelScene({
       hasSourceAppearance: !!materialOverride || hasSourceAppearance(source),
       materialWarnings: materialOverride?.warnings ?? localModel?.warnings ?? source.userData.materialWarnings ?? [],
       zoneFaces: zoneRuns.map((runs) => decodeRuns(runs).length),
-      zoneExportSupported: hasSafeZoneExportMap(meshes),
+      zoneExportSupported: !skipZones && hasSafeZoneExportMap(meshes),
       overlaps,
       totalFaces: total,
     });
@@ -763,14 +797,16 @@ export function EditorModelScene({
   useEffect(() => {
     if (fixture) return;
     const perspective = camera as THREE.PerspectiveCamera;
-    const center = bounds.getCenter(new THREE.Vector3());
+    const focus = isolated == null ? undefined : model.children[isolated];
+    const frame = focus ? new THREE.Box3().setFromObject(focus) : bounds;
+    const center = frame.getCenter(new THREE.Vector3());
     // E2 U9: the same solve the cluster's zoom-to-fit runs (`lib/framing`), so
     // "fit" and "reset view" cannot drift apart.
-    const box: BoundsMm = { minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z };
+    const box: BoundsMm = { minX: frame.min.x, maxX: frame.max.x, minY: frame.min.y, maxY: frame.max.y, minZ: frame.min.z, maxZ: frame.max.z };
     const direction = homeDirection();
     const corners = cornersOf(box);
 
-    const distance = fitDistance(perspective, center, corners, direction, Math.max(bounds.getSize(new THREE.Vector3()).length(), 1) * 2);
+    const distance = Math.max(0.001, fitDistance(perspective, center, corners, direction, Math.max(frame.getSize(new THREE.Vector3()).length(), 1) * 2));
     camera.position.copy(center).addScaledVector(direction, distance);
     camera.lookAt(center);
     gl.domElement.dataset.cameraHome = `${direction.x.toFixed(3)},${direction.y.toFixed(3)},${direction.z.toFixed(3)}`;
@@ -786,7 +822,7 @@ export function EditorModelScene({
       controls.update();
       controls.saveState();
     }
-  }, [bounds, camera, gl, controlsRef, viewport.width, viewport.height, fixture]);
+  }, [bounds, camera, gl, controlsRef, viewport.width, viewport.height, fixture, isolated, model]);
 
   const size = bounds.getSize(new THREE.Vector3());
   const footprint = Math.max(size.x, size.z) * 2.5;
@@ -871,8 +907,31 @@ export function EditorModelScene({
     };
   }, [faceData.meshes, outlineParts, outlineLayers, reliefKey]);
 
+  const batches = useMemo(() => artworkSurface && model.scale.x===1 && artworkSurface.meshes.length>=128
+    ? displayBatches(artworkSurface.meshes) : [], [artworkSurface,model]);
+  const proxy = useRef<THREE.Group>(null);
+  useEffect(()=>()=>batches.forEach(b=>b.geometry.dispose()),[batches]);
+  useLayoutEffect(()=>{
+    if(!approvedMaterial || !batches.length || !proxy.current || !artworkSurface) return;
+    const {meshes}=artworkSurface;
+    const previous = raycaster.layers.mask;
+    raycaster.layers.enable(29);
+    const selected=new Set(selectedOutlineObjects.filter((o): o is THREE.Mesh=>o instanceof THREE.Mesh));
+    batches.forEach((batch,i)=>{
+      visibleRuns(batch,meshes,selected,approvedMaterial);
+      proxy.current!.children[i].visible=!!batch.geometry.groups.length;
+    });
+    return ()=>{
+      raycaster.layers.mask=previous;
+      meshes.forEach(mesh=>mesh.layers.set(0));
+    };
+  },[approvedMaterial,artworkSurface,batches,raycaster,selectedOutlineObjects,hiddenIndices,partMaterials]);
+
   return (
     <>
+      {approvedMaterial && batches.length>0 && <group ref={proxy} position={model.position} dispose={null}>
+        {batches.map(batch=><mesh key={batch.first} geometry={batch.geometry} material={[approvedMaterial]} raycast={()=>{}} />)}
+      </group>}
       <group ref={exportContentRef} name={DESIGN_EXPORT_ROOT_NAME} userData={{ wincycExportContent: true }}>
         <primitive
           object={model}
@@ -985,8 +1044,8 @@ export function EditorModelScene({
           }}
         />
         <group name="editor-only-guides" userData={{ [EXPORT_EXCLUDE_USER_DATA_KEY]: true }}>
-          {selectedPartIndex != null && model.children[selectedPartIndex]?.userData.pointLayer && !hiddenIndices.includes(selectedPartIndex) &&
-            <points geometry={(model.children[selectedPartIndex] as THREE.Mesh).geometry} position={model.position}
+          {pointIndex != null && model.children[pointIndex]?.userData.pointLayer && !hiddenIndices.includes(pointIndex) &&
+            <points geometry={(model.children[pointIndex] as THREE.Mesh).geometry} position={model.position}
               scale={model.scale} renderOrder={999} dispose={null}>
               <pointsMaterial color="#dd6826" size={5} sizeAttenuation={false} depthTest={false} />
             </points>}

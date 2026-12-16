@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { FinishSwatch } from "@/features/finishes/FinishSwatch";
+import { ArtworkFinishPicker } from "../../finishes/ArtworkFinishPicker";
 import { FinishSelectionPicker } from "@/features/finishes/FinishSelectionPicker";
 import { finishAxisLine, finishMarketingName } from "@/features/finishes/finishAxisLine";
 import { tradeLigne } from "../lib/ligne";
@@ -96,6 +97,8 @@ export function EditorPanel({
   hasPinnedVersion = false,
   onUseCurrentBindings,
 }: EditorPanelProps) {
+  const artwork = !!artworkOptions && !localModelName;
+  const Picker = artwork ? ArtworkFinishPicker : FinishSelectionPicker;
   const navigateArtwork = useNavigate();
   const { t, language } = useI18n();
   const modelSizeMm = useEditorStore((s) => s.modelSizeMm);
@@ -237,19 +240,20 @@ export function EditorPanel({
           ) : (
             <>
               {selectedFinish ? (
-                <div className="flex gap-3">
-                  <FinishSwatch finish={selectedFinish} className="w-14 h-14 shrink-0 border border-border" />
+                <div className="flex items-center gap-3">
+                  <FinishSwatch finish={selectedFinish} className={artwork?"h-20 w-20 shrink-0 drop-shadow-md":"w-14 h-14 shrink-0 border border-border"} />
                   <div className="space-y-0.5 min-w-0">
-                    <p className="text-sm text-foreground truncate">{finishMarketingName(selectedFinish, language)}</p>
-                    <p className="text-xs text-muted-foreground">{finishAxisLine(selectedFinish, language)}</p>
+                    {artwork && <p className="text-[11px] tracking-widest text-muted-foreground">WINC　/　{selectedFinish.cyc_code}</p>}
+                    <p className="text-sm font-medium text-foreground">{finishMarketingName(selectedFinish, language)}</p>
+                    <p className="text-xs text-muted-foreground">{artwork && language !== "en" ? selectedFinish.marketing_name : finishAxisLine(selectedFinish, language)}</p>
                   </div>
                 </div>
               ) : isMetal ? (
                 <p className="text-xs text-muted-foreground">{t("editor.finish.noneAvailable")}</p>
               ) : null}
-              {isMetal && <p className="text-xs text-muted-foreground">{t("editor.finish.swatchDisclaimer")}</p>}
+              {isMetal && !artwork && <p className="text-xs text-muted-foreground">{t("editor.finish.swatchDisclaimer")}</p>}
               {finishOptions.length > 0 && (
-                <Button data-testid="change-finish" variant="outline" size="sm" className="rounded-none text-xs tracking-[0.05em]" onClick={() => setPickerOpen(true)}>
+                <Button data-testid="change-finish" variant="outline" size="sm" className={artwork ? "w-full rounded-none text-xs tracking-[0.05em]" : "rounded-none text-xs tracking-[0.05em]"} onClick={() => setPickerOpen(true)}>
                   {t("editor.finish.changeFinish")}
                 </Button>
               )}
@@ -302,7 +306,7 @@ export function EditorPanel({
             <SheetTitle>{t("editor.finish.pickerTitle")}</SheetTitle>
           </SheetHeader>
           <div className="flex-1 min-h-0 mt-4">
-            <FinishSelectionPicker
+            <Picker
               finishes={finishOptions}
               selectedId={selectedFinish?.id ?? null}
               onSelect={(f) => {

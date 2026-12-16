@@ -939,7 +939,8 @@ export const useEditorStore = create<EditorState>((set) => ({
     const parts = s.partsReport?.groups ?? [];
     if (parts.length <= 1 || !parts.some((part) => part.index === index)) return s;
     const hidden = preview ? s.previewHiddenParts : s.recipe.hidden_groups ?? [];
-    const alreadyIsolated = parts.every((part) => matchesPart(part, new Set(hidden)) === (part.index !== index));
+    const hiddenSet = new Set(hidden);
+    const alreadyIsolated = parts.every((part) => matchesPart(part, hiddenSet) === (part.index !== index));
     const next = alreadyIsolated ? [] : parts.filter((part) => part.index !== index).map((part) => part.index).sort((a, b) => a - b);
     return preview ? { previewHiddenParts: next } : { ...discrete(s, (recipe) => ({ ...recipe, hidden_groups: next })) };
   }),

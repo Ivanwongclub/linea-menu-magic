@@ -1,12 +1,14 @@
 import { operation, restrictFace, type Rules } from "../lib/processingRules";
 import { buttonKeepOuts, type placementFixture } from "../lib/placementFixtures";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { Mesh, type Object3D } from "three";
+import { BufferGeometry, Matrix4, Mesh, type Object3D } from "three";
 import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
 import { loadBundledFont } from "../lib/fonts";
 import { analyseFace, fitLayer, fitsFace, suggestCentre, type FaceCheck } from "../lib/faceSafety";
 import { useEditorStore } from "../store/useEditorStore";
 import type { Layer } from "../lib/recipe";
+
+const identity = new Matrix4();
 
 export function productGeometry(model: Object3D, mesh: Mesh) {
   model.updateMatrix();
@@ -18,8 +20,20 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
   const active = enabled && layers.length > 0 && extent > 0;
   const analysis = useMemo(() => {
     if (!active) return null;
-    const parts = model.children.flatMap((child, i) =>
-      child instanceof Mesh && !hidden.includes(i) ? [productGeometry(model, child)] : []);
+    const hiddenSet = new Set(hidden);
+    // Projection reads positions only. Copying normals, coating attributes
+    // and zone buffers for a multi-million-face model can exhaust the tab.
+    model.updateMatrix();
+    const parts = model.children.flatMap((child, i) => {
+      if (!(child instanceof Mesh) || hiddenSet.has(i)) return [];
+      child.updateMatrix();
+      const geometry = new BufferGeometry();
+      const position = child.geometry.getAttribute("position");
+      const matrix = model.matrix.clone().multiply(child.matrix);
+      geometry.setAttribute("position", matrix.equals(identity) ? position : position.clone().applyMatrix4(matrix));
+      geometry.setIndex(child.geometry.index);
+      return [geometry];
+    });
     try {
       const map = analyseFace(parts, extent, fixture === "button" ? buttonKeepOuts(extent) : []);
       // The audited MO05 pull is part 0. A hidden shell must not unlock its hinge.

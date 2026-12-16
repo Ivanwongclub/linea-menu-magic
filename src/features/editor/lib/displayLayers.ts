@@ -31,7 +31,7 @@ export function displayLayers(parts: BufferGeometry[], faces: number[], points: 
       geometry.setAttribute(key,new BufferAttribute(data,3));
     }
     const mesh = new Mesh(geometry,material);
-    mesh.name = "#" + (index+1);
+    mesh.name = "#" + (index+1) + (points.includes(index) ? " · Points" : "");
     mesh.userData.pointLayer = points.includes(index);
     group.add(mesh);
   });

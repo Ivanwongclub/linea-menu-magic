@@ -5,8 +5,15 @@ import type { EditorProduct } from "../hooks/useEditorProduct";
 import type { PickerFinish } from "../hooks/useFinishOptions";
 import profiles from "../../../../docs/project/WINC-10.json";
 
+const names = [
+  ["亮淺金","亮浅金"], ["亮鎳","亮镍"], ["槍色","枪色"], ["玫瑰金","玫瑰金"], ["古黃銅","古黄铜"],
+  ["古紅銅","古红铜"], ["古銀","古银"], ["拉絲鎳","拉丝镍"], ["啞黑","哑黑"], ["珍珠鎳","珍珠镍"],
+];
+
 export const displayFinishes = Object.entries(profiles.finishes).map(([id,{recipe}], index) => ({
   id, cyc_code: String(index+1).padStart(2,"0"), marketing_name: id.slice(5).replace(/-/g," "),
+  marketing_name_zh_hant:names[index][0], marketing_name_zh_hans:names[index][1],
+  swatch_url:"/finish-previews/"+String(index+1).padStart(2,"0")+".webp",
   base_color_hex: recipe.baseColour, hex_approx: recipe.baseColour, metalness: recipe.metalness,
   roughness: recipe.roughness, anisotropy: recipe.anisotropy, clearcoat: recipe.clearcoat,
   clearcoat_roughness: recipe.coatRoughness, two_tone: false, is_public: true,
