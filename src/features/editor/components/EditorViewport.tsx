@@ -1,3 +1,4 @@
+import { zoneTextPreview } from "../lib/recipe";
 import { useQuery as useRegionQuery } from "@tanstack/react-query";
 import { rulesSchema, template, type Rules } from "../lib/processingRules";
 import { finishNames, type FinishPreview } from "../lib/materials/approvedPreview";
@@ -478,8 +479,9 @@ export function EditorViewport({
   );
   const zoneStyles = useMemo(() => {
     const byId = new Map((publicFinishes ?? []).map((f) => [f.id, f]));
-    return zones.map((zone) => ({ ...(zoneStyleFor(zone.appearance, byId, baseColourHex, baseGradient) ?? { colorHex: "#FFFFFF", metalness: 0, roughness: 1, preserveMaterial: true, preserveColour: true }), ...(zone.method === "plane" && zone.plane ? { plane: zone.plane } : {}) }));
-  }, [zones, publicFinishes, baseColourHex, baseGradient]);
+    const preview = !alternate && zoneDraft?.method === "plane" && zoneDraft.reliefPreview ? [...zones, zoneDraft] : zones;
+    return preview.map((zone) => ({ ...(zoneStyleFor(zone.appearance, byId, baseColourHex, baseGradient) ?? { colorHex: "#FFFFFF", metalness: 0, roughness: 1, preserveMaterial: true, preserveColour: true }), ...(zone.method === "plane" && zone.plane ? { plane: zone.plane, reliefPreview: zone.reliefPreview } : {}) }));
+  }, [zones, alternate, zoneDraft, publicFinishes, baseColourHex, baseGradient]);
   // R3: what the spec sheet will say — "rim: bright nickel; face: red copper".
   const zoneSentence = useMemo(() => {
     const byId = new Map((publicFinishes ?? []).map((f) => [f.id, f]));
@@ -809,7 +811,7 @@ export function EditorViewport({
             onOcclusionState={setOcclusionState}
             onBakeStats={setBakeStats}
             onMeshCount={onMeshCount}
-            layers={safeLayers}
+            layers={alternate ? safeLayers : zoneTextPreview(safeLayers, zoneDraft)}
             logoSources={logoSources}
             layerMaterials={layerMaterials}
             onTextReport={setTextReport}

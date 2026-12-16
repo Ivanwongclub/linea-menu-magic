@@ -198,7 +198,27 @@ export const RECIPE_VERSION = 3;
  * of OBJ groups, or painted faces as a run list. Appearance reuses 6a's
  * control, limited to a plated finish or a paint colour.
  */
+export interface ZoneDraft extends Zone {
+  textAction?: { id: string; type: "emboss" | "deboss" };
+}
+
+export function zoneTextPreview(layers: Layer[], draft?: ZoneDraft | null) {
+  const action = draft?.method === "plane" && draft.textAction;
+  if (!action) return layers;
+  return layers.map(layer => layer.id === action.id && layer.visible && !isLogoLayer(layer)
+    ? applyLayerPatch(layer, { relief: { type: action.type } }) : layer);
+}
+
+export function withZoneDraft(recipe: DraftRecipe, draft: ZoneDraft): DraftRecipe {
+  const { textAction, ...zone } = draft;
+  const layers = zoneTextPreview(recipe.layers, draft);
+  if (textAction && !layers.some((layer, i) => layer !== recipe.layers[i])) return recipe;
+  return { ...recipe, layers, zones: [...(recipe.zones ?? []), zone] };
+}
+
 export interface Zone {
+  /** Visual only. Never exported as a physical depth. */
+  reliefPreview?: "emboss" | "deboss" | "split";
   id: string;
   name: string;
   method: ZoneMethod;

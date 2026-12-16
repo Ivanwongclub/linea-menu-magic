@@ -24,6 +24,7 @@ export type BrushKind = "linear" | "radial";
 export const MAX_ZONES = 8;
 
 export interface ZoneStyle {
+  reliefPreview?: "emboss" | "deboss" | "split";
   colorHex: string;
   metalness: number;
   roughness: number;
@@ -103,7 +104,7 @@ function brushPatch(shader: Shader, kind: BrushKind): void {
  * only allows uniform arrays to be indexed by constant expressions, and a
  * loop counter is one.
  */
-function zonePatch(shader: Shader, zones: ZoneStyle[]): void {
+export function zonePatch(shader: Shader, zones: ZoneStyle[]): void {
   const uniforms = shader.uniforms as Record<string, { value: unknown }>;
   uniforms.zoneColor = { value: zones.map((z) => new THREE.Color(z.colorHex)) };
   uniforms.zoneMetalness = { value: zones.map((z) => z.metalness) };
@@ -116,6 +117,7 @@ function zonePatch(shader: Shader, zones: ZoneStyle[]): void {
   uniforms.zoneHasClearcoat = { value: zones.map((z) => z.clearcoat === undefined ? 0 : 1) };
   uniforms.zonePreserveMaterial = { value: zones.map((z) => z.preserveMaterial ? 1 : 0) };
   uniforms.zonePreserveColour = { value: zones.map(z => z.preserveColour ? 1 : 0) };
+  uniforms.zoneRelief = { value: zones.map(z => z.reliefPreview === "split" ? -2 : z.reliefPreview === "deboss" ? -1 : z.reliefPreview === "emboss" ? 1 : 0) };
   uniforms.zoneIsPlane = { value: zones.map(z => z.plane ? 1 : 0) };
   uniforms.zonePlane = { value: zones.map(z => {
     const side = z.plane?.side === "below" ? -1 : 1;
@@ -135,6 +137,7 @@ uniform float zoneClearcoatRoughness[ ${zones.length} ];
 uniform float zoneHasClearcoat[ ${zones.length} ];
 uniform float zonePreserveMaterial[ ${zones.length} ];
 uniform float zonePreserveColour[ ${zones.length} ];
+uniform float zoneRelief[ ${zones.length} ];
 uniform float zoneIsPlane[ ${zones.length} ];
 uniform vec4 zonePlane[ ${zones.length} ];
 varying float vZoneIndex;
@@ -158,6 +161,24 @@ if ( wincycZoneSlot > 0.5 ) {
 		if ( zone == int( wincycZoneSlot + 0.5 ) - 1 ) diffuseColor.a *= zoneOpacity[ zone ];
 	}
 }`);
+  // Derive a screen-antialiased shoulder from the same signed plane as the colour mask.
+  shader.fragmentShader = after(shader.fragmentShader, "roughnessmap_fragment", `
+float wincShade = 1.0;
+for ( int zone = 0; zone < ${zones.length}; zone ++ ) {
+  float d = dot(vec4(vWincycZoneWorld, 1.0), zonePlane[zone]);
+  float w = max(0.08, 1.6 * fwidth(d));
+  float mode = zoneRelief[zone];
+  float edge = 1.0 - smoothstep(0.0, w, abs(d));
+  float side = smoothstep(-w, w, d);
+  float light = dot(vec2(dFdx(d), dFdy(d)), vec2(-0.45, 0.89)) / w;
+  if (abs(mode) > 0.5 && wincycZoneSlot <= float(zone+1) && (d > -w || mode < -1.5)) {
+    float level = mix(mode < -1.5 ? 1.0 : 0.0, sign(mode), side);
+    wincShade = max(0.22, 1.0 + min(level,0.0)*0.34 + max(level,0.0)*0.14
+      - edge*(0.28 + sign(mode)*light*1.25));
+  }
+}
+diffuseColor.rgb *= wincShade;
+roughnessFactor = clamp(roughnessFactor + (1.0-wincShade)*0.18, 0.0, 1.0);`);
   shader.fragmentShader = after(shader.fragmentShader, "roughnessmap_fragment", pick("roughnessFactor", "zoneRoughness", true));
   shader.fragmentShader = after(shader.fragmentShader, "metalnessmap_fragment", pick("metalnessFactor", "zoneMetalness", true));
   shader.fragmentShader = after(shader.fragmentShader, "lights_physical_fragment", `

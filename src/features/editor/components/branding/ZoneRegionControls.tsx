@@ -21,7 +21,7 @@ export function ZoneRegionControls({ zone, prefix = "zone-region", creating = fa
   const plane = zone.plane;
   const range = bounds && plane ? zoneAxisRange(bounds, plane.axis) : [0, 1];
   const changeMethod = (method: ZoneMethod) => {
-    updateZone(zone.id, { method, plane: plane ?? { axis: "y", at_mm: bounds ? (bounds.minY + bounds.maxY) / 2 : 0, side: "above" }, groups: zone.groups ?? [], faces: zone.faces ?? [] });
+    updateZone(zone.id, { method, reliefPreview: undefined, ...(creating ? { textAction: undefined } : {}), plane: plane ?? { axis: "y", at_mm: bounds ? (bounds.minY + bounds.maxY) / 2 : 0, side: "above" }, groups: zone.groups ?? [], faces: zone.faces ?? [] });
     setPaintZone(method === "paint" ? zone.id : null);
     setZonePicking(method === "groups");
     if (!creating) commit();

@@ -1,3 +1,4 @@
+import { withZoneDraft, type ZoneDraft } from "../lib/recipe.ts";
 import type { FaceCheck } from "../lib/faceSafety.ts";
 import { create } from "zustand";
 import { applyLayerPatch, applyLayerStyle, copyLayerStyle, emptyRecipe, mirroredLayer, scaleLayers, type CustomColour, type DraftRecipe, type Layer, type LayerPatch, type Zone } from "../lib/recipe.ts";
@@ -199,7 +200,7 @@ interface EditorState {
   /** Phase 6b R2: the zone the brush is painting into, and how wide the brush is. */
   paintZoneId: string | null;
   /** An unconfirmed region is previewed on the model, never autosaved. */
-  zoneDraft: Zone | null;
+  zoneDraft: ZoneDraft | null;
   zonePicking: boolean;
   zonePreviewVisible: boolean;
   brushRadiusMm: number;
@@ -326,7 +327,7 @@ interface EditorState {
   cancelZoneDraft: () => void;
   setZonePicking: (picking: boolean) => void;
   setZonePreviewVisible: (visible: boolean) => void;
-  updateZone: (id: string, patch: Partial<Zone>) => void;
+  updateZone: (id: string, patch: Partial<ZoneDraft>) => void;
   removeZone: (id: string) => void;
   /** Replaces the pending files wholesale — used when a draft is read back. */
   setPendingLogos: (logos: Record<string, PendingLogo>) => void;
@@ -956,7 +957,7 @@ export const useEditorStore = create<EditorState>((set) => ({
     set((s) => ({ ...discrete(s, (r) => ({ ...r, zones: [...(r.zones ?? []), zone] })), selection: { kind: "zone", id: zone.id }, multiSelection: [{ kind: "zone", id: zone.id }] })),
   startZoneDraft: zone => set({ zoneDraft: zone, selection: null, multiSelection: [], hoveredPartIndex: null, zonePreviewVisible: true, zonePicking: zone.method === "groups", paintZoneId: zone.method === "paint" ? zone.id : null }),
   confirmZoneDraft: () => set(s => s.zoneDraft ? {
-    ...discrete(s, recipe => ({ ...recipe, zones: [...(recipe.zones ?? []), s.zoneDraft!] })),
+    ...discrete(s, recipe => withZoneDraft(recipe, s.zoneDraft!)),
     selection: { kind: "zone" as const, id: s.zoneDraft.id }, multiSelection: [{ kind: "zone" as const, id: s.zoneDraft.id }], zoneDraft: null, zonePicking: false, zonePreviewVisible: false, paintZoneId: null,
   } : s),
   cancelZoneDraft: () => set({ zoneDraft: null, zonePicking: false, paintZoneId: null, dragging: false }),

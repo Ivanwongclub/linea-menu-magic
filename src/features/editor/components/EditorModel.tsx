@@ -25,7 +25,7 @@ import { DEFAULT_OUTLINE, EMPTY_ZONES, outlineForLayer, outlineForPart, selectSe
 import { applyModelOpacity, colourMaterial, finishMaterial, materialWithColour, materialWithGradient, applyMaterialGradient, type FinishMaterialInput } from "../lib/finishMaterial";
 import type { Layer, Zone } from "../lib/recipe";
 import { decodeRuns, encodeRuns, facesForGroups, facesForPlane, resolveZones, totalFaces } from "../lib/zones";
-import { applyShaderPatches, clonePatched, type ShaderPatchOptions, type ZoneStyle } from "../lib/shaderPatch";
+import { zonePatch, applyShaderPatches, clonePatched, type ShaderPatchOptions, type ZoneStyle } from "../lib/shaderPatch";
 import { gradientBoundsFor, type GradientPaint } from "../lib/gradient";
 import { findMemberGroup, memberGradientColour, unionGradientBounds } from "../lib/paintGroups";
 import type { LogoSource } from "../hooks/useLogoAssets";
@@ -431,13 +431,24 @@ export function EditorModelScene({
     artworkSurface?.geometry.forEach((g,i) => { if(g !== artworkSurface.meshes[i].geometry) g.dispose(); });
   }, [artworkSurface]);
   const approvedMaterial = useMemo(() => {
-    if (!approvedFinish || !artworkSurface || baseColourHex || baseGradient || zoneStyles?.length) return null;
+    if (!approvedFinish || !artworkSurface || baseColourHex || baseGradient) return null;
+    if (zoneStyles?.some(z => !z.plane || !z.preserveColour || !z.preserveMaterial || (z.opacity ?? 1) !== 1)) return null;
     // Some factory sheets have only one side, others mix winding directions.
     // Show and pick the supplied triangles from either side without rebuilding them.
     const result = compilePreviewFinish(approvedFinish,artworkSurface.relief);
+    // Keep the calibrated metal under unpainted relief, including while dragging.
+    if (zoneStyles?.length) {
+      const compile = result.onBeforeCompile.bind(result);
+      const key = result.customProgramCacheKey();
+      result.onBeforeCompile = (shader, renderer) => {
+        compile(shader, renderer);
+        zonePatch(shader, zoneStyles);
+      };
+      result.customProgramCacheKey = () => key + "-plane-" + zoneStyles.length;
+    }
     result.side = THREE.DoubleSide;
     return result;
-  }, [approvedFinish,artworkSurface,baseColourHex,baseGradient,zoneStyles?.length]);
+  }, [approvedFinish,artworkSurface,baseColourHex,baseGradient,zoneStyleKey]);
   useEffect(() => () => approvedMaterial?.dispose(), [approvedMaterial]);
   useLayoutEffect(() => {
     if (!approvedMaterial || !artworkSurface) return;
@@ -1068,7 +1079,7 @@ export function EditorModelScene({
               <pointsMaterial color="#dd6826" size={5} sizeAttenuation={false} depthTest={false} />
             </points>}
           {showEditingGuides && outlineItems.length > 0 && <WireframeOverlay items={outlineItems} />}
-          {editingZone && ((showEditingGuides && showRegionTools) || zoneDraft) && <ZoneSelectionPreview zone={editingZone} meshes={faceData.meshes} counts={faceData.counts} centroids={faceData.centroids} bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
+          {editingZone && !(zoneDraft?.method === "plane" && zoneDraft.reliefPreview) && ((showEditingGuides && showRegionTools) || zoneDraft) && <ZoneSelectionPreview zone={editingZone} meshes={faceData.meshes} counts={faceData.counts} centroids={faceData.centroids} bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
         </group>
         <SelectionOutlinePass
           selectedObjects={selectedOutlineObjects}
