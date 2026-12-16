@@ -1,3 +1,4 @@
+import { exampleGeometry } from "./artworkExamples";
 import * as T from "three";
 import { decoratedFaceRotation } from "./prepareModel";
 
@@ -15,6 +16,8 @@ export async function catalogue(signal:AbortSignal):Promise<DisplayModel[]>{
 // Each record holds three original vertices and either a facet normal or
 // three vertex normals. There are no source file headers or material paths.
 export async function loadDisplay(model:DisplayModel,signal:AbortSignal,progress:(n:number)=>void){
+  const example=exampleGeometry(model);
+  if(example)return [example];
   const group=new T.Group();
   const parts:T.BufferGeometry[]=[];
   let count=0;

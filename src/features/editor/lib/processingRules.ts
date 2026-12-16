@@ -12,6 +12,8 @@ const area = z.object({
 export const rulesSchema = z.object({
   version: z.literal(1),
   margin: z.number().min(0.5).max(20),
+  minText: z.number().finite().min(.1).max(50).optional(),
+  sizeMm: z.number().finite().min(1).max(500).optional(),
   areas: z.array(area).max(64),
 });
 export type Rules = z.infer<typeof rulesSchema>;

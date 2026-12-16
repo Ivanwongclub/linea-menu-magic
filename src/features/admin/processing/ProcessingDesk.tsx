@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { disposePreviewScene } from "../../editor/lib/localModelPreview";
-import { restrictFace, template, type Area, type Operation, type Rules } from "../../editor/lib/processingRules";
+import { rulesSchema, restrictFace, template, type Area, type Operation, type Rules } from "../../editor/lib/processingRules";
 import { analyseProduct, current, hasSpace, reviewIssues, type Adapter, type Analysis, type Item, type Records } from "./catalogue";
 import "./desk.css";
 
 type Props = { items:Item[]; adapter:Adapter; initial:Records; en?:boolean; close?:()=>void };
+function fingerprint(rules?:Rules){
+  const parsed=rulesSchema.safeParse(rules);
+  return parsed.success?JSON.stringify(parsed.data):null;
+}
 type Kind = Parameters<typeof template>[0];
 
 async function read(item:Item, adapter:Adapter, signal:AbortSignal) {
-  const root = await adapter.load(item,signal);
+  if(adapter.analyse)return adapter.analyse(item,signal);
+  const root = await adapter.load!(item,signal);
   try { return analyseProduct(root,item.scale!); }
   finally { disposePreviewScene(root); }
 }
@@ -33,16 +38,20 @@ export default function ProcessingDesk({items,adapter,initial,en,close}:Props) {
   const state = (i:Item)=>{
     const row = records[i.id];
     const draft = current(i,row?.draft), live = current(i,row?.live);
+    if (i.review&&!live&&!draft) return "issue";
     if (errors[i.id] || issues.get(i.id)) return "issue";
-    if (draft && JSON.stringify(draft.rules)!==JSON.stringify(live?.rules)) return "draft";
+    if (draft && fingerprint(draft.rules)!==fingerprint(live?.rules)) return "draft";
     return live?"live":row?"issue":"fresh";
   };
   const statuses = items.map(state);
   const filtered = items.filter((i,k)=>(filter==="all"||statuses[k]===filter)&&
     [i.name,i.code,i.family].join(" ").toLowerCase().includes(term.trim().toLowerCase()));
-  const rows = filtered.slice(page*30,page*30+30);
-  const eligible = (i:Item)=>!issues.get(i.id)&&!records[i.id];
-  const targets = filtered.filter(i=>selected.includes(i.id)&&eligible(i));
+  const lastPage=Math.max(0,Math.ceil(filtered.length/30)-1);
+  const currentPage=Math.min(page,lastPage);
+  const rows = filtered.slice(currentPage*30,currentPage*30+30);
+  const eligible = (i:Item)=>!i.review&&!issues.get(i.id)&&!records[i.id];
+  const chosen=new Set(selected);
+  const targets = filtered.filter(i=>chosen.has(i.id)&&eligible(i));
   async function save(i:Item,rules:Rules,stage:"draft"|"live") {
     const entry = await adapter.save(i,rules,stage,records[i.id]?.[stage]?.revision??0);
     setRecords(old=>({...old,[i.id]:{...old[i.id],[stage]:entry}}));
@@ -99,11 +108,11 @@ export default function ProcessingDesk({items,adapter,initial,en,close}:Props) {
         <input aria-label={i.code} type="checkbox" disabled={busy||!eligible(i)} checked={eligible(i)&&selected.includes(i.id)}
           onChange={e=>select(e.target.checked?[...selected,i.id]:selected.filter(id=>id!==i.id))}/>
         <b>{i.code}</b><span>{i.name}</span><span className="pd-family">{i.family||"—"}</span>
-        <em className={s}>{s==="issue"?errors[i.id]||labels[issue??"stale"]:labels[s]}</em>
+        <em className={s}>{s==="issue"?errors[i.id]||(i.review?t("模型待核對","Check model"):labels[issue??"stale"]):labels[s]}</em>
         <button disabled={busy||!!issue} onClick={()=>{say("");open(i);}}>{s==="draft"?t("覆核","Review"):t("編輯","Edit")} →</button>
       </div>})}</div>
-    <div className="pd-tools"><button disabled={busy||!page} onClick={()=>go(page-1)}>←</button>{page+1} / {Math.max(1,Math.ceil(filtered.length/30))}
-      <button disabled={busy||(page+1)*30>=filtered.length} onClick={()=>go(page+1)}>→</button></div>
+    <div className="pd-tools"><button disabled={busy||!currentPage} onClick={()=>go(currentPage-1)}>←</button>{currentPage+1} / {Math.max(1,Math.ceil(filtered.length/30))}
+      <button disabled={busy||currentPage>=lastPage} onClick={()=>go(currentPage+1)}>→</button></div>
     </>}
   </div>;
 }
@@ -128,7 +137,12 @@ function RegionEditor({item,row,adapter,back,save,t}:{item:Item;row:Records[stri
     read(item,adapter,c.signal).then(d=>{if(!c.signal.aborted)setData(d);},()=>{if(!c.signal.aborted)fail(true);});
     return ()=>c.abort();
   },[item,adapter]);
-  const mask=useMemo(()=>data&&restrictFace(data.map,rules,op),[data,rules,op]);
+  const extent=rules.sizeMm??data?.extent;
+  const mask=useMemo(()=>{
+    if(!data||!extent)return;
+    const map=restrictFace(data.map,rules,op);
+    return {...map,scale:map.scale*data.extent/extent};
+  },[data,rules,op,extent]);
   useEffect(()=>{
     if(!mask||!canvas.current)return;
     const {size:n,depth,cells,scale}=mask;
@@ -149,10 +163,14 @@ function RegionEditor({item,row,adapter,back,save,t}:{item:Item;row:Records[stri
     const b=e.currentTarget.getBoundingClientRect();
     return [(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height].map(v=>Math.min(1,Math.max(0,v)));
   };
-  const ready=!!draft&&JSON.stringify(draft.rules)===JSON.stringify(rules);
-  const dirty=JSON.stringify(rules)!==JSON.stringify(draft?.rules??live?.rules??template("full"));
+  const ready=!!draft&&!!fingerprint(rules)&&fingerprint(draft.rules)===fingerprint(rules);
+  const dirty=fingerprint(rules)!==fingerprint(draft?.rules??live?.rules??template("full"));
   async function commit(stage:"draft"|"live"){
     if(stage==="live"&&!confirm(t("確認已核對型號、比例及加工區？","Release reviewed regions for ")+item.code+"?"))return;
+    if(!rulesSchema.safeParse(rules).success){
+      say(t("請核對尺寸 (1–500 mm)、字級 (0.1–50 mm) 及區域。","Check size (1–500 mm), type (0.1–50 mm) and areas."));
+      return;
+    }
     setBusy(true);
     try{await save(item,rules,stage);say(stage==="draft"?t("草稿已儲存","Draft saved"):t("已發布","Released"));}
     catch{say(t("儲存失敗，請重新載入並核對版本。","Save failed. Reload and check revision."));}
@@ -160,9 +178,9 @@ function RegionEditor({item,row,adapter,back,save,t}:{item:Item;row:Records[stri
   }
   return <>
     <div className="pd-tools"><button disabled={busy} onClick={()=>{if(!dirty||confirm(t("放棄未儲存變更？","Discard unsaved changes?")))back();}}>← {t("返回列表","Products")}</button>
-      {item.code} {data?.extent.toFixed(2)} mm · {t("正面","Front")} · {t("發布版本","Release")} {live?.revision??"—"}
+      {item.code} {item.artwork&&!rules.sizeMm?t("試排比例","Preview scale"):extent?.toFixed(2)+" mm"} · {t("正面","Front")} · {t("發布版本","Release")} {live?.revision??"—"}
       <button disabled={busy||!data} onClick={()=>commit("draft")}>{t("儲存草稿","Save draft")}</button>
-      <button className="pd-main" disabled={busy||!data||!ready} onClick={()=>commit("live")}>{t("確認發布","Release")}</button>
+      <button className="pd-main" disabled={busy||!data||!ready||!!(item.artwork&&(!rules.sizeMm||!rules.minText))} onClick={()=>commit("live")}>{t("確認發布","Release")}</button>
     </div>
     {!data?<p>{failed?t("模型載入失敗","Load failed"):"…"}</p>:<div className="pd-panel">
       <div className="pd-stage"><div className="pd-frame">
@@ -180,6 +198,14 @@ function RegionEditor({item,row,adapter,back,save,t}:{item:Item;row:Records[stri
         </svg>
       </div><p>{t("綠色可加工  /  紅色禁區  /  米色保留","Green allowed · Red excluded · Beige protected")}</p></div>
       <fieldset disabled={busy}>
+        {item.artwork&&<>
+          <strong>{t("工廠確認後才可發布，未填尺寸以 24 mm 試排","Confirm factory values before release. Preview uses 24 mm.")}</strong>
+          {item.review&&<p>{t("原檔有異常，請先核對工廠版本。","Review source exceptions first.")}</p>}
+          <label>{t("最大外形尺寸","Largest dimension")} mm
+            <input type="number" min="1" max="500" step=".1" value={rules.sizeMm??""} onChange={e=>change({...rules,sizeMm:e.target.value?+e.target.value:undefined})}/></label>
+        </>}
+        <label>{t("最小字級","Minimum type size")} mm
+          <input type="number" min=".1" max="50" step=".1" value={rules.minText??""} onChange={e=>change({...rules,minText:e.target.value?+e.target.value:undefined})}/></label>
         <b>01 {t("預覽加工方式","Preview process")}</b>
         <select value={op} onChange={e=>preview(e.target.value as Operation)}>
           {["engrave","print","engraveLogo","printLogo"].map((v,i)=><option key={v} value={v}>{enName(i,t)}</option>)}

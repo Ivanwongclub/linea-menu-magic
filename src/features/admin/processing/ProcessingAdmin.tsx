@@ -1,3 +1,5 @@
+import { useState } from "react";
+import ArtworkProcessing from "./ArtworkProcessing";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { loadCatalogueModel } from "../../editor/lib/catalogueModel";
@@ -22,7 +24,14 @@ const adapter: Adapter = {
   },
 };
 
-export default function ProcessingAdmin({products,close,en}:{products:AdminProductRow[];close:()=>void;en:boolean}) {
+export default function ProcessingAdmin(props:{products:AdminProductRow[];close:()=>void;en:boolean}) {
+  const [artwork,set]=useState(true);
+  const {en}=props;
+  if(artwork)return <><button className="underline mb-3" onClick={()=>set(false)}>{en?"Switch to product SKUs":"切換至產品貨號"}</button><ArtworkProcessing en={en} close={props.close}/></>;
+  return <><button className="underline mb-3" onClick={()=>set(true)}>{en?"Switch to 3D artwork":"切換至 3D 圖鑑"}</button><ProductProcessing {...props}/></>;
+}
+
+function ProductProcessing({products,close,en}:{products:AdminProductRow[];close:()=>void;en:boolean}) {
   const { data, isError, isFetching } = useQuery({
     queryKey:["processing-admin"], retry:false, gcTime:0, refetchOnWindowFocus:false,
     queryFn:async()=>{

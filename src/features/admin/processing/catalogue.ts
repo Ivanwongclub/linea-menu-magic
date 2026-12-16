@@ -4,12 +4,13 @@ import { analyseFace } from "../../editor/lib/faceSafety.ts";
 import { placementFixture, buttonKeepOuts } from "../../editor/lib/placementFixtures.ts";
 import { restrictFace, type Rules, type Operation } from "../../editor/lib/processingRules.ts";
 
-export type Item = { id:string; code:string; name:string; path:string | null; scale:number | null; family:string };
+export type Item = { id:string; code:string; name:string; path:string | null; scale:number | null; family:string; artwork?:boolean; review?:boolean };
 export type Entry = { revision:number; path:string; scale:number; rules:Rules };
 export type Records = Record<string,{ draft?:Entry; live?:Entry }>;
 export interface Adapter {
   demo?: boolean;
-  load: (item:Item, signal:AbortSignal) => Promise<Group>;
+  analyse?: (item:Item, signal:AbortSignal) => Promise<Analysis>;
+  load?: (item:Item, signal:AbortSignal) => Promise<Group>;
   save: (item:Item, rules:Rules, stage:"draft"|"live", revision:number) => Promise<Entry>;
 }
 

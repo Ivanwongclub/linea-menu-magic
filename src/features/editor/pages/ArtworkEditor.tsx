@@ -1,3 +1,6 @@
+import type { Rules } from "../lib/processingRules";
+import { examples } from "../lib/artworkExamples";
+import { ArtworkMarking } from "./ArtworkMarking";
 import { useEffect,useMemo,useRef,useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Eye,EyeOff,RotateCcw } from "lucide-react";
@@ -6,29 +9,31 @@ import { viewer } from "../lib/artworkViewer";
 import { finishNames } from "../lib/materials/approvedPreview";
 import "./artwork.css";
 
-export function ArtworkEditor(){
+export function ArtworkEditor({samples}:{samples?:Record<string,Rules>}={}){
   const [query,change]=useSearchParams();
   const [models,set]=useState<DisplayModel[]>([]);
   const [failed,fail]=useState(false);
   useEffect(()=>{
+    if(samples)return;
     const abort=new AbortController();
     catalogue(abort.signal).then(set).catch(()=>{if(!abort.signal.aborted)fail(true);});
     return ()=>abort.abort();
-  },[]);
+  },[samples]);
   const id=query.get("artwork");
-  const model=models.find(m=>m.id===id||m.key===id);
+  const all=[...models,...examples];
+  const model=all.find(m=>m.id===id||m.key===id);
   return <main className="ae">
-    <header><a href="/designer-studio/trim-library">WINC　/　3D Editor</a>
+    <header>{samples?<b>WINC　/　3D Editor</b>:<a href="/designer-studio/trim-library">WINC　/　3D Editor</a>}
       <select aria-label="模型" value={model?.id||""} onChange={e=>change({artwork:e.target.value})}>
         <option value="" disabled>選擇模型</option>
-        {models.map(m=><option value={m.id} key={m.id}>#{m.id}　{m.category}</option>)}
+        {all.map(m=><option value={m.id} key={m.id}>#{m.id}　{m.category}</option>)}
       </select>
     </header>
-    {model?<Workspace key={model.id} model={model}/>:<p>{failed?"圖鑑載入失敗，請重新整理。":models.length?"請選擇模型":"正在載入圖鑑…"}</p>}
+    {model?<Workspace key={model.id} model={model} sampleRules={samples?.[model.id]}/>:<p>{failed?"圖鑑載入失敗，請重新整理或選擇示範。":models.length?"請選擇模型":"正在載入圖鑑…"}</p>}
   </main>;
 }
 
-function Workspace({model:m}:{model:DisplayModel}){
+function Workspace({model:m,sampleRules}:{model:DisplayModel;sampleRules?:Rules}){
   const canvas=useRef<HTMLCanvasElement>(null);
   const view=useRef<ReturnType<typeof viewer>>();
   const down=useRef([0,0]);
@@ -36,6 +41,8 @@ function Workspace({model:m}:{model:DisplayModel}){
   const [finish,paint]=useState(finishNames[3]);
   const [selected,select]=useState(-1);
   const [hidden,hide]=useState(new Set<number>());
+  const [custom,customize]=useState(!m.chunks.length);
+  const [opened,setOpened]=useState(!m.chunks.length);
   const [solo,isolate]=useState(false);
   const [page,turn]=useState(0);
   const [attempt,retry]=useState(0);
@@ -54,8 +61,8 @@ function Workspace({model:m}:{model:DisplayModel}){
     if(progress===100)view.current?.apply(finish);
   },[finish,progress]);
   useEffect(()=>{
-    if(progress===100)view.current?.show(ends,selected,hidden,solo,m.points.includes(selected));
-  },[progress,selected,hidden,solo,ends,m]);
+    if(progress===100)view.current?.show(ends,custom?-1:selected,hidden,solo,m.points.includes(selected));
+  },[progress,selected,hidden,solo,ends,m,custom]);
   useEffect(()=>{
     if(selected>=0)document.querySelector(".ae-list [data-active=true]")?.scrollIntoView({block:"nearest"});
   },[selected,page]);
@@ -76,12 +83,12 @@ function Workspace({model:m}:{model:DisplayModel}){
     <div className="ae-stage">
       <canvas aria-label="3D artwork" ref={canvas} onPointerDown={e=>down.current=[e.clientX,e.clientY]}
         onPointerUp={e=>{
-          if(Math.hypot(e.clientX-down.current[0],e.clientY-down.current[1])>4)return;
+          if(custom||Math.hypot(e.clientX-down.current[0],e.clientY-down.current[1])>4)return;
           const r=e.currentTarget.getBoundingClientRect();
           choose(view.current?.pick((e.clientX-r.left)*2/r.width-1,1-(e.clientY-r.top)*2/r.height,ends)??-1);
         }}/>
       <div>#{m.id}　/　{m.faces.toLocaleString()} 面</div>
-      {progress===100?<footer>拖動旋轉　滾輪縮放　點選部件<button onClick={()=>{isolate(false);view.current?.reset();}}><RotateCcw size={15}/> 重設視角</button></footer>:
+      {progress===100?<footer>{custom?"拖動旋轉　於右方正面圖定位":"拖動旋轉　滾輪縮放　點選部件"}<button onClick={()=>{isolate(false);view.current?.reset();}}><RotateCcw size={15}/> 重設視角</button></footer>:
         <strong role="status">{progress<0?<button onClick={()=>retry(attempt+1)}>載入失敗 · 重試</button>:`完整精度　${progress}%`}</strong>}
     </div>
     <aside>
@@ -89,6 +96,15 @@ function Workspace({model:m}:{model:DisplayModel}){
       <select aria-label="表面處理" value={finish} onChange={e=>paint(e.target.value)}>
         {finishNames.map((n,i)=><option key={n} value={n}>{String(i+1).padStart(2,"0")}　{n.slice(5).replace(/-/g," ")}</option>)}
       </select>
+      <div className="ae-tabs">
+        <button aria-pressed={!custom} onClick={()=>customize(false)}>圖層</button>
+        <button aria-pressed={custom} onClick={()=>{hide(new Set());isolate(false);setOpened(true);customize(true);}}>文字及 Logo</button>
+      </div>
+      {opened&&<div hidden={!custom}>
+        {selected>=0&&<button onClick={()=>select(-1)}>圖層 {selected+1} · 改為全件搜尋</button>}
+        {progress===100&&view.current?<ArtworkMarking active={custom} sampleRules={sampleRules} stage={view.current} model={m} target={selected>=0?selected:undefined}/>:<p>等待模型載入…</p>}
+      </div>}
+      {!custom&&<>
       <small>02　/　LAYERS</small>
       <h2>圖層　{solo?1:ends.length-hidden.size} / {ends.length}</h2>
       <p>{m.kind==="stl"?"STL · 按共用頂點分件":m.kind==="glb"?"GLB · 節點及圖元":"OBJ · 原始群組"}　·　外觀預覽</p>
@@ -114,6 +130,7 @@ function Workspace({model:m}:{model:DisplayModel}){
           </div>;
         })}
       </div>
+      </>}
     </aside>
   </section>;
 }

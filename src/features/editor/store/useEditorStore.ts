@@ -638,8 +638,16 @@ export const useEditorStore = create<EditorState>((set) => ({
       const next = applyLayerPatch(old, patch);
       // Keep text editable and let invalid imported drafts be repaired. Once
       // fitted, movement, rotation and size edits must remain on the face.
-      if (s.faceCheck && (patch.placement || patch.style || (patch.content && "width_mm" in patch.content))
-          && s.faceCheck(next) === false && s.faceCheck(old) === true) return { faceBlocked: true };
+      if (s.faceCheck && (patch.placement || patch.style || patch.content || patch.relief || patch.appearance)
+          && s.faceCheck(next) === false) {
+        if (patch.placement || patch.content || s.faceCheck(old) === true) {
+          // Content edits may require a different centre. Do not silently
+          // move a drag across a hole or accept an out-of-bounds result.
+          const centre = !patch.placement && patch.content && s.suggestPlacement?.(next);
+          if (!centre) return { faceBlocked: true };
+          next.placement = { ...next.placement, centre_mm: centre };
+        }
+      }
       return { faceBlocked: false, recipe: { ...s.recipe, layers: s.recipe.layers.map(l => l === old ? next : l) } };
     }),
   copyPartStyle: (index) =>

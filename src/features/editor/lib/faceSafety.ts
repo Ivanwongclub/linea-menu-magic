@@ -11,11 +11,11 @@ const mid = (N - 1) / 2;
 
 // Front projection in the same centred mm frame as the branding meshes.
 // A preview constraint, not a substitute for factory tolerances or approved masks.
-export function analyseFace(parts: BufferGeometry[], extent: number, exclusions: KeepOut[] = []) {
+export function analyseFace(parts: BufferGeometry[], extent: number, exclusions: KeepOut[] = [], layerEnds?: number[]) {
   if (!Number.isFinite(extent) || extent <= 0) throw new Error("Invalid face scale");
   const scale = (N - 4) / extent;
   const owner = new Int32Array(N * N).fill(-1);
-  const [depth] = project(parts, 2, scale, owner);
+  const [depth] = project(parts, 2, scale, owner, layerEnds);
   for (const hole of exclusions) {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       if ((x - mid - hole.x * scale) ** 2 + (y - mid - hole.y * scale) ** 2 <= (hole.radius * scale) ** 2) {

@@ -1679,6 +1679,12 @@ export type Database = {
         Update: never
         Relationships: []
       }
+      artwork_processing: {
+        Row: { model_key:string; stage:string; revision:number; rules:Json }
+        Insert: { model_key:string; stage:string; revision:number; rules:Json }
+        Update: { revision:number; rules:Json }
+        Relationships: []
+      }
       product_processing_rules: {
         Row: { product_id: string; stage: string; storage_path: string; scale_factor: number; revision: number; rules: Json; updated_by: string; updated_at: string }
         Insert: { product_id: string; stage: string; storage_path: string; scale_factor: number; revision: number; rules: Json }

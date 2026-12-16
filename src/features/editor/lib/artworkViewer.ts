@@ -1,3 +1,4 @@
+import { displayFace } from "./artworkPlacement";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { productRelief } from "./materials/productRelief";
@@ -82,7 +83,45 @@ export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[]){
     }
     render();
   }
+  let face:ReturnType<typeof displayFace>|undefined;
+  const inkEnabled={value:false};
+  const decal={value:null as T.CanvasTexture|null};
+  const height={value:null as T.DataTexture|null};
+  function bindInk(next:typeof material){
+    const compile=next.onBeforeCompile;
+    const key=next.customProgramCacheKey();
+    next.customProgramCacheKey=()=>key+"-artwork-ink";
+    next.onBeforeCompile=(shader,renderer)=>{
+      compile.call(next,shader,renderer);
+      Object.assign(shader.uniforms,{inkEnabled,artworkInk:decal,frontDepth:height});
+      shader.fragmentShader="uniform bool inkEnabled; uniform sampler2D artworkInk, frontDepth;\n"+shader.fragmentShader.replace(
+        "#include <opaque_fragment>",`
+        vec3 projected = vR5Mm * ${face!.scale.toFixed(8)} + ${((face!.size-1)/2).toFixed(1)};
+        vec2 inkUV = (projected.xy + 0.5) / ${face!.size.toFixed(1)};
+        if (inkEnabled && abs(texture2D(frontDepth, inkUV).r - projected.z) < 1.5) {
+          vec4 pigment = texture2D(artworkInk, inkUV);
+          outgoingLight = mix(outgoingLight, pigment.rgb, pigment.a);
+        }
+        #include <opaque_fragment>`);
+    };
+  }
   return {
+    face(layers:number[]){
+      if(!face){
+        face=displayFace(parts,layers);
+        height.value=new T.DataTexture(face.depth,face.size,face.size,T.RedFormat,T.FloatType);
+        height.value.needsUpdate=true;
+        if(material){bindInk(material);material.needsUpdate=true;}
+      }
+      return face;
+    },
+    mark(image:HTMLCanvasElement|null){
+      decal.value?.dispose();
+      inkEnabled.value=!!image;
+      decal.value=image?new T.CanvasTexture(image):null;
+      if(decal.value)decal.value.colorSpace=T.SRGBColorSpace;
+      render();
+    },
     show,
     pick(x:number,y:number,ends:number[]){
       ray.setFromCamera(new T.Vector2(x,y),camera);
@@ -98,6 +137,7 @@ export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[]){
     apply(name:string){
       const next=compilePreviewFinish(name,relief);
       next.side=T.DoubleSide;
+      if(face)bindInk(next);
       material?.dispose();material=next;
       meshes.forEach((mesh,i)=>{
         mesh.material=[next,accent];
@@ -112,6 +152,7 @@ export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[]){
     reset:()=>controls.reset(),
     dispose(){
       observer.disconnect();controls.dispose();material?.dispose();relief.texture.dispose();
+      decal.value?.dispose();height.value?.dispose();
       accent.dispose();point.dispose();
       parts.forEach(g=>g.dispose());env.dispose();renderer.dispose();
     }

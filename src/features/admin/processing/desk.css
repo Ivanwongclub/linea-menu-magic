@@ -29,3 +29,4 @@
 .pd-frame{width:min(100%,530px);aspect-ratio:1;margin:8px auto;position:relative}
 .pd-frame>*{width:100%;height:100%;position:absolute;inset:0;cursor:crosshair;touch-action:none}
 @media(max-width:760px){.process-desk{padding:12px}.pd-family{display:none}.pd-row{grid-template-columns:16px 1fr 1fr;gap:6px;padding:9px}.pd-row em{grid-column:2}.pd-panel fieldset{flex:1 1 100%}.pd-tools{gap:6px}}
+.pd-panel input[type=number]{font:inherit;padding:6px 8px;border:1px solid #bdcfc9;border-radius:6px;margin-left:10px;max-width:110px;background:white}

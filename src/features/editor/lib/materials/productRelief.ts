@@ -6,10 +6,11 @@ export const PROJECTION_SIZE = 384;
 const N = PROJECTION_SIZE;
 const AREA = N * N;
 
-export function project(parts: BufferGeometry[], axis: number, scale: number, owners?: Int32Array) {
+export function project(parts: BufferGeometry[], axis: number, scale: number, owners?: Int32Array, layerEnds?: number[]) {
   const high = new Float32Array(AREA).fill(-Infinity);
   const low = new Float32Array(AREA).fill(Infinity);
   const a = new Vector3(), b = new Vector3(), c = new Vector3();
+  let face = 0, layer = 0;
   for (const [part, geometry] of parts.entries()) {
     const position = geometry.getAttribute("position");
     const index = geometry.index;
@@ -19,7 +20,8 @@ export function project(parts: BufferGeometry[], axis: number, scale: number, ow
       v.set(v.getComponent((axis + 1) % 3), v.getComponent((axis + 2) % 3), v.getComponent(axis));
       v.multiplyScalar(scale).addScalar((N - 1) / 2);
     }
-    for (let i = 0; i + 2 < count; i += 3) {
+    for (let i = 0; i + 2 < count; i += 3, face++) {
+      if (layerEnds) while (layer < layerEnds.length && face >= layerEnds[layer]) layer++;
       read(a, i); read(b, i + 1); read(c, i + 2);
       const x0 = Math.max(0, Math.ceil(Math.min(a.x, b.x, c.x)));
       const x1 = Math.min(N - 1, Math.floor(Math.max(a.x, b.x, c.x)));
@@ -34,7 +36,7 @@ export function project(parts: BufferGeometry[], axis: number, scale: number, ow
         if (u < -1e-6 || v < -1e-6 || u + v > 1.000001) continue;
         const z = a.z + u * b.z + v * c.z;
         const k = y * N + x;
-        if (owners && z > high[k]) owners[k] = part;
+        if (owners && z > high[k]) owners[k] = layerEnds ? layer : part;
         high[k] = Math.max(high[k], z);
         low[k] = Math.min(low[k], z);
       }

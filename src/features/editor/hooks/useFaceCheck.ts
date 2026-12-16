@@ -49,8 +49,9 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
       if(!masks.has(op)) masks.set(op, restrictFace(map,rules,op));
       return masks.get(op)!;
     };
-    const faceCheck: FaceCheck = layer => fitsFace(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, target);
-    useEditorStore.setState({ faceCheck, suggestPlacement: layer =>
+    const tooSmall=(layer:Layer)=>layer.kind==="text"&&layer.style.text_size_mm<(rules?.minText??0);
+    const faceCheck: FaceCheck = layer => !tooSmall(layer)&&fitsFace(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, target);
+    useEditorStore.setState({ faceCheck, suggestPlacement: layer => tooSmall(layer)?null:
       suggestCentre(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, target) });
     return () => {
       if (useEditorStore.getState().faceCheck === faceCheck) useEditorStore.setState({ faceCheck: null, suggestPlacement: null, faceBlocked: false });
