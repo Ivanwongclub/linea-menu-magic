@@ -41,6 +41,7 @@ import { DESIGN_EXPORT_ROOT_NAME, EXPORT_EXCLUDE_USER_DATA_KEY, EXPORT_PART_ID_U
 interface EditorModelProps {
   url: string;
   processingRules?: Rules | null;
+  approvedFinish?: string;
   finishPreview?: FinishPreview;
   /** Original filename or storage path — blob URLs have no extension. */
   sourceName?: string | null;
@@ -109,7 +110,7 @@ export function EditorModel(props: EditorModelProps) {
     loader.coalesceGlbPrimitiveMeshes = !!local;
   });
   useEffect(() => () => {
-    if (!props.url.startsWith("blob:")) return;
+    if (!props.url.startsWith("blob:") && !props.url.startsWith("display:")) return;
     useLoader.clear(ModelFileLoader, props.url);
     disposePreviewScene(source);
   }, [props.url, source]);
@@ -175,6 +176,7 @@ export function EditorModelScene({
   url,
   sourceName,
   processingRules,
+  approvedFinish,
   finishPreview,
   scaleFactor,
   variantScale,
@@ -234,7 +236,15 @@ export function EditorModelScene({
   const { prepared, parts, placement } = useMemo(() => {
     const group = source.clone(true);
     const meshes = group.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
+    const display = url.startsWith("display:");
     for (const mesh of meshes) {
+      if (display) {
+        // Already oriented, non-indexed and supplied with factory normals.
+        const geometry = new THREE.BufferGeometry();
+        for (const key of ["position","normal"]) geometry.setAttribute(key,mesh.geometry.getAttribute(key));
+        mesh.geometry = geometry;
+        continue;
+      }
       const original = mesh.geometry;
       const smoothed = withSmoothNormals(mesh.geometry);
       // Zones carry a slot per face (6b R2), which an indexed geometry cannot
@@ -242,10 +252,10 @@ export function EditorModelScene({
       mesh.geometry = smoothed.getIndex() ? smoothed.toNonIndexed() : smoothed.clone();
       if (smoothed !== original) smoothed.dispose();
     }
-    group.quaternion.copy(decoratedFaceRotation(group));
+    if (!display) group.quaternion.copy(decoratedFaceRotation(group));
     const modelName = sourceName ?? localModel?.name ?? url;
     const detectedFormat = modelFormatFromName(modelName) ?? modelFormat(url);
-    const detection = detectedFormat === "stl" ? "stl" : hasSourceMaterials(modelName) || !!localModel?.hasSourceAppearance ? "materials" : null;
+    const detection = display ? null : detectedFormat === "stl" ? "stl" : hasSourceMaterials(modelName) || !!localModel?.hasSourceAppearance ? "materials" : null;
     const parts = detectModelParts(meshes, detection);
     if (parts.length !== meshes.length) {
       const retained = new Set(parts.map(({ mesh }) => mesh));
@@ -255,7 +265,7 @@ export function EditorModelScene({
       }
       for (const { mesh } of parts) group.add(mesh);
     }
-    return { prepared: group, parts, placement: placementFixture(meshes.map(m => m.geometry)) } as const;
+    return { prepared: group, parts, placement: display ? null : placementFixture(meshes.map(m => m.geometry)) } as const;
   }, [source, url, sourceName, localModel?.name, localModel?.hasSourceAppearance]);
   useEffect(() => () => prepared.traverse((child) => {
     if ((child as THREE.Mesh).isMesh) (child as THREE.Mesh).geometry.dispose();
@@ -278,7 +288,7 @@ export function EditorModelScene({
 
     const scaledBox = new THREE.Box3().setFromObject(clone, true);
     clone.position.sub(scaledBox.getCenter(new THREE.Vector3()));
-    return { model: clone, renderedSizeMm: Math.max(rawSize.x, rawSize.y) * scale };
+    return { model: clone, renderedSizeMm: (url.startsWith("display:") ? 24 : Math.max(rawSize.x, rawSize.y)) * scale };
   }, [prepared, scaleFactor, variantScale, localModel, placement]);
 
   const gradientBounds = useMemo(() => gradientBoundsFor(new THREE.Box3().setFromObject(model)), [model]);
@@ -392,6 +402,29 @@ export function EditorModelScene({
       }
     });
   }, [model, material, preserveSource, sourceMaterials, partMaterials, baseOpacity]);
+  // A single shared relief pass keeps the finish continuous across part boundaries.
+  useLayoutEffect(() => {
+    if (!approvedFinish || !renderedSizeMm || baseColourHex || baseGradient || zoneStyles?.length) return;
+    const meshes = model.children.filter((m): m is THREE.Mesh => m instanceof THREE.Mesh);
+    const geometry = meshes.map(m => model.scale.x === 1 ? m.geometry : productGeometry(model,m));
+    const pass = previewMetal(approvedFinish,geometry,renderedSizeMm);
+    applyModelOpacity(pass.material,baseOpacity);
+    meshes.forEach((m,i)=>{
+      if (partMaterials[i]) return;
+      m.geometry.setAttribute("g1ProductMm",geometry[i].attributes.position);
+      m.geometry.setAttribute("g1ProductNormal",geometry[i].attributes.normal);
+      m.material = pass.material;
+    });
+    return () => {
+      meshes.forEach((m,i)=>{
+        if (m.material === pass.material) m.material=material;
+        m.geometry.deleteAttribute("g1ProductMm");
+        m.geometry.deleteAttribute("g1ProductNormal");
+        if (geometry[i]!==m.geometry) geometry[i].dispose();
+      });
+      pass.dispose();
+    };
+  }, [approvedFinish,model,renderedSizeMm,baseColourHex,baseGradient,zoneStyleKey,partMaterials,baseOpacity,material,preserveSource,sourceMaterials]);
   useFaceCheck(model, renderedSizeMm, hiddenIndices, layers, !calibration && primaryParts, placement, processingRules);
   useLayoutEffect(() => {
     if (!finishPreview || finishPreview.url !== url || calibration || !primaryParts) return;
@@ -952,6 +985,11 @@ export function EditorModelScene({
           }}
         />
         <group name="editor-only-guides" userData={{ [EXPORT_EXCLUDE_USER_DATA_KEY]: true }}>
+          {selectedPartIndex != null && model.children[selectedPartIndex]?.userData.pointLayer && !hiddenIndices.includes(selectedPartIndex) &&
+            <points geometry={(model.children[selectedPartIndex] as THREE.Mesh).geometry} position={model.position}
+              scale={model.scale} renderOrder={999} dispose={null}>
+              <pointsMaterial color="#dd6826" size={5} sizeAttenuation={false} depthTest={false} />
+            </points>}
           {showEditingGuides && outlineItems.length > 0 && <WireframeOverlay items={outlineItems} />}
           {editingZone && ((showEditingGuides && showRegionTools) || zoneDraft) && <ZoneSelectionPreview zone={editingZone} meshes={faceData.meshes} counts={faceData.counts} centroids={faceData.centroids} bounds={{ minX: bounds.min.x, maxX: bounds.max.x, minY: bounds.min.y, maxY: bounds.max.y, minZ: bounds.min.z, maxZ: bounds.max.z }} />}
         </group>

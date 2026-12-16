@@ -210,6 +210,7 @@ export interface Zone {
 }
 
 export interface DraftRecipe {
+  artwork_key?: string;
   recipe_version: 3;
   /** Immutable named version whose render snapshot currently backs this draft, if any. */
   source_version_id?: string;
@@ -325,6 +326,8 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
   return {
     recipe_version: RECIPE_VERSION,
     ...(typeof raw.source_version_id === "string" && raw.source_version_id.length > 0 && raw.source_version_id.length <= 80 ? { source_version_id: raw.source_version_id } : {}),
+    ...(typeof raw.artwork_key === "string" && /^(?:[a-f0-9]{16}|example-(?:button|plate|pull))$/.test(raw.artwork_key)
+      ? {artwork_key:raw.artwork_key} : {}),
     size_variant_id: id(raw.size_variant_id),
     finish_id: id(raw.finish_id),
     colour_id: id(raw.colour_id),

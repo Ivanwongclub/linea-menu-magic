@@ -1,5 +1,5 @@
 import { useQuery as useRegionQuery } from "@tanstack/react-query";
-import { rulesSchema } from "../lib/processingRules";
+import { rulesSchema, template, type Rules } from "../lib/processingRules";
 import { finishNames, type FinishPreview } from "../lib/materials/approvedPreview";
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useLoader } from "@react-three/fiber";
@@ -55,7 +55,10 @@ import { useWorkspace } from "./workspace/WorkspaceContext";
 const EMPTY_EXPORT_PAINT_GROUPS: readonly PaintGroup[] = [];
 const EMPTY_EXPORT_ZONE_INDICES: ReadonlyMap<string, number> = new Map();
 
+const displayDefaults = {...template("full"), minText:1};
+
 interface EditorViewportProps {
+  displayRules?: Rules | null;
   modelStoragePath: string | null;
   scaleStatus: "confirmed" | "unconfirmed";
   scaleFactor: number | null;
@@ -168,6 +171,7 @@ function AwaitingSetupState({ productId, isCatalogueEditor }: { productId: strin
  * the Reset view tool uses the camera's state saved on model load.
  */
 export function EditorViewport({
+  displayRules,
   modelStoragePath,
   scaleStatus,
   scaleFactor,
@@ -200,7 +204,8 @@ export function EditorViewport({
   const hydratedFor = useEditorStore((s) => s.hydratedFor);
   const alternate = localModel || versionContext ? null : modelChoice.alternate;
   const path = versionContext ? versionContext.model.storage_path : alternate?.storage_path ?? modelStoragePath;
-  const managed = !!path && !alternate && !localModel && !versionContext;
+  const display = !localModel && !!path?.startsWith("display:");
+  const managed = !display && !!path && !alternate && !localModel && !versionContext;
   const regions = useRegionQuery({
     queryKey:["processing-live",productId,path,scaleFactor], enabled:managed, retry:false,
     queryFn:async()=>{
@@ -211,7 +216,7 @@ export function EditorViewport({
     }
   });
   const unchecked = managed && layers.some(l=>l.visible) && (regions.isError || regions.isPending);
-  const catalogUrl = path ? supabase.storage.from("product-models").getPublicUrl(path).data.publicUrl : null;
+  const catalogUrl = display ? path : path ? supabase.storage.from("product-models").getPublicUrl(path).data.publicUrl : null;
   const url = localModel?.url ?? catalogUrl;
   const [reportedUrl, setReportedUrl] = useState(url);
   const controlsRef = useRef<OrbitControlsImpl>(null);
@@ -292,9 +297,19 @@ export function EditorViewport({
   const faceCheck = useEditorStore(s => s.faceCheck);
   const blocked = useEditorStore(s => s.faceBlocked);
   const outside = useMemo(() => layers.filter(l => l.visible && faceCheck?.(l) === false), [layers, faceCheck]);
+  const safeLayers = useMemo(()=>display ? layers.map(l=>outside.includes(l)?{...l,visible:false}:l) : layers,[display,layers,outside]);
   const en = language === "en";
   const fitFirst = () => {
     const store = useEditorStore.getState();
+    if (display) {
+      const fit = store.fitArtwork?.(outside[0]);
+      if (!fit) return toast.error(en ? "Try shorter text or a different size." : "請縮短文字或調整尺寸。");
+      store.beginDrag();
+      store.updateLayer(fit.id, {placement:fit.placement,...(fit.kind==="text"
+        ? {style:fit.style} : {content:{width_mm:fit.content.width_mm}})});
+      store.endDrag();
+      return;
+    }
     const centre = store.suggestPlacement?.(outside[0]);
     if (!centre) return toast.error(en ? "No fit found. Reduce the size or shorten the text." : "未找到合適位置，請縮小圖案或縮短文字。");
     store.beginDrag();
@@ -302,10 +317,11 @@ export function EditorViewport({
     store.endDrag();
   };
   const notice = outside.length
-    ? (en ? "Outside usable face • adjust position or size" : "超出可用表面 · 請調整位置或大小")
-    : blocked ? (en ? "Stopped at face boundary" : "已阻止超出可用範圍") : "";
+    ? display ? (en ? "This layer needs more space." : "此圖層需要更多空間。")
+    : (en ? "Outside usable face • adjust position or size" : "超出可用表面 · 請調整位置或大小")
+    : blocked ? (en ? "Move further inside the surface." : "請移向表面內側，避開邊緣和孔位。") : "";
   const partsReport = useEditorStore((s) => s.partsReport);
-  const sharedPolo = !localModel && partsReport?.fixture === "polo" && exportName !== "BTN-POLO-001";
+  const sharedPolo = !display && !localModel && partsReport?.fixture === "polo" && exportName !== "BTN-POLO-001";
   const prototype = localModel && (partsReport?.fixture === "button" || partsReport?.fixture === "plate");
   const viewHiddenGroups = hiddenGroupsForView(partsReport?.groups.map((group) => group.index) ?? [], hiddenGroups, isolatedPartIndex);
   const isolatedPart = isolatedPartIndex == null ? null : partsReport?.groups.find((group) => group.index === isolatedPartIndex) ?? null;
@@ -343,7 +359,7 @@ export function EditorViewport({
   const selectedPaintGroup = selectedItems.some((item) => item.kind === "group");
   const selectedZone = selectedItems.some((item) => item.kind === "zone");
   const activeFormat = versionContext ? modelFormatFromName(path) : modelChoice.active;
-  const exportFormat: ModelFormat | null = exportFormatForSource(localModel?.name, activeFormat, path);
+  const exportFormat: ModelFormat | null = display ? null : exportFormatForSource(localModel?.name, activeFormat, path);
   const exportPreflight = exportContentRef.current ? inspectExportContent(exportContentRef.current) : null;
   const formatWarnings = exportFormat === "stl"
     ? [t("editor.export.stlWarning")]
@@ -759,7 +775,8 @@ export function EditorViewport({
           <ViewportBackground />
           <CameraReport />
           <EditorModel
-            processingRules={managed ? regions.data : null}
+            processingRules={display ? displayRules ?? displayDefaults : managed ? regions.data : null}
+            approvedFinish={display && isMetal ? finish?.id : undefined}
             finishPreview={preview}
             key={url}
             url={url}
@@ -789,7 +806,7 @@ export function EditorViewport({
             onOcclusionState={setOcclusionState}
             onBakeStats={setBakeStats}
             onMeshCount={onMeshCount}
-            layers={layers}
+            layers={safeLayers}
             logoSources={logoSources}
             layerMaterials={layerMaterials}
             onTextReport={setTextReport}
@@ -841,11 +858,11 @@ export function EditorViewport({
             : (en ? "32 mm prototype" : "32 mm 原型")}</p>}
           {sharedPolo && <p className="bg-amber-100 p-2 text-amber-950">{en ? "Shared Polo model · confirm SKU before production" : "共用 Polo 模型 · 生產前請核對產品"}</p>}
           {notice && <div role="status" className="mb-1 bg-amber-100 p-2 text-amber-950">{notice}
-            {!!outside.length && <button className="ml-2 underline" type="button" onClick={fitFirst}>{en ? "Find fit" : "尋找位置"}</button>}
+            {!!outside.length && <button className="ml-2 underline" type="button" onClick={fitFirst}>{en ? "Auto fit" : "自動排版"}</button>}
           </div>}
-          <details className="max-w-64 border border-border bg-background/95 p-2">
+          {!display && <details className="max-w-64 border border-border bg-background/95 p-2">
             <summary className="cursor-pointer">{preview ? preview.name : en ? "WINC · Metal preview" : "WINC · 金屬預覽"}</summary>
-            <p className="mt-2">{en ? "0.5 mm preview · verify factory limits" : "0.5 mm 預覽 · 工廠規格待確認"}</p>
+
             <p className="my-2">{en ? "Select a metal part only. Preview is not saved. Reset to export." : "只選金屬部件。試色不會儲存，請先還原再匯出。"}</p>
             <select className="w-full bg-background" aria-label={en ? "Metal part" : "金屬部件"} value={preview?.part ?? ""}
               onChange={e => setTrial(e.target.value === "" ? undefined : { url, part: Number(e.target.value), name: preview?.name ?? finishNames[0] })}>
@@ -859,7 +876,7 @@ export function EditorViewport({
               </select>
               <button type="button" onClick={() => setTrial(undefined)}>{en ? "Reset" : "還原"}</button>
             </>}
-          </details>
+          </details>}
         </div>
       )}
       {!calibration && !alternate && <EditorToolbox />}

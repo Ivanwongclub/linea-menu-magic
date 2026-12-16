@@ -1,3 +1,4 @@
+import { displayFinishes } from "../lib/displayProduct";
 import { useMemo } from "react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { useEditorStore } from "../store/useEditorStore";
@@ -18,14 +19,15 @@ export function useEditorAppearance(product: EditorProduct | undefined) {
   const setModelAppearanceMode = useEditorStore((s) => s.setModelAppearanceMode);
   const sourceAvailable = useEditorStore((s) => !!s.partsReport?.hasSourceAppearance);
   const modelAppearanceMode = useEditorStore((s) => s.recipe.view.model_appearance_mode);
-  const { data: catalogueFinishes = [] } = useFinishOptions(product?.id ?? null, !!product?.is_metal && !localModel);
+  const display = product?.id.startsWith("display:");
+  const { data: catalogueFinishes = [] } = useFinishOptions(product?.id ?? null, !!product?.is_metal && !localModel && !display);
   const { data: publicFinishes = [] } = usePublicFinishes();
   const localColours = useMemo(() => getLocalModelColours(language), [language]);
 
   const storedMode = modelAppearanceMode === "source" && !sourceAvailable ? undefined : modelAppearanceMode;
   const appearanceMode = localModel?.appearanceMode ?? storedMode ?? (sourceAvailable ? "source" : product?.is_metal ? "finish" : "colour");
   const isMetal = appearanceMode === "finish";
-  const finishOptions = localModel ? publicFinishes : catalogueFinishes;
+  const finishOptions = localModel ? publicFinishes : display ? displayFinishes : catalogueFinishes;
   const colours = localModel ? localColours : product?.colours ?? [];
   const defaultFinish = localModel
     ? finishOptions.find((finish) => finish.cyc_code === "CYC-0002")

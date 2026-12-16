@@ -1070,7 +1070,7 @@ export const translations: Record<AppLanguage, TranslationMap> = {
     "editor.manufacturing.check": "Check",
     "editor.manufacturing.clear": "No issues",
     "editor.manufacturing.face": "Outside the usable face or too close to an edge, opening or part seam",
-    "editor.manufacturing.preview": "Preview only · verify production limits",
+    "editor.manufacturing.preview": "Design preview",
     "editor.manufacturing.noThresholds": "No manufacturing thresholds set for {process}",
   },
 
@@ -2073,7 +2073,7 @@ export const translations: Record<AppLanguage, TranslationMap> = {
     "editor.manufacturing.check": "檢查",
     "editor.manufacturing.clear": "沒有問題",
     "editor.manufacturing.face": "超出可用表面，或太接近邊緣、孔位或部件接縫",
-    "editor.manufacturing.preview": "僅供預覽 · 須核實生產限制",
+    "editor.manufacturing.preview": "設計預覽",
     "editor.manufacturing.noThresholds": "{process}尚未設定生產公差",
   },
 
@@ -3057,7 +3057,7 @@ export const translations: Record<AppLanguage, TranslationMap> = {
     "editor.manufacturing.check": "检查",
     "editor.manufacturing.clear": "没有问题",
     "editor.manufacturing.face": "超出可用表面，或太接近边缘、孔位或部件接缝",
-    "editor.manufacturing.preview": "仅供预览 · 须核实生产限制",
+    "editor.manufacturing.preview": "设计预览",
     "editor.manufacturing.noThresholds": "{process}尚未设定生产公差",
   },
 };

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Box } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -6,7 +6,7 @@ import { useI18n } from "@/features/i18n/I18nProvider";
 import { processThresholds } from "../lib/manufacturing";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { useEditorProductBySlug, variantRatio, type EditorProduct } from "../hooks/useEditorProduct";
+import { useDisplayProduct, useEditorProductBySlug, variantRatio, type EditorProduct } from "../hooks/useEditorProduct";
 import { useEditorAppearance } from "../hooks/useEditorAppearance";
 import { useDesignerStaffStatus } from "../hooks/useDesignerStaffStatus";
 import { useCatalogueEditorStatus } from "@/features/admin/hooks/useCatalogueEditorStatus";
@@ -32,6 +32,7 @@ function defaultColourId(product: EditorProduct): string | null {
 function defaultRecipe(product: EditorProduct): DraftRecipe {
   return {
     ...emptyRecipe(),
+    ...(product.id.startsWith("display:") ? {artwork_key:product.id.slice(8)} : {}),
     size_variant_id: defaultSizeVariantId(product),
     finish_id: product.default_finish_id,
     colour_id: defaultColourId(product),
@@ -68,14 +69,18 @@ function LoadingShell() {
  * banner; local selections are mirrored into sessionStorage so a sign-in
  * mid-session claims the in-progress configuration, not the defaults.
  */
-export function EditorNewPage({ productSlug }: { productSlug: string | null }) {
+export function EditorNewPage({ productSlug, artwork = null }: { productSlug: string | null; artwork?:string|null }) {
   const navigate = useNavigate();
   const { t, language } = useI18n();
   const calibration = useSearchParams()[0].get("calibration") === "1";
-  const { session, user, primaryBrand, loading: authLoading } = useAuth();
+  const { session, user, primaryBrand, membershipLoading, loading: authLoading } = useAuth();
   const { isStaff, loading: staffLoading } = useDesignerStaffStatus();
   const { isEditor: isCatalogueEditor } = useCatalogueEditorStatus();
-  const { data: product, isLoading, error } = useEditorProductBySlug(productSlug);
+  const catalogue = useEditorProductBySlug(productSlug);
+  const display = useDisplayProduct(artwork);
+  const { data: product, isLoading, error } = artwork ? display : catalogue;
+  const [storageFailed, setStorageFailed] = useState(false);
+  const [claimFailed,setClaimFailed] = useState(false);
   const { finishOptions, selectedFinish, selectedColour, colours, onSelectColour, isMetal, localModel, appearanceMode, setAppearanceMode, onSelectFinish } = useEditorAppearance(product);
   const modelChoice = useModelChoice(product?.id, product?.model_storage_path, product?.model_scale_status === "confirmed");
 
@@ -106,11 +111,11 @@ export function EditorNewPage({ productSlug }: { productSlug: string | null }) {
   // Only once the store holds this product's recipe — never a previous page's.
   useEffect(() => {
     if (session || !product || hydratedFor !== `new:${product.slug}`) return;
-    writeAnonymousDraft({ productSlug: product.slug, recipe: catalogueRecipe, logos: catalogueLogos });
+    setStorageFailed(!writeAnonymousDraft({ productSlug: product.slug, recipe: catalogueRecipe, logos: catalogueLogos }));
   }, [session, product, hydratedFor, catalogueRecipe, catalogueLogos]);
 
   useEffect(() => {
-    if (!session || !user || !product || localModel || authLoading || staffLoading || createStarted.current) return;
+    if (!session || !user || !product || localModel || authLoading || membershipLoading || staffLoading || createStarted.current) return;
     // Buyer refusal (E1 collision 6): an unconfirmed model never gets a
     // `designs` row — signed-in visits to /new see the same awaiting-setup
     // copy as anonymous, not a created-then-orphaned design.
@@ -144,26 +149,29 @@ export function EditorNewPage({ productSlug }: { productSlug: string | null }) {
         .from("designs")
         .insert({
           name: product.name,
-          product_id: product.id,
+          product_id: artwork ? null : product.id,
           brand_id,
           owner_id: user.id,
           status: "draft",
-          draft_recipe: { ...recipeToClaim, layers } as unknown as Json,
+          draft_recipe: { ...recipeToClaim, ...(artwork ? {artwork_key:product.id.slice(8)} : {}), layers } as unknown as Json,
         })
         .select("id")
         .single();
       if (insertError || !data) {
-        createStarted.current = false;
-        return;
+        throw new Error("Design was not saved");
       }
       clearAnonymousDraft(product.slug);
       setPendingLogos({});
       navigate(`/designer-studio/editor/${data.id}`, { replace: true });
     };
-    void claim();
-  }, [session, user, product, localModel, authLoading, staffLoading, isStaff, primaryBrand, navigate, setPendingLogos]);
+    void claim().catch(()=>setClaimFailed(true));
+  }, [session, user, product, localModel, artwork, authLoading, membershipLoading, staffLoading, isStaff, primaryBrand, navigate, setPendingLogos]);
 
-  if (!productSlug) {
+  if (claimFailed) return <div className="m-auto text-sm" role="alert">
+    {language==="en" ? "Couldn't save your design. " : "未能儲存設計。"}
+    <button className="underline" onClick={()=>window.location.reload()}>{language==="en"?"Retry":"重試"}</button>
+  </div>;
+  if (!productSlug && !artwork) {
     return (
       <div className="flex-1 flex items-center justify-center px-6 py-20">
         <div className="max-w-sm text-center space-y-4">
@@ -204,16 +212,21 @@ export function EditorNewPage({ productSlug }: { productSlug: string | null }) {
     return <LoadingShell />;
   }
 
-  const selectedSize = product.size_variants.find((v) => v.id === sizeVariantId) ?? product.size_variants[0] ?? null;
+  const customSize = artwork && sizeVariantId && +sizeVariantId >= 1 && +sizeVariantId <= 500
+    ? {...product.size_variants[0], id:sizeVariantId, size_primary_mm:+sizeVariantId} : null;
+  const selectedSize = customSize ?? product.size_variants.find((v) => v.id === sizeVariantId) ?? product.size_variants[0] ?? null;
   const referenceVariant = product.size_variants.find((v) => v.id === product.model_scale_reference_variant_id) ?? null;
   const referenceMm = referenceVariant?.size_primary_mm ?? selectedSize?.size_primary_mm ?? 1;
   const variantScale = selectedSize && referenceMm > 0 ? selectedSize.size_primary_mm / referenceMm : 1;
 
   return (
     <WorkspaceShell
-      banner={!session && !calibration ? <SignInBanner /> : undefined}
+      banner={!session && !calibration ? storageFailed
+        ? <p role="alert" className="p-3 text-sm text-destructive">{language==="en"?"Browser storage is full or unavailable. Reduce the logo file size before leaving.":"瀏覽器無法暫存設計，請先縮小 Logo 檔案再離開。"}</p>
+        : <SignInBanner /> : undefined}
       viewport={
         <EditorViewport
+          displayRules={artwork ? display.rules : undefined}
           modelStoragePath={product.model_storage_path}
           modelChoice={modelChoice}
           scaleStatus={product.model_scale_status}
@@ -242,13 +255,15 @@ export function EditorNewPage({ productSlug }: { productSlug: string | null }) {
       strip={<ManufacturingStrip layers={recipe.layers} process={processThresholds(selectedFinish?.process, language)} />}
       panel={
         <EditorPanel
+          artworkOptions={artwork ? display.models : undefined}
           product={product}
           localModelName={localModel?.name}
           appearanceMode={appearanceMode}
           onAppearanceModeChange={setAppearanceMode}
           alternateModel={!!modelChoice.alternate}
           sizeVariantId={sizeVariantId}
-          onSizeVariantChange={(id) => setSizeVariantId(id, variantRatio(product, sizeVariantId, id))}
+          selectedSizeVariant={selectedSize}
+          onSizeVariantChange={(id) => setSizeVariantId(id, artwork && selectedSize ? +id/selectedSize.size_primary_mm : variantRatio(product, sizeVariantId, id))}
           finishOptions={finishOptions}
           selectedFinish={selectedFinish}
           onSelectFinish={onSelectFinish}

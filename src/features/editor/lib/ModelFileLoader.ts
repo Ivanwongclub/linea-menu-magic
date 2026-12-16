@@ -144,6 +144,10 @@ export class ModelFileLoader extends Loader<Group> {
     onProgress?: (event: ProgressEvent) => void,
     onError?: (err: unknown) => void,
   ) {
+    if (url.startsWith("display:")) {
+      void import("./displayProduct").then(m => m.displayGroup(url.slice(8))).then(onLoad,onError);
+      return;
+    }
     if (import.meta.env?.DEV && localProductModelRequestUrl(url, import.meta.env.VITE_SUPABASE_URL) !== url) {
       void import("./catalogueModel").then(({ loadCatalogueModel }) => loadCatalogueModel(url)).then(onLoad, onError);
       return;

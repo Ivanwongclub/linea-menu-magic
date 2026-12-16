@@ -49,11 +49,12 @@ export function readAnonymousDraft(productSlug: string): AnonymousDraft | null {
   }
 }
 
-export function writeAnonymousDraft(draft: AnonymousDraft): void {
+export function writeAnonymousDraft(draft: AnonymousDraft): boolean {
   try {
     window.sessionStorage.setItem(KEY_PREFIX + draft.productSlug, JSON.stringify(draft));
+    return true;
   } catch {
-    /* sessionStorage unavailable (private mode, etc.) — draft just doesn't persist */
+    return false;
   }
 }
 

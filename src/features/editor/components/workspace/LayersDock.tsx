@@ -115,7 +115,7 @@ export function LayersDock({
                 type="button"
                 data-testid="add-logo"
                 disabled={uploading}
-                title={t(signedIn ? "editor.branding.logoFormats" : "editor.branding.logoSignInForImages")}
+                title={t("editor.branding.logoFormats")}
                 onClick={() => {
                   if (!open.branding) toggleSection("branding");
                   fileInput.current?.click();
@@ -128,7 +128,7 @@ export function LayersDock({
               <input
                 ref={fileInput}
                 type="file"
-                accept={signedIn ? `image/svg+xml,.svg,${RASTER_MIME_TYPES.join(",")},.png,.jpg,.jpeg` : "image/svg+xml,.svg"}
+                accept={`image/svg+xml,.svg,${RASTER_MIME_TYPES.join(",")},.png,.jpg,.jpeg`}
                 data-testid="logo-input"
                 className="hidden"
                 onChange={(event) => void onLogoFile(event)}
@@ -142,7 +142,7 @@ export function LayersDock({
             </p>
           )}
           <p className="pb-2 text-[11px] text-muted-foreground" data-testid={signedIn ? "logo-formats" : "logo-anonymous-note"}>
-            {t(signedIn ? "editor.branding.logoFormats" : "editor.branding.logoSignInForImages")}
+            {t("editor.branding.logoFormats")}
           </p>
           {rootLayers.length || !layers.length ? <LayerList layers={rootLayers} logoSources={logoSources} /> : <p className="text-xs text-muted-foreground">{t("editor.groups.allBrandingGrouped")}</p>}
         </DockSection></UngroupedDropTarget>

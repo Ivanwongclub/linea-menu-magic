@@ -7,6 +7,7 @@ export type AutosaveStatus = "idle" | "saving" | "saved" | "error" | "conflict";
 
 export interface AutosaveDraftController {
   status: AutosaveStatus;
+  pending: boolean;
   /** Compare-and-swap the retained local payload over the latest observed draft. */
   overwriteServerDraft: () => Promise<boolean>;
 }
@@ -158,5 +159,5 @@ export function useAutosaveDraft(
     return true;
   }
 
-  return { status, overwriteServerDraft };
+  return { status, overwriteServerDraft, pending: hydrated.current===designId && (payload!==lastSaved.current || !!inFlight.current) };
 }

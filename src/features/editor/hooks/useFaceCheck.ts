@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Mesh, type Object3D } from "three";
 import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
 import { loadBundledFont } from "../lib/fonts";
-import { analyseFace, fitsFace, suggestCentre, type FaceCheck } from "../lib/faceSafety";
+import { analyseFace, fitLayer, fitsFace, suggestCentre, type FaceCheck } from "../lib/faceSafety";
 import { useEditorStore } from "../store/useEditorStore";
 import type { Layer } from "../lib/recipe";
 
@@ -51,10 +51,12 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
     };
     const tooSmall=(layer:Layer)=>layer.kind==="text"&&layer.style.text_size_mm<(rules?.minText??0);
     const faceCheck: FaceCheck = layer => !tooSmall(layer)&&fitsFace(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, target);
-    useEditorStore.setState({ faceCheck, suggestPlacement: layer => tooSmall(layer)?null:
+    useEditorStore.setState({ faceCheck, fitArtwork: layer =>
+      fitLayer(face(layer),layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined,rules?.margin??.5,rules?.minText??1,target),
+      suggestPlacement: layer => tooSmall(layer)?null:
       suggestCentre(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, target) });
     return () => {
-      if (useEditorStore.getState().faceCheck === faceCheck) useEditorStore.setState({ faceCheck: null, suggestPlacement: null, faceBlocked: false });
+      if (useEditorStore.getState().faceCheck === faceCheck) useEditorStore.setState({ faceCheck: null, fitArtwork:null, suggestPlacement: null, faceBlocked: false });
     };
   }, [analysis, fonts, rules]);
 }

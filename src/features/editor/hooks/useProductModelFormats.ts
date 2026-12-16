@@ -29,10 +29,10 @@ export function useProductModelFormats(productId?: string | null) {
 }
 
 export function useModelChoice(productId: string | undefined, primaryPath: string | null | undefined, confirmed: boolean) {
-  const formatsQuery = useProductModelFormats(confirmed && primaryPath ? productId : undefined);
+  const formatsQuery = useProductModelFormats(confirmed && primaryPath && !primaryPath.startsWith("display:") ? productId : undefined);
   const { data } = formatsQuery;
   const [selection, setSelection] = useState<{ productId?: string; format: ModelFormat }>();
-  const primary = primaryPath ? modelFormat(primaryPath) : undefined;
+  const primary = primaryPath && !primaryPath.startsWith("display:") ? modelFormat(primaryPath) : undefined;
   const alternates = confirmed && primaryPath
     ? (data ?? []).filter((row) => row.primary_storage_path === primaryPath && row.scale_factor != null && row.format !== primary)
     : [];

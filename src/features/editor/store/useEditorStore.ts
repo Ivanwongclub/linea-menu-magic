@@ -152,6 +152,7 @@ interface EditorState {
    * E2 U10 because the manufacturing strip left the viewport column for the
    * bottom of the workspace and still needs the edge-margin reference.
    */
+  fitArtwork: ((layer: Layer) => Layer | null) | null;
   suggestPlacement: ((layer: Layer) => { x: number; y: number } | null) | null;
   faceCheck: FaceCheck | null;
   faceBlocked: boolean;
@@ -410,6 +411,7 @@ function releaseMaterialOverride(materials: ModelMaterialOverride | null) {
 }
 const resetModelState = {
   modelFrame: null,
+  fitArtwork: null,
   suggestPlacement: null,
   faceCheck: null,
   faceBlocked: false,
@@ -500,6 +502,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   dragging: false,
   flushSeq: 0,
   modelFrame: null,
+  fitArtwork: null,
   suggestPlacement: null,
   faceCheck: null,
   faceBlocked: false,
@@ -547,6 +550,7 @@ export const useEditorStore = create<EditorState>((set) => ({
     const next = discrete(s, (r) => r.finish_id === id && !r.view.original_materials && r.view.model_appearance_mode !== "source" && (!s.localModel || r.view.local_appearance_mode === "finish") ? r : {
       ...r,
       finish_id: id,
+      ...(r.artwork_key && !s.localModel ? { base_colour_hex:undefined, base_colour:undefined, base_gradient:undefined } : {}),
       view: { ...r.view, original_materials: undefined, ...(s.localModel ? { local_appearance_mode: "finish" as const } : { model_appearance_mode: "finish" as const }) },
     });
     return { ...next, ...syncLocalAppearance(s, next.recipe) };
@@ -644,8 +648,10 @@ export const useEditorStore = create<EditorState>((set) => ({
           // Content edits may require a different centre. Do not silently
           // move a drag across a hole or accept an out-of-bounds result.
           const centre = !patch.placement && patch.content && s.suggestPlacement?.(next);
-          if (!centre) return { faceBlocked: true };
-          next.placement = { ...next.placement, centre_mm: centre };
+          // Keep the buyer's typed value, but never draw invalid artwork.
+          if (!centre && !(s.recipe.artwork_key && patch.content && "value" in patch.content && !patch.placement))
+            return { faceBlocked: true };
+          if (centre) next.placement = { ...next.placement, centre_mm: centre };
         }
       }
       return { faceBlocked: false, recipe: { ...s.recipe, layers: s.recipe.layers.map(l => l === old ? next : l) } };

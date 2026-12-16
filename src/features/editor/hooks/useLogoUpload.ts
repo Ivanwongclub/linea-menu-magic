@@ -39,8 +39,7 @@ function printedLayer<T extends Layer>(layer: T): T {
  * An SVG is validated as text before anything is stored — ≤ 200 KB, outlines
  * only, every path closed — then parsed for its aspect. A PNG or JPEG (≤ 2 MB)
  * is accepted too, for printing only: there is no outline to extrude, so the
- * layer lands printed, and it needs an account, because an anonymous draft
- * cannot carry the file. Signed in, the file uploads to `design-uploads` and
+ * layer lands printed. Guest drafts hold a local data URL until sign-in. Signed in, the file uploads to `design-uploads` and
  * becomes a `design_assets` row.
  */
 export function useLogoUpload({ faceDiameterMm, minDepthMm }: { faceDiameterMm: number; minDepthMm: number | null }) {
@@ -74,10 +73,7 @@ export function useLogoUpload({ faceDiameterMm, minDepthMm }: { faceDiameterMm: 
       const brandId = isStaff ? null : primaryBrand?.id ?? null;
 
       if (raster) {
-        if (!user) {
-          setLogoError(t("editor.branding.logoSignInForImages"));
-          return;
-        }
+
         const rejection = asRejection(validateRasterLogo(file.type, file.size));
         if (rejection) return reject(rejection);
         const dataUrl = await readAsDataUrl(file);
@@ -86,6 +82,10 @@ export function useLogoUpload({ faceDiameterMm, minDepthMm }: { faceDiameterMm: 
         if (!isCurrentContext()) return;
         if (!aspect) return reject({ reason: "empty" });
         const layer = printedLayer(newLogoLayer(layerId, faceDiameterMm, aspect, null, minDepthMm));
+        if (!user) {
+          addLayer(layer, {filename:file.name, raster:dataUrl, mimeType:file.type});
+          return;
+        }
         const assetId = await uploadLogoAsset({ raster: dataUrl, mimeType: file.type, filename: file.name, ownerId: user.id, brandId });
         if (!isCurrentContext()) {
           await deleteLogoAsset(assetId);

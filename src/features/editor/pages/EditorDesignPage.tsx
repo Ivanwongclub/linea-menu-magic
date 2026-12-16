@@ -6,7 +6,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { processThresholds } from "../lib/manufacturing";
 import { supabase } from "@/integrations/supabase/client";
-import { useEditorProductById, type EditorSizeVariant } from "../hooks/useEditorProduct";
+import { useDisplayProduct, useEditorProductById, type EditorSizeVariant } from "../hooks/useEditorProduct";
 import { normalizeRecipe, type DraftRecipe } from "../lib/recipe";
 import { fetchVersion } from "../hooks/useDesignVersions";
 import { isVersionSnapshot, verifySnapshotModelBinding, type VersionSnapshot } from "../lib/versionSnapshot";
@@ -71,9 +71,12 @@ export function EditorDesignPage({ designId }: { designId: string }) {
     enabled: !!session,
   });
 
-  const { data: product, isLoading: productLoading } = useEditorProductById(designQuery.data?.product_id ?? null);
+  const catalogue = useEditorProductById(designQuery.data?.product_id ?? null);
   const persistedRecipe = normalizeRecipe(designQuery.data?.draft_recipe);
-  const sourceVersionId = persistedRecipe.source_version_id ?? null;
+  const artwork = designQuery.data?.product_id === null ? persistedRecipe.artwork_key : undefined;
+  const display = useDisplayProduct(artwork ?? null);
+  const { data: product, isLoading: productLoading } = artwork ? display : catalogue;
+  const sourceVersionId = artwork ? null : persistedRecipe.source_version_id ?? null;
   const versionRestoreQuery = useQuery({
     queryKey: ["editor-version-context", designId, sourceVersionId],
     enabled: !!session && !!product && !!sourceVersionId,
@@ -209,7 +212,9 @@ export function EditorDesignPage({ designId }: { designId: string }) {
     );
   }
 
-  const selectedSize = product.size_variants.find((v) => v.id === sizeVariantId) ?? product.size_variants[0] ?? null;
+  const customSize = artwork && sizeVariantId && +sizeVariantId >= 1 && +sizeVariantId <= 500
+    ? {...product.size_variants[0], id:sizeVariantId, size_primary_mm:+sizeVariantId} : null;
+  const selectedSize = customSize ?? product.size_variants.find((v) => v.id === sizeVariantId) ?? product.size_variants[0] ?? null;
   const snapshotSize: EditorSizeVariant | null = versionContext?.size_variant && recipe.size_variant_id === versionContext.size_variant.id ? {
     ...versionContext.size_variant,
     is_default: false,
@@ -225,6 +230,7 @@ export function EditorDesignPage({ designId }: { designId: string }) {
   const activeModelScale = versionContext ? versionContext.model.scale_factor : modelChoice.alternate?.scale_factor ?? product.model_scale_factor;
   const activeScaleStatus = versionContext ? versionContext.model.scale_status : product.model_scale_status;
   const onSizeVariantChange = (id: string) => {
+    if (artwork && effectiveSize) return setSizeVariantId(id, +id/effectiveSize.size_primary_mm);
     const nextSize = product.size_variants.find((variant) => variant.id === id);
     const ratio = effectiveSize && nextSize && effectiveSize.size_primary_mm > 0
       ? nextSize.size_primary_mm / effectiveSize.size_primary_mm
@@ -264,6 +270,7 @@ export function EditorDesignPage({ designId }: { designId: string }) {
       }}
       viewport={
         <EditorViewport
+          displayRules={artwork ? display.rules : undefined}
           modelStoragePath={activeModelPath}
           modelChoice={modelChoice}
           scaleStatus={activeScaleStatus}
@@ -292,6 +299,8 @@ export function EditorDesignPage({ designId }: { designId: string }) {
       strip={<ManufacturingStrip layers={recipe.layers} process={processThresholds(selectedFinish?.process, language)} />}
       panel={
         <EditorPanel
+          pendingSave={autosave.pending}
+          artworkOptions={artwork ? display.models : undefined}
           product={product}
           localModelName={localModel?.name}
           appearanceMode={appearanceMode}

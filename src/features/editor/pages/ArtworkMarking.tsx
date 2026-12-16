@@ -195,7 +195,7 @@ function MarkForm({stage,model,target,release,active}:{active:boolean;stage:Stag
       <option disabled={!!art&&!art.vector} value="engrave">雕刻位置預覽</option><option value="print">印刷位置預覽</option>
     </select>
     {!!model.missing&&<p className="ae-alert">檔頭面數不符，待工廠覆核。</p>}
-    <p>{release&&size===release.sizeMm?"使用已發布尺寸及加工區":release?"變更尺寸試排，須重新確認":"試排參考值，未經工廠確認"} · 安全距離 {rules.margin} mm · 最小字級 {min} mm</p>
+    <p>設計預覽</p>
     <canvas width={n} height={n} aria-label="加工位置" ref={canvas}
       onPointerDown={e=>{drag.current=true;e.currentTarget.setPointerCapture(e.pointerId);position(e);}}
       onPointerMove={position} onLostPointerCapture={()=>{drag.current=false;}}/>

@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { useEditorStore } from "../store/useEditorStore";
 import { useState, type ReactNode } from "react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -25,6 +26,8 @@ import { ColourPalette } from "./ColourPalette";
 
 interface EditorPanelProps {
   product: EditorProduct;
+  pendingSave?: boolean;
+  artworkOptions?: import("../lib/displayGeometry").DisplayModel[];
   sizeVariantId: string | null;
   onSizeVariantChange: (id: string) => void;
   finishOptions: PickerFinish[];
@@ -72,6 +75,8 @@ function formatSize(v: EditorSizeVariant): string {
  */
 export function EditorPanel({
   product,
+  pendingSave,
+  artworkOptions,
   sizeVariantId,
   onSizeVariantChange,
   finishOptions,
@@ -91,6 +96,7 @@ export function EditorPanel({
   hasPinnedVersion = false,
   onUseCurrentBindings,
 }: EditorPanelProps) {
+  const navigateArtwork = useNavigate();
   const { t, language } = useI18n();
   const modelSizeMm = useEditorStore((s) => s.modelSizeMm);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -125,7 +131,7 @@ export function EditorPanel({
           title: t("editor.savedDesigns.title"),
           body: <SavedDesignsSection />,
         },
-        {
+        ...(artworkOptions ? [] : [{
           id: "versions",
           title: t("editor.versions.title"),
           body: (
@@ -140,7 +146,7 @@ export function EditorPanel({
               modelScaleFactor={modelScaleFactor ?? product.model_scale_factor}
             />
           ),
-        },
+        } as OutputSection]),
       ]
     : [];
   const colourPalette = (
@@ -157,14 +163,31 @@ export function EditorPanel({
           <>
         <PanelGroup group="product" title={t("editor.panel.product")}>
           <div className="space-y-0.5">
-            <p className="text-sm font-medium text-foreground" data-testid="active-model-name">{localModelName ?? product.name}</p>
+            {(!artworkOptions || local) && <p className="text-sm font-medium text-foreground" data-testid="active-model-name">{localModelName ?? product.name}</p>}
             {local ? (
               <p className="text-xs text-muted-foreground">{fixture === "button" || fixture === "plate" ? (fixture === "button" ? "24 mm" : "32 mm") + " · " + t("editor.manufacturing.preview") : t("editor.viewport.localModelUnits")}</p>
             ) : (
-              <p className="text-xs text-muted-foreground font-mono">{product.item_code}</p>
+              !artworkOptions && <p className="text-xs text-muted-foreground font-mono">{product.item_code}</p>
             )}
           </div>
-          {!local && product.size_variants.length > 0 && (
+          {!local && artworkOptions && <div className="space-y-2 text-xs">
+            <select disabled={pendingSave} aria-label="Artwork" className="w-full border border-border bg-background p-2" value={product.id.slice(8)}
+              onChange={e=>navigateArtwork("/designer-studio/editor/new?artwork="+encodeURIComponent(e.target.value))}>
+              {artworkOptions.map(m=><option key={m.key} value={m.key}>#{m.id}　{m.category}</option>)}
+            </select>
+            <label className="flex items-center justify-between">
+              {language==="en"?"Design preview · Size (mm)":"設計預覽 · 尺寸 (mm)"}
+              <input key={sizeVariantId} type="number" min="1" max="500" step="any" defaultValue={selectedVariant?.size_primary_mm}
+                className="w-20 border border-border bg-background p-1 text-right"
+                onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}
+                onBlur={e=>{
+                  const n=e.target.valueAsNumber;
+                  if(n>=1 && n<=500 && n!==selectedVariant?.size_primary_mm) onSizeVariantChange(String(n));
+                  else e.target.value=String(selectedVariant?.size_primary_mm);
+                }}/>
+            </label>
+          </div>}
+          {!local && !artworkOptions && product.size_variants.length > 0 && (
             <RadioGroup value={sizeVariantId ?? undefined} onValueChange={onSizeVariantChange} className="space-y-2 pt-1">
               {product.size_variants.map((v) => (
                 <div key={v.id} className="flex items-center gap-2" data-testid="size-variant" data-variant-id={v.id}>

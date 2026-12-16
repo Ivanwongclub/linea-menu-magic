@@ -112,3 +112,47 @@ export function suggestCentre(map: FaceMap, layer: Layer, font?: Font, margin = 
   }
   return null;
 }
+
+// Explicit Find fit only. Test native font outlines, not proxy canvas text.
+// Preserve size first, then try smaller settings down to the released floor.
+export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, margin: number, minimum: number, target?: number) {
+  const size = layer.kind === "logo" ? layer.content.width_mm : layer.style.text_size_mm;
+  const floor = layer.kind === "logo" ? Math.min(size,Math.max(.1,map.size/map.scale*.025)) : minimum;
+  if (!(size>0) || (layer.kind==="text" && (!font || !layer.content.value.trim()))) return null;
+  const positions = [];
+  for (let y=2;y<N;y+=5) for(let x=2;x<N;x+=5) {
+    const k=y*N+x;
+    if (map.cells[k] > margin*map.scale && (target===undefined || map.owner[k]===target))
+      positions.push({x:(x-mid)/map.scale,y:(y-mid)/map.scale, score:map.cells[k]-.16*Math.hypot(x-mid,y-mid)});
+  }
+  positions.sort((a,b)=>b.score-a.score);
+  if (!positions.length) return null;
+  for (let step=0;step<=6;step++) {
+    const n=Math.max(floor,size-(size-floor)*step/6);
+    const scaled:Layer=layer.kind==="text"
+      ? {...layer,style:{...layer.style,text_size_mm:n}}
+      : {...layer,content:{...layer.content,width_mm:n}};
+    const radius=N/map.scale*.34;
+    const paths=[layer.placement];
+    if(layer.kind==="text") {
+      for (const rotation_deg of [0,45,-45,90])
+        paths.push({...layer.placement,layout:"straight",rotation_deg});
+      for(const arc_position_deg of [0,180,90,270])
+        paths.push({...layer.placement,layout:"circle",arc_position_deg,radius_mm:radius,direction:arc_position_deg===180?"ccw":"cw"});
+    }
+    for(const placement of paths) {
+      const candidate={...scaled,placement:{...placement,centre_mm:{x:0,y:0}}};
+      const boxes=placementBoxes(candidate,font);
+      if(!boxes.length) continue;
+      const cx=boxes.reduce((s,b)=>s+b.x,0)/boxes.length;
+      const cy=boxes.reduce((s,b)=>s+b.y,0)/boxes.length;
+      for (const {x,y} of positions) {
+        const dx=x-cx,dy=y-cy;
+        if (boxesFit(map,boxes.map(b=>({...b,x:b.x+dx,y:b.y+dy})),margin,target))
+          return {...candidate,placement:{...placement,centre_mm:{x:dx,y:dy}}};
+      }
+    }
+    if (n===floor) break;
+  }
+  return null;
+}

@@ -1,3 +1,6 @@
+import { displayList, displayProduct } from "../lib/displayProduct";
+import { rulesSchema } from "../lib/processingRules";
+
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -175,4 +178,24 @@ export function variantRatio(product: EditorProduct, fromId: string | null, toId
   const from = product.size_variants.find((v) => v.id === fromId)?.size_primary_mm ?? 0;
   const to = product.size_variants.find((v) => v.id === toId)?.size_primary_mm ?? 0;
   return from > 0 && to > 0 ? to / from : 1;
+}
+
+export function useDisplayProduct(key: string | null) {
+  const list = useQuery({queryKey:["editor-display-list"], enabled:!!key, queryFn:({signal})=>displayList(signal)});
+  const model = key ? list.data?.find(m=>m.key===key || m.id===key) : undefined;
+  const settings = useQuery({
+    queryKey:["display-rules",model?.key], enabled:!!model?.chunks.length, retry:1,
+    queryFn:async({signal})=>{
+      const {data,error}=await supabase.from("artwork_processing").select("rules")
+        .eq("model_key",model!.key).eq("stage","live").abortSignal(signal).maybeSingle();
+      if(error) throw error;
+      return data ? rulesSchema.parse(data.rules) : null;
+    }
+  });
+  return {
+    isLoading:list.isLoading || settings.isLoading,
+    error:list.error || settings.error,
+    data:model && !settings.isLoading && !settings.error ? displayProduct(model,settings.data?.sizeMm ?? 24) : undefined,
+    rules:settings.data, models:list.data,
+  };
 }

@@ -10,7 +10,7 @@ export async function fetchVisibleDesigns(): Promise<VisibleDesignRow[]> {
   const { data, error } = await supabase
     .from("designs")
     .select(
-      "id, name, status, updated_at, draft_updated_at, product:products ( slug, name, item_code ), " +
+      "id, name, status, updated_at, draft_updated_at, artwork:draft_recipe->>artwork_key, product:products ( slug, name, item_code ), " +
         "design_versions!design_versions_design_id_fkey ( id )",
     )
     .order("updated_at", { ascending: false });
@@ -25,7 +25,7 @@ export async function fetchVisibleDesigns(): Promise<VisibleDesignRow[]> {
     draft_updated_at: (row.draft_updated_at as string | null) ?? null,
     product: row.product
       ? { slug: row.product.slug as string, name: row.product.name as string, item_code: (row.product.item_code as string | null) ?? null }
-      : null,
+      : row.artwork ? {slug:"display:"+row.artwork, name:"3D Artwork", item_code:null} : null,
     versions: Array.isArray(row.design_versions) ? row.design_versions.length : 0,
   }));
 }
