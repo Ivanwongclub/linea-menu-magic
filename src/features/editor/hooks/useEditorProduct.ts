@@ -184,7 +184,7 @@ export function useDisplayProduct(key: string | null) {
   const list = useQuery({queryKey:["editor-display-list"], enabled:!!key, queryFn:({signal})=>displayList(signal)});
   const model = key ? list.data?.find(m=>m.key===key || m.id===key) : undefined;
   const settings = useQuery({
-    queryKey:["display-rules",model?.key], enabled:!!model?.chunks.length, retry:1,
+    queryKey:["display-rules",model?.key], staleTime:10_000, enabled:!!model?.chunks.length, retry:1,
     queryFn:async({signal})=>{
       const {data,error}=await supabase.from("artwork_processing").select("rules")
         .eq("model_key",model!.key).eq("stage","live").abortSignal(signal).maybeSingle();

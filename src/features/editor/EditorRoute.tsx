@@ -13,7 +13,7 @@ export default function EditorRoute() {
 
   if (!designId && search.has("artwork")) {
     const artwork = search.get("artwork");
-    return <EditorNewPage key={artwork} productSlug={null} artwork={artwork} />;
+    return <EditorNewPage productSlug={null} artwork={artwork} />;
   }
   if (designId) {
     return <EditorDesignPage designId={designId} />;

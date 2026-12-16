@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { ArtworkControls } from "./ArtworkControls";
 import { useEditorStore } from "../store/useEditorStore";
 import { useState, type ReactNode } from "react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -28,6 +28,7 @@ import { ColourPalette } from "./ColourPalette";
 interface EditorPanelProps {
   product: EditorProduct;
   pendingSave?: boolean;
+  onSwitchArtwork?: (product:EditorProduct)=>Promise<void>;
   artworkOptions?: import("../lib/displayGeometry").DisplayModel[];
   sizeVariantId: string | null;
   onSizeVariantChange: (id: string) => void;
@@ -76,7 +77,7 @@ function formatSize(v: EditorSizeVariant): string {
  */
 export function EditorPanel({
   product,
-  pendingSave,
+  pendingSave, onSwitchArtwork,
   artworkOptions,
   sizeVariantId,
   onSizeVariantChange,
@@ -99,7 +100,8 @@ export function EditorPanel({
 }: EditorPanelProps) {
   const artwork = !!artworkOptions && !localModelName;
   const Picker = artwork ? ArtworkFinishPicker : FinishSelectionPicker;
-  const navigateArtwork = useNavigate();
+  const custom = useEditorStore(s=>!!(s.recipe.base_colour_hex || s.recipe.base_gradient || s.recipe.base_colour));
+  const activeModel = artworkOptions?.find(m=>m.key===product.id.slice(8) && m.chunks.length);
   const { t, language } = useI18n();
   const modelSizeMm = useEditorStore((s) => s.modelSizeMm);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -173,23 +175,8 @@ export function EditorPanel({
               !artworkOptions && <p className="text-xs text-muted-foreground font-mono">{product.item_code}</p>
             )}
           </div>
-          {!local && artworkOptions && <div className="space-y-2 text-xs">
-            <select disabled={pendingSave} aria-label="Artwork" className="w-full border border-border bg-background p-2" value={product.id.slice(8)}
-              onChange={e=>navigateArtwork("/designer-studio/editor/new?artwork="+encodeURIComponent(e.target.value))}>
-              {artworkOptions.map(m=><option key={m.key} value={m.key}>#{m.id}　{m.category}</option>)}
-            </select>
-            <label className="flex items-center justify-between">
-              {language==="en"?"Design preview · Size (mm)":"設計預覽 · 尺寸 (mm)"}
-              <input key={sizeVariantId} type="number" min="1" max="500" step="any" defaultValue={selectedVariant?.size_primary_mm}
-                className="w-20 border border-border bg-background p-1 text-right"
-                onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}
-                onBlur={e=>{
-                  const n=e.target.valueAsNumber;
-                  if(n>=1 && n<=500 && n!==selectedVariant?.size_primary_mm) onSizeVariantChange(String(n));
-                  else e.target.value=String(selectedVariant?.size_primary_mm);
-                }}/>
-            </label>
-          </div>}
+          {!local && artworkOptions && <ArtworkControls models={artworkOptions} product={product}
+            size={selectedVariant?.size_primary_mm ?? 24} disabled={pendingSave} onSize={onSizeVariantChange} onSwitch={onSwitchArtwork}/>}
           {!local && !artworkOptions && product.size_variants.length > 0 && (
             <RadioGroup value={sizeVariantId ?? undefined} onValueChange={onSizeVariantChange} className="space-y-2 pt-1">
               {product.size_variants.map((v) => (
@@ -228,7 +215,7 @@ export function EditorPanel({
             })}
           </div>
         )}
-        {(product.is_metal || appearanceMode === "source") && (
+        {!artwork && (product.is_metal || appearanceMode === "source") && (
           <PanelGroup group="colour" title={t("editor.panel.colour")}>
             {colourPalette}
           </PanelGroup>
@@ -260,15 +247,13 @@ export function EditorPanel({
             </>
           )}
           {!product.is_metal && appearanceMode !== "source" && colourPalette}
-          <ModelColourControl global originalHex={originalColour} sourceAppearance={appearanceMode === "source"} />
+          {!artwork && <ModelColourControl global originalHex={originalColour} sourceAppearance={appearanceMode === "source"} />}
+          {artwork && custom && selectedFinish && <button type="button" className="w-full rounded border py-2 text-xs" onClick={()=>onSelectFinish(selectedFinish)}>
+            {language==="en"?"Remove custom colour · Restore finish":"移除自訂顏色 · 還原表面處理"}
+          </button>}
         </PanelGroup>
         {sourceAvailable && materialNames && <p className="text-xs text-muted-foreground" role="status" data-testid="model-material-status">{t("editor.viewport.materialsLoaded", { names: materialNames })}</p>}
         {!!materialWarnings?.length && <p className="text-xs text-amber-700" data-testid="model-material-warnings">{materialWarnings.join(" · ")}</p>}
-
-        {/* Outline is edge chrome, not fill: keep it out of finish/colour. */}
-        <PanelGroup group="outline" title={t("editor.outline.title")}>
-          <OutlineModule alternateModel={alternateModel} />
-        </PanelGroup>
 
         {/* E2 U5: what is on the part — branding, zones and the model's own
             parts (6b R1) — in one dock with a height of its own, so what
@@ -281,6 +266,17 @@ export function EditorPanel({
           faceDiameterMm={faceDiameterMm}
           markedGroupIndices={local || alternateModel ? [] : product.model_branding_group_indices ?? []}
         />
+
+        {artwork && <details className="space-y-3 border border-border p-4 text-xs">
+          <summary className="cursor-pointer">{language==="en"?"Advanced · Custom colour":"進階 · 自訂顏色"}</summary>
+          <p className="text-muted-foreground">{language==="en"?"Overrides the finish on the whole model. Select a finish to restore its original appearance.":"自訂顏色會覆蓋整件模型的表面效果。重新選擇表面處理即可還原。"}</p>
+          {colourPalette}
+          <ModelColourControl global originalHex={originalColour} sourceAppearance={false} />
+        </details>}
+        {/* Outline is edge chrome, not fill: keep it out of finish/colour. */}
+        <PanelGroup group="outline" title={t("editor.outline.title")}>
+          <OutlineModule alternateModel={alternateModel} />
+        </PanelGroup>
 
         {/* E2 U8: the socket, with Phase 7's versions in it. */}
         <OutputDock sections={outputSections} />
@@ -307,6 +303,7 @@ export function EditorPanel({
           </SheetHeader>
           <div className="flex-1 min-h-0 mt-4">
             <Picker
+              {...(artwork ? {artworkId:activeModel?.id} : {})}
               finishes={finishOptions}
               selectedId={selectedFinish?.id ?? null}
               onSelect={(f) => {

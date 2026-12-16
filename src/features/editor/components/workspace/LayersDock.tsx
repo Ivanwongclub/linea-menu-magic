@@ -58,6 +58,8 @@ export function LayersDock({
   const toggle = (key: keyof typeof open) => () => toggleSection(key);
 
   // Where a new plane zone cuts by default: half way up the part (6b R2).
+  const artwork = useEditorStore(s=>!!s.recipe.artwork_key && !s.localModel);
+  const [showParts,setShowParts]=useState(true);
   const partsReport = useEditorStore((s) => s.partsReport);
   const defaultPlaneMm = partsReport ? (partsReport.bounds.minY + partsReport.bounds.maxY) / 2 : 0;
   const layers = useEditorStore((s) => s.recipe.layers);
@@ -71,6 +73,7 @@ export function LayersDock({
   const minDepthMm = process?.min_deboss_depth_mm ?? null;
   const { fileInput, logoError, uploading, onLogoFile, signedIn } = useLogoUpload({ faceDiameterMm, minDepthMm });
 
+  const parts = <UngroupedDropTarget kind="part"><PartsGroup markedGroupIndices={alternateModel ? [] : markedGroupIndices} open={artwork ? showParts : open.parts} onToggle={artwork ? ()=>setShowParts(v=>!v) : toggle("parts")} scrollerRef={body} preview={alternateModel} /></UngroupedDropTarget>;
   return (
     <LayerDragProvider><div className="border border-border" data-testid="layers-dock">
       <div className="border-b border-border px-3 py-1.5" data-testid="layers-dock-header">
@@ -147,6 +150,7 @@ export function LayersDock({
           {rootLayers.length || !layers.length ? <LayerList layers={rootLayers} logoSources={logoSources} /> : <p className="text-xs text-muted-foreground">{t("editor.groups.allBrandingGrouped")}</p>}
         </DockSection></UngroupedDropTarget>
 
+        {artwork && parts}
         {!alternateModel && <PaintGroupsSection markedGroupIndices={markedGroupIndices} />}
 
         {alternateModel ? (
@@ -166,7 +170,7 @@ export function LayersDock({
         </DockSection>
 
         </>}
-        <UngroupedDropTarget kind="part"><PartsGroup markedGroupIndices={alternateModel ? [] : markedGroupIndices} open={open.parts} onToggle={toggle("parts")} scrollerRef={body} preview={alternateModel} /></UngroupedDropTarget>
+        {!artwork && parts}
       </div>
     </div></LayerDragProvider>
   );

@@ -92,9 +92,12 @@ function ViewportFallback() {
   );
 }
 
-class ViewportBoundary extends Component<{ children: ReactNode; fallback: ReactNode; onFailure: () => void }, { failed: boolean }> {
+class ViewportBoundary extends Component<{ modelUrl?: string | null; children: ReactNode; fallback: ReactNode; onFailure: () => void }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
+  componentDidUpdate(previous: Readonly<typeof this.props>) {
+    if(this.state.failed && previous.modelUrl !== this.props.modelUrl) this.setState({failed:false});
+  }
   componentDidCatch() { this.props.onFailure(); }
   render() {
     return this.state.failed ? this.props.fallback : <Suspense fallback={<ViewportFallback />}>{this.props.children}</Suspense>;
@@ -744,8 +747,8 @@ export function EditorViewport({
       data-occlusion-main-ms={bakeStats ? Math.round(bakeStats.mainThreadMs) : undefined}
       data-occlusion-total-ms={bakeStats ? Math.round(bakeStats.totalMs) : undefined}
     >
-      <ViewportBoundary
-        key={`${url}:${modelAttempt}`}
+      <ViewportBoundary modelUrl={url}
+        key={url?.startsWith("display:") ? "artwork:"+modelAttempt : `${url}:${modelAttempt}`}
         onFailure={() => {
           setPartsReport(null);
           setModelSizeMm(null);

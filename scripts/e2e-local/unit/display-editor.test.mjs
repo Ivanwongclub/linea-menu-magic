@@ -95,3 +95,20 @@ test("every part in the supplied display manifest can be selected, hidden, resto
   }
   console.log("Verified",models.length,"models and",checked,"part controls");
 });
+
+test("reselecting the same artwork finish clears whole-model colour and still supports undo",()=>{
+  const state=useEditorStore.getState;
+  const initial={...emptyRecipe(),artwork_key:"1234567890abcdef",finish_id:"rose",size_variant_id:"24"};
+  state().initialize(initial,"artwork");
+  state().setBaseColour({hex:"#BB0000",pantone:null});
+  state().setFinishId("rose");
+  assert.equal(state().recipe.base_colour_hex,undefined);
+  assert.equal(state().recipe.base_colour,undefined);
+  state().undo();
+  assert.equal(state().recipe.base_colour_hex,"#BB0000");
+  state().setSizeVariantId("30",1.25);
+  state().loadRecipe(initial);
+  assert.equal(state().recipe.size_variant_id,"24");
+  state().undo();
+  assert.equal(state().recipe.size_variant_id,"30");
+});

@@ -1,5 +1,9 @@
-import { useEffect, useState } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { originalArtwork } from "../components/ArtworkControls";
+import { useDesignerStaffStatus } from "../hooks/useDesignerStaffStatus";
+import { readAnonymousDraft } from "../lib/anonymousDraft";
+import type { Json } from "@/integrations/supabase/types";
+import { Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -60,7 +64,9 @@ function LoadingShell() {
 export function EditorDesignPage({ designId }: { designId: string }) {
   const location = useLocation();
   const { t, language } = useI18n();
-  const { session, loading: authLoading } = useAuth();
+  const { session, loading: authLoading, primaryBrand, membershipLoading } = useAuth();
+  const { isStaff, loading: staffLoading } = useDesignerStaffStatus();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [openingCurrentProduct, setOpeningCurrentProduct] = useState(false);
   const [fallbackError, setFallbackError] = useState<string | null>(null);
@@ -123,7 +129,7 @@ export function EditorDesignPage({ designId }: { designId: string }) {
   const setRuler = useEditorStore((s) => s.setRuler);
   const initialize = useEditorStore((s) => s.initialize);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!product || !designQuery.data) return;
     const stored = persistedRecipe;
     if (sourceVersionId && (!versionRestoreQuery.data || versionRestoreQuery.isError)) return;
@@ -299,7 +305,22 @@ export function EditorDesignPage({ designId }: { designId: string }) {
       strip={<ManufacturingStrip layers={recipe.layers} process={processThresholds(selectedFinish?.process, language)} />}
       panel={
         <EditorPanel
-          pendingSave={autosave.pending}
+          pendingSave={autosave.pending || membershipLoading || staffLoading}
+          onSwitchArtwork={async target=>{
+            // Let /new claim local logo uploads when an anonymous draft exists.
+            if (readAnonymousDraft(target.slug)) {
+              navigate("/designer-studio/editor/new?artwork="+target.id.slice(8));
+              return;
+            }
+            const { data, error } = await supabase.from("designs").insert({
+              name:target.name, product_id:null, owner_id:session.user.id, status:"draft",
+              brand_id:isStaff ? null : primaryBrand?.id ?? null,
+              draft_recipe:originalArtwork(target) as unknown as Json,
+            }).select("id, name, product_id, draft_recipe, draft_updated_at").single();
+            if(error || !data) throw error ?? Error("Artwork unavailable");
+            queryClient.setQueryData(["editor-design",data.id],data);
+            navigate("/designer-studio/editor/"+data.id);
+          }}
           artworkOptions={artwork ? display.models : undefined}
           product={product}
           localModelName={localModel?.name}

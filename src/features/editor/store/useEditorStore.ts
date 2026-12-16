@@ -547,7 +547,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   setSizeVariantId: (id, ratio = 1) =>
     set((s) => ({ ...discrete(s, (r) => ({ ...r, size_variant_id: id, layers: scaleLayers(r.layers, ratio) })), zoneDraft: null, zonePicking: false, paintZoneId: null })),
   setFinishId: (id) => set((s) => {
-    const next = discrete(s, (r) => r.finish_id === id && !r.view.original_materials && r.view.model_appearance_mode !== "source" && (!s.localModel || r.view.local_appearance_mode === "finish") ? r : {
+    const next = discrete(s, (r) => r.finish_id === id && !(r.artwork_key && (r.base_colour_hex || r.base_colour || r.base_gradient)) && !r.view.original_materials && r.view.model_appearance_mode !== "source" && (!s.localModel || r.view.local_appearance_mode === "finish") ? r : {
       ...r,
       finish_id: id,
       ...(r.artwork_key && !s.localModel ? { base_colour_hex:undefined, base_colour:undefined, base_gradient:undefined } : {}),

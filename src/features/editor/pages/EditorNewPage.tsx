@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Box } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -100,7 +100,7 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
   const initializedFor = useRef<string | null>(null);
   const createStarted = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!product || initializedFor.current === product.id) return;
     initializedFor.current = product.id;
     // The draft's files first: `initialize` keeps only those its layers use.
