@@ -5398,3 +5398,11 @@ Revised docs/project/WINC-10.json against the eight owner comments. Compare with
 Kept the 0.08 mm pitch. Wider pitches produced regular ridges at normal scale, so fine visible brushing also uses directional micro-roughness. Strengthened Light Gold vertical grain, warmed Bright Nickel without the brown cast of the first trial, rotated Gunmetal to 43°, and strengthened Rose Gold radial highlights. Restored soft Brass mottling, broke up Copper clouds and added subtle Silver wear. Rejected hard dark rings on flat coupons. Increased Brushed Nickel depth from 0.030 to 0.046 mm with 35° directional texture. Rose highlights still look brighter than the reference and the disc cannot show the stepped edges of the antique reference objects.
 
 Checked actual G1 30 mm disc captures, apply, factory reset, reapply and reload for all eight in isolated Chromium. All eight passed, as did 12 targeted recipe/patina tests and gallery loading (30 images). Pending owner appearance review.
+
+### 25.560 M01 — Rose Gold angle check and antique ageing review — 2026-12-16
+
+Compared docs/project/WINC-10.json with 873deefb in G1. Only 04–07 changed. Rose Gold has a darker, less orange tint and softer highlights. At 35° yaw and 24° pitch the central radius-95-pixel area of the 666 × 350 canvas averaged 135 vs 158 previously (Rec. 709 weighted display RGB, not physical luminance). At fixed neutral lighting and pitch, yaw −35°, 0° and +35° changed the bright sectors. Returning to +35° reproduced the original +35° capture byte for byte. This verifies view dependence on the 30 mm disc only.
+
+Brass and Silver blend irregular patina into 2.6 mm and 2.4 mm edge regions respectively, without simulating recessed geometry. Copper uses a shifted oxide origin and broader broken-up patches. Contrast remains stronger on the lower half. Keep all four open for visual review. No factory values, seeds, F0 or metalness changed.
+
+Verified apply, reset, reapply and reload in isolated Chromium. All 20 targeted WINC and patina tests passed. Local Finishes.html loaded 33 images with ten source links. Local review captures are WINC-04-07.png and Rose-angles.png.
