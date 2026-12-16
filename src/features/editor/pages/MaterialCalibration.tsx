@@ -81,6 +81,9 @@ export default function MaterialCalibration() {
   const [shape, setShape] = useState<PreviewGeometry>(import.meta.env.PROD ? "product" : "disc");
   const [couponSize, setCouponSize] = useState(30);
   const [cylinderDiameter, setCylinderDiameter] = useState(30);
+  const params = new URLSearchParams(window.location.search);
+  const requestedArtwork = "#" + (params.get("artwork") ?? "073");
+  const [showReference, setShowReference] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [productSearch, setProductSearch] = useState("");
   const productCatalog = useEditorProductsWithModels(shape === "product");
@@ -94,8 +97,14 @@ export default function MaterialCalibration() {
     ? item.name + " " + item.item_code
     : item.name + " " + item.item_code + " " + item.slug).toLowerCase().includes(productSearch.trim().toLowerCase()));
   const selectedProduct = selectedProductId ? allProducts.find(item => item.id === selectedProductId)
-    : artworks.find(item=>item.item_code==="#073") ?? artworks[0];
+    : artworks.find(item=>item.item_code===requestedArtwork) ?? artworks.find(item=>item.item_code==="#073") ?? artworks[0];
   const artwork = selectedProduct?.id.startsWith("display:");
+  const film = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = film.current;
+    const item = bar?.querySelector<HTMLElement>('button[aria-pressed="true"]');
+    if (bar && item) bar.scrollLeft = item.offsetLeft - (bar.clientWidth - item.offsetWidth) / 2;
+  }, [selectedProduct?.id, productSearch, shape]);
   const [camera, setCamera] = useState(() => homeCamera(30));
   const [beforeMacro, setBeforeMacro] = useState<CameraPose | null>(null);
   const [compare, setCompare] = useState(false);
@@ -103,7 +112,8 @@ export default function MaterialCalibration() {
   const compareBeforeFocus = useRef<boolean | null>(null);
   const initialEditing = useRef<MaterialEditing | null>(null);
   if (!initialEditing.current) {
-    const initialCode = loadLastSelectedWincFinish() ?? WINC_FINISHES[0].id;
+    const initialCode = finishNames.find((_,i)=>String(i+1).padStart(2,"0")===params.get("finish"))
+      ?? loadLastSelectedWincFinish() ?? WINC_FINISHES[0].id;
     const initialFinish = WINC_FINISHES.find(finish => finish.id === initialCode) ?? WINC_FINISHES[0];
     const initialAssignment = wincFinishAssignment(initialFinish);
     const savedRecipe = loadWincCalibrationProfile(initialFinish.id) ?? approvedRecipe(initialFinish.id);
@@ -374,6 +384,7 @@ export default function MaterialCalibration() {
     setReferenceImageFailed(false);
     setReferenceError("");
     setReferenceLabel(label);
+    setShowReference(true);
     setReference({ imageUrl: URL.createObjectURL(file), sourceUrl: "", label, kind: "local", imageBlob: file });
     setReferenceSourceUrl("");
     setSelectedSavedReferenceId("");
@@ -388,6 +399,7 @@ export default function MaterialCalibration() {
     }
     setReferenceImageFailed(false);
     setReferenceError("");
+    setShowReference(true);
     setReference({ imageUrl, sourceUrl, label: referenceLabel.trim() || "Online finish reference", kind: "online" });
     setSelectedSavedReferenceId("");
   }
@@ -404,6 +416,7 @@ export default function MaterialCalibration() {
     setReferenceLabel(source.label);
     setReferenceImageUrl(imageUrl);
     setReferenceSourceUrl(sourceUrl);
+    setShowReference(true);
     setReference({ imageUrl, sourceUrl, label: source.label, kind: "online" });
     setSelectedSavedReferenceId("");
   }
@@ -477,6 +490,7 @@ export default function MaterialCalibration() {
     setReferenceLabel(saved.label);
     setReferenceImageUrl(saved.kind === "online" ? saved.imageUrl ?? "" : "");
     setReferenceSourceUrl(saved.sourceUrl);
+    setShowReference(true);
     setReference({ imageUrl, sourceUrl: saved.sourceUrl, label: saved.label, kind: saved.kind, imageBlob: saved.imageBlob });
   }
 
@@ -516,6 +530,8 @@ export default function MaterialCalibration() {
     <option value="shared">{RENDERER_LABELS.shared}</option>
     {shape === "coupon" && selectedCode === COPPER_CODE && <option value="editor">{RENDERER_LABELS.editor}</option>}
   </>;
+  const sampleNumber = (code: string) => String(finishNames.indexOf(code)+1).padStart(2,"0");
+  const previewNumber = selectedWinc ? sampleNumber(selectedWinc.id) : "07";
   const matches = WINC_FINISHES.filter(f => `${f.id} ${f.name}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <main className={`fl-shell${focusPreview ? " fl-preview-focus" : ""}`}>
     <header className="fl-header">
@@ -534,7 +550,7 @@ export default function MaterialCalibration() {
     {focusPreview && <button className="fl-focus-exit" type="button" data-testid="focus-preview-exit" onClick={toggleFocusPreview}>Exit focus · Esc</button>}
     <div className="fl-workspace">
       <aside className="fl-library" aria-label="Finish library">
-        <h2>WINC finishes <span>{matches.length}</span></h2>
+        <h2>Finishes <span>C previews · {matches.length}</span></h2>
         <label className="fl-search">
           <Search size={15} aria-hidden="true" />
           <input type="search" aria-label="Search finishes" placeholder="Search finishes" value={query} onChange={e => setQuery(e.target.value)} />
@@ -544,8 +560,10 @@ export default function MaterialCalibration() {
           {matches.map(f =>
             <button key={f.id} type="button" data-testid="calibration-finish" data-code={f.id}
               aria-pressed={f.id === selectedCode} className={f.id === selectedCode ? "fl-active" : ""} onClick={() => selectPreset(f.id)}>
-              <img alt="" className="fl-swatch" src={"/finish-previews/"+String(finishNames.indexOf(f.id)+1).padStart(2,"0")+".webp?v=c"} />
-              <span><strong>{f.name}</strong><small>{f.hex}{reviewPack[f.id] ? " · Loaded" : ""}</small></span>
+              <img alt="" className="fl-swatch" src={selectedProduct && artwork && shape==="product"
+                ? `/artwork-cards/${selectedProduct.item_code.slice(1)}-${sampleNumber(f.id)}.webp?v=c`
+                : `/finish-previews/${sampleNumber(f.id)}.webp?v=c`} />
+              <span title={f.hex}><strong>{f.name}</strong>{reviewPack[f.id] && <small>Loaded</small>}</span>
               {f.id === selectedCode && <Check size={15} aria-hidden="true" />}
             </button>)}
         </div>
@@ -608,11 +626,10 @@ export default function MaterialCalibration() {
             </select>
           </label>}
           {shape === "product" && <div className="grid min-w-[210px] gap-1">
-            <p className="text-xs text-muted-foreground">Artwork previews use a 24 mm reference size.</p>
-            <label className="text-sm">Find artwork or product
-              <input aria-label="Find artwork or product" className={FIELD_CLASS} value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Search loaded names or item codes" />
+            <label className="text-sm"><span className="sr-only">Find artwork or product</span>
+              <input aria-label="Find artwork or product" className={FIELD_CLASS} value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Find artwork…" />
             </label>
-            <label className="text-sm">Product model
+            <label className="text-sm"><span className="sr-only">Product model</span>
               <select aria-label="Product model" className={FIELD_CLASS} value={selectedProduct?.id ?? ""} onChange={event => setSelectedProductId(event.target.value)}>
                 <option value="">Default artwork</option>
                 {matchingProducts.map(item => <option key={item.id} value={item.id}>{item.id.startsWith("display:") ? item.item_code+" · "+item.name.split(" · ")[0] : item.name+" · "+item.item_code}</option>)}
@@ -624,7 +641,7 @@ export default function MaterialCalibration() {
             {selectedProduct && !artwork && <p className="text-xs text-muted-foreground" data-testid="product-scale-status">{selectedProduct.model_scale_status === "confirmed" && selectedProduct.model_scale_factor ? "Confirmed scale" : "Scale not confirmed"} · preview uses the stored physical-size transform only after confirmation.</p>}
             {!productCatalog.isLoading && !matchingProducts.length && <p className="text-xs text-muted-foreground">{productCatalog.hasNextPage ? "No loaded products match this search yet. Load the next page to search further." : "No public products with stored models match this search."}</p>}
             {selectedProduct && product.error && <p className="text-xs text-amber-300" role="status">{product.error}</p>}
-            {selectedProduct && product.sample && <p className="text-xs text-muted-foreground" data-testid="calibration-product-loaded">Loaded · maximum model extent {product.sample.sizeMm.toFixed(2)} mm</p>}
+            {selectedProduct && product.sample && <p className="text-xs text-muted-foreground" data-testid="calibration-product-loaded">{artwork ? "Preview" : "Extent"} · {product.sample.sizeMm.toFixed(2)} mm</p>}
           </div>}
         </div>
         <details className="fl-setup">
@@ -643,13 +660,24 @@ export default function MaterialCalibration() {
         <p className="text-xs text-muted-foreground" data-testid="camera-navigation-help">Drag to orbit · right-drag or two-finger drag to pan · scroll or pinch to zoom. Pan in Macro to inspect off-centre surface detail.</p>
         </details>
         </div>
+        {shape==="product" && artworks.length > 0 && <div ref={film} className="fl-film" aria-label="Artwork previews">
+          {matchingProducts.filter(item=>item.id.startsWith("display:")).map(item=>
+            <button key={item.id} type="button" aria-pressed={item.id===selectedProduct?.id}
+              aria-label={item.name} title={item.name} onClick={()=>setSelectedProductId(item.id)}>
+              <img loading="lazy" alt="" src={`/artwork-cards/${item.item_code.slice(1)}-${previewNumber}.webp?v=c`} />
+              {item.item_code}
+            </button>)}
+        </div>}
         <div className="fl-view-actions">
+          {reference && <button type="button" aria-pressed={showReference} onClick={()=>setShowReference(!showReference)}>
+            <Images size={15} /> Reference
+          </button>}
           <button type="button" aria-pressed={compare} onClick={() => setCompare(!compare)}><SplitSquareHorizontal size={15} aria-hidden="true"/>{compare ? "Exit A/B" : "Compare A/B"}</button>
           <button type="button" data-testid="focus-preview-toggle" aria-pressed={focusPreview} onClick={toggleFocusPreview}><Focus size={15} aria-hidden="true"/> Focus preview</button>
           <button type="button" onClick={resetCamera}>Reset camera</button>
           <button type="button" onClick={() => setCamera(cameraFromAngles(camera, 0, 0))}>Front view</button>
         </div>
-        <div className={`fl-display-grid ${reference ? "fl-has-reference" : ""}`} data-testid="calibration-display-grid">
+        <div className={`fl-display-grid ${reference && showReference ? "fl-has-reference" : ""}`} data-testid="calibration-display-grid">
           <div className={`fl-views ${compare ? "fl-compare" : ""}`}>
             {compare && <div className="fl-view">
               <label className="block text-sm">View A
@@ -669,7 +697,7 @@ export default function MaterialCalibration() {
               <CalibrationViewport {...viewportProps} side="B" renderer={effectiveRenderer(rendererB)} recipe={recipe} />
             </div>
           </div>
-          {reference && <aside className="fl-reference-pane" data-testid="calibration-reference-pane">
+          {reference && showReference && <aside className="fl-reference-pane" data-testid="calibration-reference-pane">
             <div className="flex items-start justify-between gap-2">
               <div><h3 className="text-sm font-semibold">Reference image</h3><p className="text-xs text-muted-foreground">{reference.label}</p></div>
               <button type="button" aria-label="Remove reference image" onClick={removeReference}>Remove</button>
@@ -801,7 +829,7 @@ export default function MaterialCalibration() {
             </select>
           </label>}
           {unsupportedStoredPlanarBrush && <p className="text-xs text-muted-foreground">This brush mode is inactive on the current geometry.</p>}
-          <p className="text-xs text-muted-foreground">Reset recipe restores WINC starting values. Undo reverses the last change.</p>
+
         </div> : <>
           <div className="grid grid-cols-2 gap-2">
             <CalibrationColourControl label={recipe.conductorF0 ? "F0 tint · changes metal reflectance" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />

@@ -6,6 +6,8 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useI18n } from "@/features/i18n/I18nProvider";
+import { useCatalogueEditorStatus } from "@/features/admin/hooks/useCatalogueEditorStatus";
+import { Aperture, ArrowUpRight } from "lucide-react";
 import { FinishSwatch } from "@/features/finishes/FinishSwatch";
 import { ArtworkFinishPicker } from "../../finishes/ArtworkFinishPicker";
 import { FinishSelectionPicker } from "@/features/finishes/FinishSelectionPicker";
@@ -99,6 +101,7 @@ export function EditorPanel({
   onUseCurrentBindings,
 }: EditorPanelProps) {
   const artwork = !!artworkOptions && !localModelName;
+  const { isEditor } = useCatalogueEditorStatus();
   const Picker = artwork ? ArtworkFinishPicker : FinishSelectionPicker;
   const custom = useEditorStore(s=>!!(s.recipe.base_colour_hex || s.recipe.base_gradient || s.recipe.base_colour));
   const activeModel = artworkOptions?.find(m=>m.key===product.id.slice(8) && m.chunks.length);
@@ -245,6 +248,13 @@ export function EditorPanel({
                 </Button>
               )}
             </>
+          )}
+          {isEditor && activeModel && (
+            <a href={`/admin/material-lab?artwork=${activeModel.id}&finish=${encodeURIComponent(selectedFinish?.cyc_code ?? "")}`}
+              target="_blank" rel="noopener noreferrer" data-testid="open-material-lab"
+              className="flex w-full items-center justify-center gap-2 bg-stone-900 px-2 py-2.5 text-xs font-medium text-white hover:bg-stone-700">
+              <Aperture size={16} /> Material &amp; Finish Lab <ArrowUpRight size={14} />
+            </a>
           )}
           {!product.is_metal && appearanceMode !== "source" && colourPalette}
           {!artwork && <ModelColourControl global originalHex={originalColour} sourceAppearance={appearanceMode === "source"} />}
