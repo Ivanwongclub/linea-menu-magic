@@ -115,7 +115,11 @@ export function LayersDock({
                 type="button"
                 data-testid="add-logo"
                 disabled={uploading}
-                onClick={() => fileInput.current?.click()}
+                title={t(signedIn ? "editor.branding.logoFormats" : "editor.branding.logoSignInForImages")}
+                onClick={() => {
+                  if (!open.branding) toggleSection("branding");
+                  fileInput.current?.click();
+                }}
                 className="flex items-center gap-1 text-xs tracking-[0.05em] text-foreground underline-offset-4 hover:underline disabled:text-muted-foreground"
               >
                 <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -137,11 +141,9 @@ export function LayersDock({
               {logoError}
             </p>
           )}
-          {!signedIn && (
-            <p className="pb-2 text-[11px] text-muted-foreground" data-testid="logo-anonymous-note">
-              {t("editor.branding.logoSignInForImages")}
-            </p>
-          )}
+          <p className="pb-2 text-[11px] text-muted-foreground" data-testid={signedIn ? "logo-formats" : "logo-anonymous-note"}>
+            {t(signedIn ? "editor.branding.logoFormats" : "editor.branding.logoSignInForImages")}
+          </p>
           {rootLayers.length || !layers.length ? <LayerList layers={rootLayers} logoSources={logoSources} /> : <p className="text-xs text-muted-foreground">{t("editor.groups.allBrandingGrouped")}</p>}
         </DockSection></UngroupedDropTarget>
 

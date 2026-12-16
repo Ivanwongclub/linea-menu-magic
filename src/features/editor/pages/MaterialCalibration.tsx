@@ -18,7 +18,7 @@ import { calibrationLimitations, calibrationStarter } from "./chartCalibration";
 import { DEFAULT_LIGHT_AZIMUTH, DEFAULT_LIGHT_ELEVATION } from "./calibrationLighting";
 import { TONE_MAPPING_EXPOSURE } from "../lib/renderSettings";
 import { WINC_FINISHES, wincFinishAssignment, wincRecipeLimitations } from "./wincRecipes";
-import { clearWincCalibrationProfile, loadLastSelectedWincFinish, loadWincCalibrationProfile, loadWincCalibrationStandardTone, saveLastSelectedWincFinish, saveWincCalibrationProfileWithStandardTone } from "./calibrationRecipeProfiles";
+import { parseWincCalibrationProfiles, clearWincCalibrationProfile, loadLastSelectedWincFinish, loadWincCalibrationProfile, loadWincCalibrationStandardTone, saveLastSelectedWincFinish, saveWincCalibrationProfileWithStandardTone } from "./calibrationRecipeProfiles";
 import { CALIBRATION_REFERENCE_ALTERNATES, CALIBRATION_REFERENCE_SOURCES, safeHttpsUrl, type CalibrationReferenceSource } from "./calibrationReferences";
 import { deleteSavedCalibrationReference, listSavedCalibrationReferences, saveCalibrationReference, type SavedCalibrationReference } from "./calibrationReferenceStore";
 import { CalibrationColourControl } from "./CalibrationColourControl";
@@ -70,6 +70,8 @@ function NumberControl({ label, value, min, max, step, onValue }: {
 }
 
 export default function MaterialCalibration() {
+  const [reviewPack, setReviewPack] = useState<ReturnType<typeof parseWincCalibrationProfiles>>({});
+  const [packError, setPackError] = useState("");
   const [query, setQuery] = useState("");
   const [shape, setShape] = useState<PreviewGeometry>("disc");
   const [couponSize, setCouponSize] = useState(30);
@@ -513,7 +515,40 @@ export default function MaterialCalibration() {
     {focusPreview && <button className="fl-focus-exit" type="button" data-testid="focus-preview-exit" onClick={toggleFocusPreview}>Exit focus · Esc</button>}
     <div className="fl-workspace">
       <aside className="fl-library"><h2>WINC recipes</h2><p>10 WINC-provided recipes · original factory identities are unchanged</p><input aria-label="Search finishes" placeholder="Search WINC recipe" value={query} onChange={e => setQuery(e.target.value)} />
-      <div className="fl-library-list">{WINC_FINISHES.filter(f => `${f.id} ${f.name}`.toLowerCase().includes(query.toLowerCase())).map(f => <button key={f.id} type="button" data-testid="calibration-finish" data-code={f.id} className={f.id === selectedCode ? "fl-active" : ""} onClick={() => selectPreset(f.id)}><span className="fl-swatch" style={{background:f.hex}}/><span><strong>{f.name}</strong><small>{f.hex} · WINC recipe</small><small>Online comparison reviewed · tuning partial</small></span></button>)}</div><p>WINC recipe references are preserved separately from official CYC factory records.</p><p data-testid="calibration-profile-status">Adjustments are editable here and saved per finish in this browser. Reset recipe restores the WINC starting values.{profileSaveError ? ` ${profileSaveError}` : ""}</p></aside>
+      <div className="fl-library-list">{WINC_FINISHES.filter(f => `${f.id} ${f.name}`.toLowerCase().includes(query.toLowerCase())).map(f => <button key={f.id} type="button" data-testid="calibration-finish" data-code={f.id} className={f.id === selectedCode ? "fl-active" : ""} onClick={() => selectPreset(f.id)}><span className="fl-swatch" style={{background:f.hex}}/><span><strong>{f.name}</strong><small>{f.hex} · WINC recipe</small><small>{reviewPack[f.id] ? "Review profile available" : ""}</small></span></button>)}</div><p>WINC recipe references are preserved separately from official CYC factory records.</p><p data-testid="calibration-profile-status">Adjustments are editable here and saved per finish in this browser. Reset recipe restores the WINC starting values.{profileSaveError ? ` ${profileSaveError}` : ""}</p>
+        <details className="text-xs">
+          <summary className="cursor-pointer">Review profiles</summary>
+          <input type="file" aria-label="Open review profiles" accept=".json" className="w-full my-2" onChange={async event => {
+            const file = event.currentTarget.files?.[0];
+            if (!file) return;
+            event.currentTarget.value = "";
+            setReviewPack({});
+            try {
+              const profiles = parseWincCalibrationProfiles(file.size <= 100000 ? await file.text() : null);
+              for (const finish of WINC_FINISHES) {
+                const start = wincFinishAssignment(finish).recipe;
+                const next = profiles[finish.id];
+                if (!next || JSON.stringify(start.conductorF0) !== JSON.stringify(next.conductorF0)
+                  || start.metalness !== next.metalness) throw new Error();
+              }
+              setReviewPack(profiles);
+              setPackError("");
+            } catch {
+              setPackError("Choose a valid set of ten WINC profiles under 100 KB.");
+            }
+          }} />
+          {packError && <p role="alert">{packError}</p>}
+          {selectedWinc && reviewPack[selectedCode] && <>
+            <p>Apply saves this finish in this browser. Undo restores the previous settings.</p>
+            <button className="border p-2" type="button" onClick={() => {
+              const next = reviewPack[selectedCode]!;
+              dispatch({ type: "edit", update: current => ({
+                ...current, assignment: applyCustom(current.assignment, next), toneStandard: next.tone,
+              }) });
+            }}>Apply to {selectedWinc.name}</button>
+          </>}
+        </details>
+      </aside>
       <section aria-label="A/B comparison" className="fl-stage">
         <div className="fl-toolbar">
           <label className="text-sm">Lighting

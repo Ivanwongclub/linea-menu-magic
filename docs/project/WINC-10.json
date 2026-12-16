@@ -1,0 +1,492 @@
+{
+  "version": 1,
+  "finishes": {
+    "WINC-SHINY-LIGHT-GOLD": {
+      "recipe": {
+        "schemaVersion": 1,
+        "baseColour": "#F9F6E6",
+        "conductorF0": [
+          0.9902,
+          0.8443,
+          0.54385
+        ],
+        "secondaryColour": "#887F67",
+        "tone": 0,
+        "metalness": 1,
+        "roughness": 0.15,
+        "anisotropy": 0.1,
+        "brushMode": "linear",
+        "brushAngle": 90,
+        "brushOrigin": [
+          0,
+          0
+        ],
+        "groovePitch": 0.08,
+        "grooveDepth": 0.005000000000000001,
+        "grainSize": 0.12,
+        "grainStrength": 0,
+        "microRoughness": 0.055,
+        "oxideCoverage": 0,
+        "patinaMode": "softCoverage",
+        "oxideOrigin": [
+          0,
+          0
+        ],
+        "patinaSpread": 0.3,
+        "patinaFieldModel": "organic",
+        "patinaDetail": 0,
+        "patinaMorphology": 0,
+        "patinaMorphologyScale": 1,
+        "patinaBoundarySoftness": 0.1,
+        "patinaBoundaryRoughness": 0,
+        "patinaMaterialBlend": 0.5,
+        "patinaReflectanceRetention": 0,
+        "patinaPatternStrength": 1,
+        "patinaMask": "uniform",
+        "clearcoat": 0,
+        "coatRoughness": 0.15,
+        "ior": 1.5,
+        "pearlAmount": 0,
+        "seed": 1001
+      }
+    },
+    "WINC-BRIGHT-NICKEL": {
+      "recipe": {
+        "schemaVersion": 1,
+        "baseColour": "#FFF9F4",
+        "conductorF0": [
+          0.66,
+          0.609,
+          0.526
+        ],
+        "secondaryColour": "#272624",
+        "tone": 0.65,
+        "metalness": 1,
+        "roughness": 0.2,
+        "anisotropy": 0.1,
+        "brushMode": "linear",
+        "brushAngle": 0,
+        "brushOrigin": [
+          0,
+          0
+        ],
+        "groovePitch": 0.08,
+        "grooveDepth": 0.005000000000000001,
+        "grainSize": 0.12,
+        "grainStrength": 0,
+        "microRoughness": 0,
+        "oxideCoverage": 0,
+        "patinaMode": "softCoverage",
+        "oxideOrigin": [
+          0,
+          0
+        ],
+        "patinaSpread": 0.3,
+        "patinaFieldModel": "organic",
+        "patinaDetail": 0,
+        "patinaMorphology": 0,
+        "patinaMorphologyScale": 1,
+        "patinaBoundarySoftness": 0.1,
+        "patinaBoundaryRoughness": 0,
+        "patinaMaterialBlend": 0.5,
+        "patinaReflectanceRetention": 0,
+        "patinaPatternStrength": 1,
+        "patinaMask": "uniform",
+        "clearcoat": 0,
+        "coatRoughness": 0.15,
+        "ior": 1.5,
+        "pearlAmount": 0,
+        "seed": 1002
+      }
+    },
+    "WINC-GUNMETAL": {
+      "recipe": {
+        "schemaVersion": 1,
+        "baseColour": "#FFFFFF",
+        "conductorF0": [
+          0.1105,
+          0.1105,
+          0.1105
+        ],
+        "secondaryColour": "#252627",
+        "tone": 0.45,
+        "metalness": 1,
+        "roughness": 0.22,
+        "anisotropy": 0.15,
+        "brushMode": "linear",
+        "brushAngle": 0,
+        "brushOrigin": [
+          0,
+          0
+        ],
+        "groovePitch": 0.08,
+        "grooveDepth": 0.008,
+        "grainSize": 0.12,
+        "grainStrength": 0,
+        "microRoughness": 0.05,
+        "oxideCoverage": 0,
+        "patinaMode": "softCoverage",
+        "oxideOrigin": [
+          0,
+          0
+        ],
+        "patinaSpread": 0.3,
+        "patinaFieldModel": "organic",
+        "patinaDetail": 0,
+        "patinaMorphology": 0,
+        "patinaMorphologyScale": 1,
+        "patinaBoundarySoftness": 0.1,
+        "patinaBoundaryRoughness": 0,
+        "patinaMaterialBlend": 0.5,
+        "patinaReflectanceRetention": 0,
+        "patinaPatternStrength": 1,
+        "patinaMask": "uniform",
+        "clearcoat": 0,
+        "coatRoughness": 0.15,
+        "ior": 1.5,
+        "pearlAmount": 0,
+        "seed": 1003
+      }
+    },
+    "WINC-ROSE-GOLD": {
+      "recipe": {
+        "schemaVersion": 1,
+        "baseColour": "#FFF6F2",
+        "conductorF0": [
+          0.9684999999999999,
+          0.6812,
+          0.4798
+        ],
+        "secondaryColour": "#877361",
+        "tone": 0,
+        "metalness": 1,
+        "roughness": 0.16,
+        "anisotropy": 0.1,
+        "brushMode": "radial",
+        "brushAngle": 0,
+        "brushOrigin": [
+          0,
+          0
+        ],
+        "groovePitch": 0.08,
+        "grooveDepth": 0.005000000000000001,
+        "grainSize": 0.12,
+        "grainStrength": 0,
+        "microRoughness": 0,
+        "oxideCoverage": 0,
+        "patinaMode": "softCoverage",
+        "oxideOrigin": [
+          0,
+          0
+        ],
+        "patinaSpread": 0.3,
+        "patinaFieldModel": "organic",
+        "patinaDetail": 0,
+        "patinaMorphology": 0,
+        "patinaMorphologyScale": 1,
+        "patinaBoundarySoftness": 0.1,
+        "patinaBoundaryRoughness": 0,
+        "patinaMaterialBlend": 0.5,
+        "patinaReflectanceRetention": 0,
+        "patinaPatternStrength": 1,
+        "patinaMask": "uniform",
+        "clearcoat": 0,
+        "coatRoughness": 0.15,
+        "ior": 1.5,
+        "pearlAmount": 0,
+        "seed": 1004
+      }
+    },
+    "WINC-ANTIQUE-BRASS": {
+      "recipe": {
+        "schemaVersion": 1,
+        "baseColour": "#E0C5AE",
+        "conductorF0": [
+          0.91,
+          0.778,
+          0.423
+        ],
+        "secondaryColour": "#28261F",
+        "tone": -0.12,
+        "metalness": 1,
+        "roughness": 0.48,
+        "anisotropy": 0.45,
+        "brushMode": "linear",
+        "brushAngle": 90,
+        "brushOrigin": [
+          0,
+          0
+        ],
+        "groovePitch": 0.08,
+        "grooveDepth": 0.04000000000000001,
+        "grainSize": 0.12,
+        "grainStrength": 0,
+        "microRoughness": 0,
+        "oxideCoverage": 0.65,
+        "patinaMode": "softCoverage",
+        "oxideOrigin": [
+          0,
+          0
+        ],
+        "patinaSpread": 0.3,
+        "patinaFieldModel": "organic",
+        "patinaDetail": 0,
+        "patinaMorphology": 0,
+        "patinaMorphologyScale": 1,
+        "patinaBoundarySoftness": 0.1,
+        "patinaBoundaryRoughness": 0,
+        "patinaMaterialBlend": 0.85,
+        "patinaReflectanceRetention": 0,
+        "patinaPatternStrength": 0,
+        "patinaMask": "uniform",
+        "clearcoat": 0,
+        "coatRoughness": 0.15,
+        "ior": 1.5,
+        "pearlAmount": 0,
+        "seed": 1005
+      }
+    },
+    "WINC-ANTIQUE-COPPER": {
+      "recipe": {
+        "schemaVersion": 1,
+        "baseColour": "#C4C4BB",
+        "conductorF0": [
+          0.955,
+          0.638,
+          0.538
+        ],
+        "secondaryColour": "#673820",
+        "tone": -1.25,
+        "metalness": 1,
+        "roughness": 0.36,
+        "anisotropy": 0.16,
+        "brushMode": "linear",
+        "brushAngle": 150,
+        "brushOrigin": [
+          0,
+          0
+        ],
+        "groovePitch": 0.08,
+        "grooveDepth": 0.001,
+        "grainSize": 0.12,
+        "grainStrength": 0,
+        "microRoughness": 0.045,
+        "oxideCoverage": 0.44,
+        "patinaMode": "softCoverage",
+        "oxideOrigin": [
+          0,
+          0
+        ],
+        "patinaSpread": 0.3,
+        "patinaFieldModel": "organic",
+        "patinaDetail": 0,
+        "patinaMorphology": 0,
+        "patinaMorphologyScale": 2.1,
+        "patinaBoundarySoftness": 0.16,
+        "patinaBoundaryRoughness": 0,
+        "patinaMaterialBlend": 0.72,
+        "patinaReflectanceRetention": 0,
+        "patinaPatternStrength": 0.72,
+        "patinaMask": "uniform",
+        "clearcoat": 0,
+        "coatRoughness": 0.15,
+        "ior": 1.5,
+        "pearlAmount": 0,
+        "seed": 1006
+      }
+    },
+    "WINC-ANTIQUE-SILVER": {
+      "recipe": {
+        "schemaVersion": 1,
+        "baseColour": "#EBF0F5",
+        "conductorF0": [
+          0.972,
+          0.96,
+          0.915
+        ],
+        "secondaryColour": "#323231",
+        "tone": -0.58,
+        "metalness": 1,
+        "roughness": 0.3,
+        "anisotropy": 0.4,
+        "brushMode": "linear",
+        "brushAngle": 90,
+        "brushOrigin": [
+          0,
+          0
+        ],
+        "groovePitch": 0.08,
+        "grooveDepth": 0.034999999999999996,
+        "grainSize": 0.12,
+        "grainStrength": 0,
+        "microRoughness": 0,
+        "oxideCoverage": 0.2,
+        "patinaMode": "linearBlend",
+        "oxideOrigin": [
+          0,
+          0
+        ],
+        "patinaSpread": 0.3,
+        "patinaFieldModel": "organic",
+        "patinaDetail": 0,
+        "patinaMorphology": 0,
+        "patinaMorphologyScale": 1,
+        "patinaBoundarySoftness": 0.1,
+        "patinaBoundaryRoughness": 0,
+        "patinaMaterialBlend": 0.5,
+        "patinaReflectanceRetention": 0,
+        "patinaPatternStrength": 0.2,
+        "patinaMask": "edge",
+        "clearcoat": 0,
+        "coatRoughness": 0.15,
+        "ior": 1.5,
+        "pearlAmount": 0,
+        "seed": 1007
+      }
+    },
+    "WINC-BRUSHED-NICKEL": {
+      "recipe": {
+        "schemaVersion": 1,
+        "baseColour": "#A0A8B0",
+        "conductorF0": [
+          0.66,
+          0.609,
+          0.526
+        ],
+        "secondaryColour": "#272624",
+        "tone": -0.47,
+        "metalness": 1,
+        "roughness": 0.32,
+        "anisotropy": 0.75,
+        "brushMode": "linear",
+        "brushAngle": 180,
+        "brushOrigin": [
+          0,
+          0
+        ],
+        "groovePitch": 0.08,
+        "grooveDepth": 0.03,
+        "grainSize": 0.12,
+        "grainStrength": 0,
+        "microRoughness": 0.05,
+        "oxideCoverage": 0.05,
+        "patinaMode": "linearBlend",
+        "oxideOrigin": [
+          0,
+          0
+        ],
+        "patinaSpread": 0.3,
+        "patinaFieldModel": "organic",
+        "patinaDetail": 0,
+        "patinaMorphology": 0,
+        "patinaMorphologyScale": 1,
+        "patinaBoundarySoftness": 0.1,
+        "patinaBoundaryRoughness": 0,
+        "patinaMaterialBlend": 0.5,
+        "patinaReflectanceRetention": 0,
+        "patinaPatternStrength": 1,
+        "patinaMask": "uniform",
+        "clearcoat": 0,
+        "coatRoughness": 0.15,
+        "ior": 1.5,
+        "pearlAmount": 0,
+        "seed": 1008
+      }
+    },
+    "WINC-MATT-BLACK": {
+      "recipe": {
+        "schemaVersion": 1,
+        "baseColour": "#222325",
+        "secondaryColour": "#111111",
+        "tone": 0.16,
+        "metalness": 0,
+        "roughness": 0.72,
+        "anisotropy": 0.1,
+        "brushMode": "off",
+        "brushAngle": 0,
+        "brushOrigin": [
+          0,
+          0
+        ],
+        "groovePitch": 0.08,
+        "grooveDepth": 0.015,
+        "grainSize": 0.12,
+        "grainStrength": 0,
+        "microRoughness": 0,
+        "oxideCoverage": 0,
+        "patinaMode": "softCoverage",
+        "oxideOrigin": [
+          0,
+          0
+        ],
+        "patinaSpread": 0.3,
+        "patinaFieldModel": "organic",
+        "patinaDetail": 0,
+        "patinaMorphology": 0,
+        "patinaMorphologyScale": 1,
+        "patinaBoundarySoftness": 0.1,
+        "patinaBoundaryRoughness": 0,
+        "patinaMaterialBlend": 0.5,
+        "patinaReflectanceRetention": 0,
+        "patinaPatternStrength": 1,
+        "patinaMask": "uniform",
+        "clearcoat": 0,
+        "coatRoughness": 0.15,
+        "ior": 1.5,
+        "pearlAmount": 0,
+        "seed": 1009
+      }
+    },
+    "WINC-PEARL-NICKEL": {
+      "recipe": {
+        "schemaVersion": 1,
+        "baseColour": "#FFFCF8",
+        "conductorF0": [
+          0.66,
+          0.609,
+          0.526
+        ],
+        "secondaryColour": "#272624",
+        "tone": 0.12,
+        "metalness": 1,
+        "roughness": 0.44,
+        "anisotropy": 0.2,
+        "brushMode": "linear",
+        "brushAngle": 30,
+        "brushOrigin": [
+          0,
+          0
+        ],
+        "groovePitch": 0.08,
+        "grooveDepth": 0.015,
+        "grainSize": 0.12,
+        "grainStrength": 0,
+        "microRoughness": 0,
+        "oxideCoverage": 0,
+        "patinaMode": "softCoverage",
+        "oxideOrigin": [
+          0,
+          0
+        ],
+        "patinaSpread": 0.3,
+        "patinaFieldModel": "organic",
+        "patinaDetail": 0,
+        "patinaMorphology": 0,
+        "patinaMorphologyScale": 1,
+        "patinaBoundarySoftness": 0.1,
+        "patinaBoundaryRoughness": 0,
+        "patinaMaterialBlend": 0.5,
+        "patinaReflectanceRetention": 0,
+        "patinaPatternStrength": 1,
+        "patinaMask": "uniform",
+        "clearcoat": 0,
+        "coatRoughness": 0.15,
+        "ior": 1.5,
+        "pearlAmount": 0.05,
+        "pearlIor": 1.3,
+        "pearlThickness": 500,
+        "seed": 1010
+      }
+    }
+  }
+}
