@@ -1,3 +1,5 @@
+import { PartThumbnail } from "./PartThumbnail";
+import type { BufferGeometry } from "three";
 import { useState, type MouseEvent } from "react";
 import { Check, Pencil, X, Focus, Eye, EyeOff, Grid2X2, GripVertical } from "lucide-react";
 import { useDraggable } from "@dnd-kit/core";
@@ -8,6 +10,7 @@ import { useEditorStore } from "../store/useEditorStore";
 
 export function PartRow({
   testId,
+  geometry,
   index,
   name,
   detail,
@@ -24,6 +27,7 @@ export function PartRow({
   onToggle,
 }: {
   testId: string;
+  geometry?: BufferGeometry;
   index?: number;
   name: string;
   detail: string;
@@ -55,7 +59,8 @@ export function PartRow({
       style={{ height: DOCK_ROW_PX }}
       className={cn(
         "flex items-center gap-2 border-b border-l-2 border-border px-2",
-        selected ? "border-l-foreground bg-secondary" : "border-l-transparent",
+        selected ? (geometry ? "border-l-teal-700 bg-teal-100" : "border-l-foreground bg-secondary") : "border-l-transparent",
+        geometry && "gap-1 px-1",
         hovered && "border-l-foreground/50 bg-secondary/70 text-foreground",
         isDragging && "opacity-40",
       )}
@@ -77,7 +82,8 @@ export function PartRow({
             if (e.key === "Escape") setDraft(null);
           }} className="min-w-0 flex-1" />
       ) : onSelect ? (
-        <button type="button" data-testid="part-select" aria-pressed={selected} onPointerDown={event => listeners?.onPointerDown?.(event)} onClick={onSelect} onDoubleClick={onDoubleSelect} title={t("editor.bulk.multiSelectHint")} className="flex min-w-0 flex-1 touch-none items-center gap-2 text-left">
+        <button type="button" data-testid="part-select" aria-pressed={selected} onPointerDown={event => listeners?.onPointerDown?.(event)} onClick={onSelect} onDoubleClick={onDoubleSelect} title={geometry ? name : t("editor.bulk.multiSelectHint")} className="flex min-w-0 flex-1 touch-none items-center gap-2 text-left">
+          {geometry && <PartThumbnail geometry={geometry} />}
           <span className="min-w-0 flex-1 truncate text-xs text-foreground">{name}</span>
           <span className="shrink-0 text-[10px] text-muted-foreground">{detail}</span>
         </button>

@@ -7,6 +7,7 @@ import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
 interface SelectionOutlinePassProps {
   selectedObjects: Object3D[];
   enabled: boolean;
+  artwork?: boolean;
 }
 
 const OVERLAY_VERTEX = /* glsl */ `
@@ -30,7 +31,7 @@ const OVERLAY_FRAGMENT = /* glsl */ `
  * Three's depth-aware screen-space outline, composited as a transparent overlay
  * after the regular editor render so selection cannot change material colour.
  */
-export function SelectionOutlinePass({ selectedObjects, enabled }: SelectionOutlinePassProps) {
+export function SelectionOutlinePass({ selectedObjects, enabled, artwork }: SelectionOutlinePassProps) {
   const { camera, gl, scene, size } = useThree();
   const pipeline = useMemo(() => {
     const drawingBufferSize = gl.getDrawingBufferSize(new Vector2());
@@ -44,10 +45,10 @@ export function SelectionOutlinePass({ selectedObjects, enabled }: SelectionOutl
 
     const outlinePass = new OutlinePass(drawingBufferSize, scene, camera, []);
     outlinePass.renderToScreen = false;
-    outlinePass.visibleEdgeColor.set("#ffffff");
+    outlinePass.visibleEdgeColor.set(artwork ? "#00ffd9" : "#ffffff");
     outlinePass.hiddenEdgeColor.set("#000000");
-    outlinePass.edgeStrength = 0.25;
-    outlinePass.edgeThickness = 1;
+    outlinePass.edgeStrength = artwork ? 2.2 : 0.25;
+    outlinePass.edgeThickness = artwork ? 1.5 : 1;
     outlinePass.edgeGlow = 0;
     outlinePass.downSampleRatio = 2;
     // OutlinePass normally draws occluded edges in a second colour. For the
@@ -76,7 +77,7 @@ export function SelectionOutlinePass({ selectedObjects, enabled }: SelectionOutl
     });
     const quad = new FullScreenQuad(overlayMaterial);
     return { target, outlinePass, overlayMaterial, quad };
-  }, [camera, gl, scene]);
+  }, [camera, gl, scene, artwork]);
 
   useEffect(() => {
     const drawingBufferSize = gl.getDrawingBufferSize(new Vector2());

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { selectHiddenGroups, useEditorStore } from "../store/useEditorStore";
-import { VIRTUALISE_ABOVE, rowWindow, type RowWindow } from "../lib/rowWindow";
+import { DOCK_ROW_PX, VIRTUALISE_ABOVE, rowWindow, type RowWindow } from "../lib/rowWindow";
 import { DockSection } from "./workspace/DockSection";
+import { partLabel } from "../lib/artworkInspection";
+import { ExplodedParts } from "./ExplodedParts";
 import { PartRow } from "./PartRow";
 import { partDisplayName } from "../lib/partNames";
 import { matchesPart } from "../lib/modelParts";
@@ -48,6 +50,10 @@ export function PartsGroup({
   const isolatedPart = useEditorStore(s => s.isolatedPartIndex);
   const renamePart = useEditorStore((s) => s.renamePart);
   const partNames = useEditorStore((s) => s.recipe.part_names);
+  const inspection = display && !preview ? report?.inspection : undefined;
+  const label = (i:number) => partDisplayName(i, inspection?.meshes[i]
+    ? partLabel(inspection.key,i,inspection.meshes[i],inspection.largest,language==="en")
+    : report?.groups[i]?.name ?? "",partNames);
   const setOriginalLettering = useEditorStore((s) => s.setOriginalLettering);
   const select = useEditorStore((s) => s.select);
   const selectRange = useEditorStore(s => s.selectRange);
@@ -128,6 +134,18 @@ export function PartsGroup({
         </ul>
       )}
 
+      {inspection && <ExplodedParts key={inspection.key} meshes={inspection.meshes} label={label}
+        en={language==="en"} selected={Number(multiSelection.find(s=>s.kind==="part")?.id ?? 0)}
+        onPick={index=>{
+          const tool=useEditorStore.getState();
+          if(isolatedPart!=null && isolatedPart!==index) isolatePart(isolatedPart);
+          tool.setEditorTool("select");
+          select({kind:"part",id:String(index)});
+          setNumber(String(index+1));
+          const row=groups.findIndex(g=>g.index===index);
+          const scroller=scrollerRef.current;
+          if(row>=0 && list.current && scroller) scroller.scrollTop+=list.current.getBoundingClientRect().top-scroller.getBoundingClientRect().top+row*DOCK_ROW_PX-scroller.clientHeight/2;
+        }}/>}
       {display && !preview && groups.length > 1 && (
         <div className="flex items-center gap-2 py-2 text-xs">
           <input type="number" min={1} max={report?.groups.length} value={number}
@@ -161,7 +179,8 @@ export function PartsGroup({
             key={group.index}
             testId="part-row"
             index={group.index}
-            name={preview ? group.name : partDisplayName(group.index, group.name, partNames)}
+            geometry={inspection?.meshes[group.index]?.geometry}
+            name={preview ? group.name : inspection ? label(group.index) : partDisplayName(group.index, group.name, partNames)}
             detail={display ? "" : t("editor.parts.faceCount", { count: group.faces })}
             visible={!matchesPart(group, hiddenSet)}
             selected={multiSelection.some(item => item.kind === "part" && Number(item.id) === group.index) || (!preview && matchedParts.includes(group.index))}

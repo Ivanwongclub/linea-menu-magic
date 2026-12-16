@@ -1,3 +1,4 @@
+import { artworkDirection } from "../lib/artworkInspection";
 import { displayBatches, visibleRuns } from "../lib/displayBatch";
 import type { Rules } from "../lib/processingRules";
 import { placementFixture } from "../lib/placementFixtures";
@@ -123,6 +124,7 @@ export function EditorModel(props: EditorModelProps) {
 export type PartBoundsMm = { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number };
 
 export interface PartsReport {
+  inspection?: { key:string; meshes:THREE.Mesh[]; largest:number };
   fixture?: ReturnType<typeof placementFixture>;
   groups: (PartIdentity & { name: string; faces: number; visible: boolean; bounds: PartBoundsMm; materials?: ReturnType<typeof describeSourceMaterials>; renderedMaterials?: ReturnType<typeof describeSourceMaterials> })[];
   hasSourceAppearance?: boolean;
@@ -607,6 +609,10 @@ export function EditorModelScene({
     });
     const box = new THREE.Box3().setFromObject(model);
     onPartsReport?.({
+      inspection: url.startsWith("display:") ? {
+        key:url.slice(8), meshes,
+        largest:counts.reduce((best,n,i)=>n>counts[best]?i:best,0),
+      } : undefined,
       fixture: placement,
       bounds: { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z },
       groups: meshes.map((mesh, index) => {
@@ -630,7 +636,7 @@ export function EditorModelScene({
       overlaps,
       totalFaces: total,
     });
-  }, [model, faceData, placement, parts, zoneRuns, zones, hiddenIndices, onPartsReport, authoredMaterials, source, material, sourceMaterials, preserveSource, localModel?.warnings, materialOverride, partMaterials]);
+  }, [model, url, faceData, placement, parts, zoneRuns, zones, hiddenIndices, onPartsReport, authoredMaterials, source, material, sourceMaterials, preserveSource, localModel?.warnings, materialOverride, partMaterials]);
 
   /**
    * The occlusion bake, in its worker (6b R4): once per file, hidden set and
@@ -803,7 +809,9 @@ export function EditorModelScene({
     // E2 U9: the same solve the cluster's zoom-to-fit runs (`lib/framing`), so
     // "fit" and "reset view" cannot drift apart.
     const box: BoundsMm = { minX: frame.min.x, maxX: frame.max.x, minY: frame.min.y, maxY: frame.max.y, minZ: frame.min.z, maxZ: frame.max.z };
-    const direction = homeDirection();
+    const direction = url.startsWith("display:")
+      ? artworkDirection(focus ? [focus as THREE.Mesh] : faceData.meshes, focus ? "" : url.slice(8))
+      : homeDirection();
     const corners = cornersOf(box);
 
     const distance = Math.max(0.001, fitDistance(perspective, center, corners, direction, Math.max(frame.getSize(new THREE.Vector3()).length(), 1) * 2));
@@ -822,7 +830,7 @@ export function EditorModelScene({
       controls.update();
       controls.saveState();
     }
-  }, [bounds, camera, gl, controlsRef, viewport.width, viewport.height, fixture, isolated, model]);
+  }, [bounds, camera, gl, controlsRef, viewport.width, viewport.height, fixture, isolated, model, url, faceData.meshes]);
 
   const size = bounds.getSize(new THREE.Vector3());
   const footprint = Math.max(size.x, size.z) * 2.5;
@@ -1044,6 +1052,16 @@ export function EditorModelScene({
           }}
         />
         <group name="editor-only-guides" userData={{ [EXPORT_EXCLUDE_USER_DATA_KEY]: true }}>
+          {/* A small inset letter can be completely occluded by the base.
+              Show its footprint as an editor-only guide, never a material override. */}
+          {showEditingGuides && !editingZone && primaryParts && url.startsWith("display:") &&
+            highlightedMesh && !highlightedMesh.userData.pointLayer && isolated==null &&
+            highlightedMesh.geometry.attributes.position.count < faceData.total*.45 &&
+            <mesh geometry={highlightedMesh.geometry} position={model.position} scale={model.scale}
+              raycast={()=>{}} renderOrder={998}>
+              <meshBasicMaterial color="#00bfac" transparent opacity={.54} depthTest={false}
+                depthWrite={false} toneMapped={false} side={THREE.FrontSide}/>
+            </mesh>}
           {pointIndex != null && model.children[pointIndex]?.userData.pointLayer && !hiddenIndices.includes(pointIndex) &&
             <points geometry={(model.children[pointIndex] as THREE.Mesh).geometry} position={model.position}
               scale={model.scale} renderOrder={999} dispose={null}>
@@ -1054,6 +1072,7 @@ export function EditorModelScene({
         </group>
         <SelectionOutlinePass
           selectedObjects={selectedOutlineObjects}
+          artwork={url.startsWith("display:")}
           enabled={showEditingGuides && !editingZone && !calibration}
         />
         <BrandingMeshes

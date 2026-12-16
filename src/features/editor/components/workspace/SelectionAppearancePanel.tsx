@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Focus, Palette, X } from "lucide-react";
+import { partLabel } from "../../lib/artworkInspection";
+import { ChevronUp, Focus, Palette, X } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
@@ -46,7 +47,12 @@ function SelectedAppearance({ selection, originalHex, sourceAppearance, active }
   const raster = !!layer && logoSources[layer.id]?.kind === "raster";
   const appearance = layer ? layerAppearance(layer) : zone?.appearance ?? partAppearance;
   const selectedFinish = finishes.find(finish => finish.id === appearance.finish_id);
-  const name = group?.name ?? part?.name ?? zone?.name ?? (layer ? isLogoLayer(layer) ? t("editor.branding.logoLayer") : layer.content.value || t("editor.branding.emptyLayer") : "");
+  const inspection = useEditorStore(s => s.partsReport?.inspection);
+  const [expanded,setExpanded] = useState(false);
+  const partName = part && inspection?.meshes[part.index]
+    ? recipe.part_names?.[part.index] ?? partLabel(inspection.key,part.index,inspection.meshes[part.index],inspection.largest,language==="en")
+    : part?.name;
+  const name = group?.name ?? partName ?? zone?.name ?? (layer ? isLogoLayer(layer) ? t("editor.branding.logoLayer") : layer.content.value || t("editor.branding.emptyLayer") : "");
 
   useEffect(() => {
     // On phones the Properties dock is the editing surface; selecting an
@@ -82,6 +88,14 @@ function SelectedAppearance({ selection, originalHex, sourceAppearance, active }
     state.setPaintZone(null);
     state.select(null);
   };
+  if (part && inspection && !expanded) return (
+    <div className="absolute right-3 top-3 z-20 hidden items-center gap-2 rounded border bg-background px-3 py-2 text-xs shadow-sm lg:flex">
+      <button type="button" className="flex items-center gap-2" data-testid="expand-appearance" onClick={()=>setExpanded(true)}>
+        <Palette size={15}/><span className="max-w-28 truncate">{name}</span>{t("editor.quickAppearance.title")}
+      </button>
+      <button type="button" aria-label={t("editor.quickAppearance.close")} onClick={clearSelection}><X size={15}/></button>
+    </div>
+  );
   const customMaterial = !!appearance.finish_id || !!appearance.custom;
 
   return (
@@ -105,6 +119,7 @@ function SelectedAppearance({ selection, originalHex, sourceAppearance, active }
           <h3 className="text-sm font-medium text-foreground">{t("editor.quickAppearance.title")}</h3>
           <p className="truncate text-xs text-muted-foreground" title={name} data-testid="selection-appearance-name">{name}</p>
         </div>
+        {part && inspection && <button type="button" aria-label={language==="en"?"Collapse":"收起"} onClick={()=>setExpanded(false)}><ChevronUp size={17}/></button>}
         <button type="button" onClick={clearSelection} data-testid="selection-appearance-close" aria-label={t("editor.quickAppearance.close")} title={t("editor.quickAppearance.close")} className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline focus-visible:outline-1">
           <X className="h-4 w-4" strokeWidth={1.5} />
         </button>
