@@ -184,3 +184,17 @@
   .fl-library-list strong { font-size: 11px; line-height: 1.25; }
   .fl-library-list .fl-swatch { width: 100%; height: clamp(54px,8vh,96px); }
 }
+
+.fl-control-mode { grid-template-columns: repeat(3,1fr); }
+.fl-design,.fl-design section { display:grid; gap:12px; }
+.fl-design section { padding:12px; background:var(--fl-bg); border-radius:10px; }
+.fl-design h3 { color:var(--fl-accent); font-size:13px; font-weight:600; }
+.fl-design .fl-number { grid-template-columns:minmax(0,1fr) 74px; gap:2px 8px; }
+.fl-views.fl-wipe { position:relative; isolation:isolate; }
+.fl-wipe>.fl-view { position:absolute; inset:0; }
+.fl-wipe>.fl-view:first-child { z-index:1; pointer-events:none; }
+.fl-wipe>.fl-view>label { display:none; }
+.fl-divider { position:absolute; inset:0; z-index:2; pointer-events:none; display:flex; justify-content:space-between; align-items:start; padding:12px; overflow:hidden; }
+.fl-divider span { background:#141517cd; border-radius:6px; padding:5px 9px; font-size:12px; }
+.fl-divider i { position:absolute; top:0; bottom:0; width:1px; background:#fff9; }
+.fl-divider input[type=range] { position:absolute; bottom:16px; left:0; width:100%; pointer-events:auto; cursor:ew-resize; accent-color:var(--fl-accent); }

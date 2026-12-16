@@ -4,7 +4,7 @@ import { displayProduct } from "../lib/displayProduct";
 import { approvedRecipe, finishNames } from "../lib/materials/approvedPreview";
 import { Aperture, Box, Check, ChevronDown, Focus, Images, Redo2, Search, SlidersHorizontal, SplitSquareHorizontal, Sun, Undo2, ZoomIn } from "lucide-react";
 import { REPRESENTATIVE_PRESETS } from "../lib/materials/representativePresets";
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { COPPER_CODE, COPPER_STANDARD } from "../lib/materials/copperFixture";
 import { applyCustom, isParameterActive, MATERIAL_PARAMETERS, materialAssignmentSchema, materialRecipeSchema, originComponent, type MaterialAssignment, type MaterialRecipe, type NumericParameter } from "../lib/materials/recipe";
 import { CalibrationViewport, useCalibrationParts, type Light, type Renderer } from "./CalibrationViewport";
@@ -107,6 +107,8 @@ export default function MaterialCalibration() {
   }, [selectedProduct?.id, productSearch, shape]);
   const [camera, setCamera] = useState(() => homeCamera(30));
   const [beforeMacro, setBeforeMacro] = useState<CameraPose | null>(null);
+  const [wipe, setWipe] = useState(false);
+  const [divider, setDivider] = useState(50);
   const [compare, setCompare] = useState(false);
   const [focusPreview, setFocusPreview] = useState(false);
   const compareBeforeFocus = useRef<boolean | null>(null);
@@ -149,6 +151,14 @@ export default function MaterialCalibration() {
   const parts = useCalibrationParts(shape, sizeMm, product.sample?.parts);
   const mapping = calibrationMappingForGeometry(shape);
   const controlRecipe = resolveCalibrationRecipe(recipe, mapping);
+  const original = useMemo(() => selectedWinc ? approvedRecipe(selectedWinc.id) : null, [selectedWinc]);
+  const radial = controlRecipe.brushMode === "radial";
+  const designControl = (key: "tone" | "roughness" | "anisotropy" | "groovePitch" | "grooveDepth" | "oxideCoverage" | "patinaSpread" | "grainStrength" | "microRoughness" | "pearlAmount", label: string) => {
+    if (!supportsCalibrationParameter(key, mapping) || !isParameterActive(key, controlRecipe)) return null;
+    const { min, max, step } = MATERIAL_PARAMETERS[key];
+    return <NumberControl label={label} min={min} max={max} step={step} value={controlRecipe[key] ?? 0}
+      onValue={(value, transaction) => setParameter(key, value, transaction, key === "tone")} />;
+  };
   const unsupportedStoredPlanarBrush = controlRecipe.brushMode === "off" && recipe.brushMode !== "off";
   const [rendererA, setRendererA] = useState<Renderer>("legacy");
   const [rendererB, setRendererB] = useState<Renderer>("editor");
@@ -158,7 +168,7 @@ export default function MaterialCalibration() {
   const [lightIntensity, setLightIntensity] = useState(350);
   const [environmentStrength, setEnvironmentStrength] = useState(1);
   const [exposure, setExposure] = useState(TONE_MAPPING_EXPOSURE);
-  const [controlMode, setControlMode] = useState<"simple" | "advanced">("simple");
+  const [controlMode, setControlMode] = useState<"design" | "simple" | "advanced">("design");
   const [reference, setReference] = useState<ReferenceAsset | null>(null);
   const referencesByFinish = useRef(new Map<string, { reference: ReferenceAsset; savedReferenceId: string }>());
   const previousReferenceFinish = useRef<string | null>(null);
@@ -332,6 +342,7 @@ export default function MaterialCalibration() {
   }
 
   function saveBaseline() {
+    setWipe(false);
     dispatch({ type: "edit", update: current => ({ ...current, baseline: { assignment: current.assignment, selectedCode: current.selectedCode } }) });
     setCompare(true);
   }
@@ -357,6 +368,7 @@ export default function MaterialCalibration() {
   }
 
   const { yaw, pitch } = cameraAngles(camera);
+  const splitView = compare && wipe && !!original;
   const assignmentA = baseline?.assignment ?? assignment;
   const viewARenderers: Renderer[] = ["shared"];
   const sourceIdA = assignmentA.kind === "standard" ? assignmentA.finishId : assignmentA.sourcePresetId;
@@ -672,14 +684,17 @@ export default function MaterialCalibration() {
           {reference && <button type="button" aria-pressed={showReference} onClick={()=>setShowReference(!showReference)}>
             <Images size={15} /> Reference
           </button>}
-          <button type="button" aria-pressed={compare} onClick={() => setCompare(!compare)}><SplitSquareHorizontal size={15} aria-hidden="true"/>{compare ? "Exit A/B" : "Compare A/B"}</button>
+          {original && <button type="button" data-testid="lab-wipe" aria-pressed={splitView} onClick={() => {
+            setCompare(!splitView); setWipe(!splitView);
+          }}>{splitView ? "Exit split" : "Compare with C"}</button>}
+          <button type="button" aria-pressed={compare && !splitView} onClick={() => { setWipe(false); setCompare(!compare || splitView); }}><SplitSquareHorizontal size={15} aria-hidden="true"/>{compare && !splitView ? "Exit A/B" : "Compare A/B"}</button>
           <button type="button" data-testid="focus-preview-toggle" aria-pressed={focusPreview} onClick={toggleFocusPreview}><Focus size={15} aria-hidden="true"/> Focus preview</button>
           <button type="button" onClick={resetCamera}>Reset camera</button>
           <button type="button" onClick={() => setCamera(cameraFromAngles(camera, 0, 0))}>Front view</button>
         </div>
         <div className={`fl-display-grid ${reference && showReference ? "fl-has-reference" : ""}`} data-testid="calibration-display-grid">
-          <div className={`fl-views ${compare ? "fl-compare" : ""}`}>
-            {compare && <div className="fl-view">
+          <div className={`fl-views ${splitView ? "fl-wipe" : compare ? "fl-compare" : ""}`}>
+            {compare && <div className="fl-view" style={splitView ? { clipPath: `inset(0 ${100-divider}% 0 0)` } : undefined}>
               <label className="block text-sm">View A
                 <select aria-label="View A" className={FIELD_CLASS} value={effectiveRendererA}
                   disabled={viewARenderers.length === 1}
@@ -687,15 +702,20 @@ export default function MaterialCalibration() {
                   {viewARenderers.map(renderer => <option key={renderer} value={renderer}>{RENDERER_LABELS[renderer]}</option>)}
                 </select>
               </label>
-              <CalibrationViewport {...viewportProps} side="A" renderer={effectiveRendererA} recipe={assignmentA.recipe} />
+              <CalibrationViewport {...viewportProps} side="A" renderer={splitView ? "shared" : effectiveRendererA} recipe={splitView && original ? original : assignmentA.recipe} />
             </div>}
             <div className="fl-view">
               <label className="block text-sm">View B
                 <select aria-label="View B" className={FIELD_CLASS} value={effectiveRenderer(rendererB)}
                   onChange={(e) => setRendererB(e.target.value as Renderer)}>{options}</select>
               </label>
-              <CalibrationViewport {...viewportProps} side="B" renderer={effectiveRenderer(rendererB)} recipe={recipe} />
+              <CalibrationViewport {...viewportProps} side="B" renderer={splitView ? "shared" : effectiveRenderer(rendererB)} recipe={recipe} />
             </div>
+            {splitView && <div className="fl-divider">
+              <span>Original C</span><span>Current</span>
+              <i style={{ left: divider + "%" }} />
+              <input type="range" aria-label="Compare original and current" min={0} max={100} value={divider} onChange={e => setDivider(e.target.valueAsNumber)} />
+            </div>}
           </div>
           {reference && showReference && <aside className="fl-reference-pane" data-testid="calibration-reference-pane">
             <div className="flex items-start justify-between gap-2">
@@ -790,15 +810,47 @@ export default function MaterialCalibration() {
           <button type="button" title="Restore WINC starting values" onClick={resetRecipe}>Reset recipe</button>
         </div>
         <div className="fl-control-mode" role="group" aria-label="Material control level">
+          <button type="button" aria-pressed={controlMode === "design"} onClick={() => setControlMode("design")}>Design</button>
           <button type="button" aria-pressed={controlMode === "simple"} onClick={() => setControlMode("simple")}>Simple</button>
           <button type="button" aria-pressed={controlMode === "advanced"} onClick={() => setControlMode("advanced")}>Advanced</button>
         </div>
-        {shape==="product" && artwork && <label className="fl-choice">Surface smoothing
+        {controlMode !== "design" && shape==="product" && artwork && <label className="fl-choice">Surface smoothing
           <select aria-label="Surface smoothing" value={recipe.smoothingAngle ?? 0} onChange={e=>setParameter("smoothingAngle",Number(e.target.value))}>
             {[0,10,15,20,25,30,35,40,45].map(n=><option key={n} value={n}>{n?n+"°":"Off"}</option>)}
           </select>
         </label>}
-        {controlMode === "simple" ? <div className="fl-simple-controls" data-testid="simple-material-controls">
+        {controlMode === "design" ? <div key={selectedCode} className="fl-design" data-testid="design-controls">
+          <section>
+            <h3>Light &amp; reflection</h3>
+            {designControl("tone", "Brightness")}
+            {designControl("roughness", "Roughness")}
+            {designControl("anisotropy", radial ? "Radial reflection" : "Directional reflection")}
+            {(recipe.pearlAmount ?? 0) > 0 && designControl("pearlAmount", "Pearl intensity")}
+          </section>
+          {supportsCalibrationParameter("oxideCoverage", mapping) && <section className={(original?.oxideCoverage ?? 0) > 0 ? "" : "order-last"}>
+            <h3>Patina</h3>
+            {designControl("oxideCoverage", "Oxidation")}
+            {designControl("patinaSpread", "Patch spread")}
+            {controlRecipe.oxideCoverage > 0 && shape === "product" && <>
+              <NumberControl label="Recess oxidation" min={0} max={1} step={0.01} value={recipe.recessOxidation ?? 0}
+                onValue={(value, transaction) => setParameter("recessOxidation", value, transaction)} />
+              <NumberControl label="Edge wear" min={0} max={1} step={0.01} value={recipe.ridgeWear ?? 0}
+                onValue={(value, transaction) => setParameter("ridgeWear", value, transaction)} />
+            </>}
+            {controlRecipe.oxideCoverage > 0 && <CalibrationColourControl label="Oxide colour" inputLabel="Oxide colour" value={recipe.secondaryColour} onChange={value => setParameter("secondaryColour", value)} />}
+          </section>}
+          <section>
+            <h3>{radial ? "Radial brushing" : controlRecipe.brushMode === "linear" ? "Linear brushing" : "Texture"}</h3>
+            {designControl("grooveDepth", "Depth (mm)")}
+            {designControl("groovePitch", "Spacing (mm)")}
+            {designControl("grainStrength", "Grain")}
+            {designControl("microRoughness", "Micro roughness")}
+          </section>
+          <section>
+            <h3>Colour</h3>
+            <CalibrationColourControl label={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
+          </section>
+        </div> : controlMode === "simple" ? <div className="fl-simple-controls" data-testid="simple-material-controls">
           <CalibrationColourControl label={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
           <div className="space-y-1" role="group" aria-label="Quick tone options" data-testid="quick-tone-options">
             <div className="flex items-center justify-between text-sm"><span>Brightness tone</span><span aria-live="polite">{recipe.tone.toFixed(2)}</span></div>
