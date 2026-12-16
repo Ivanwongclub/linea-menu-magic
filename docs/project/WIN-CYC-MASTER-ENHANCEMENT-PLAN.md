@@ -5422,3 +5422,9 @@ The Lab product preview now projects the centred mesh along six directions. Oppo
 Load docs/project/WINC-10.json, apply one finish, select a product and open Advanced → Product relief with oxidation enabled. Both controls are optional and zero preserves the original path. Only 05–07 changed. Brass retains linear brushing and zero stochastic patina. Copper pattern strength increased from 0.84 to 0.88 and boundary softness decreased from 0.18 to 0.16. Silver retains its approved base.
 
 Local Polo-05-07.png compares the original reference, 106f1e5a and this revision. Polo-front.png shows front pairs. Captured the same public/models/Polo_Button_10.8.obj in an isolated catalogue fixture at 15 mm, neutral studio, 35°/24° and front. All three profiles passed apply, reset, reapply and reload. Disabling the two controls sequentially on Brass changed each frame and reproduced the previous capture byte for byte when both were zero. 53 targeted tests and production build passed. TypeScript has 48 remaining errors outside the edited files. Review the three appearances with the owner.
+
+### 25.563 M01 — Final small Polo adjustments for 05 and 06 — 2026-12-16
+
+Stopped this tuning pass after one revision. Against 0b6d6153, Brass recess oxidation went from 0.68 to 0.55 to soften the lettering and circular groove. Its linear brushing and zero stochastic pattern remain intact. Copper pattern strength is 0.95, morphology 0.54, detail 0.28 and boundary softness 0.14. The cloud variation is subtle at 15 mm. No other profile changed, including the retained Silver.
+
+Compared the previous Lab captures with the new 15 mm Polo renders in neutral lighting at 35°/24° and front. Apply, reset, reapply and reload passed for both. Local Polo-05-06.png includes the attributed original references, Polo-05-06-front.png compares front views, and Finishes.html loaded all 39 images. No change to the storefront.
