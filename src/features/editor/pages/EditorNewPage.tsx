@@ -14,6 +14,7 @@ import { useEditorStore } from "../store/useEditorStore";
 import { readAnonymousDraft, writeAnonymousDraft, clearAnonymousDraft } from "../lib/anonymousDraft";
 import { emptyRecipe, isLogoLayer, type DraftRecipe } from "../lib/recipe";
 import { uploadLogoAsset } from "../hooks/useLogoAssets";
+import { LayersDock } from "../components/workspace/LayersDock";
 import { WorkspaceShell } from "../components/workspace/WorkspaceShell";
 import { EditorViewport } from "../components/EditorViewport";
 import { EditorPanel } from "../components/EditorPanel";
@@ -221,6 +222,13 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
 
   return (
     <WorkspaceShell
+      layerPanel={artwork && !localModel ? <LayersDock
+        reference={product.model_branding_reference}
+        scaleFactor={product.model_scale_factor}
+        process={processThresholds(selectedFinish?.process, language)}
+        faceDiameterMm={selectedSize?.size_primary_mm ?? 24}
+        markedGroupIndices={product.model_branding_group_indices ?? []}
+      /> : undefined}
       banner={!session && !calibration ? storageFailed
         ? <p role="alert" className="p-3 text-sm text-destructive">{language==="en"?"Browser storage is full or unavailable. Reduce the logo file size before leaving.":"瀏覽器無法暫存設計，請先縮小 Logo 檔案再離開。"}</p>
         : <SignInBanner /> : undefined}

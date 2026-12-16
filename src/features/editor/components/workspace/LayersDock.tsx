@@ -49,12 +49,12 @@ export function LayersDock({
   markedGroupIndices: number[];
   alternateModel?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const body = useRef<HTMLDivElement>(null);
   // Parts closed, the rest open (E2 §3.4 item 3). Since U11 the sections are
   // the workspace's own state: remembered per user, reset by Reset workspace,
   // and discarded with the rest of a stale layout version.
-  const { sections: open, toggleSection } = useWorkspace();
+  const { wide, sections: open, toggleSection } = useWorkspace();
   const toggle = (key: keyof typeof open) => () => toggleSection(key);
 
   // Where a new plane zone cuts by default: half way up the part (6b R2).
@@ -75,15 +75,15 @@ export function LayersDock({
 
   const parts = <UngroupedDropTarget kind="part"><PartsGroup markedGroupIndices={alternateModel ? [] : markedGroupIndices} open={artwork ? showParts : open.parts} onToggle={artwork ? ()=>setShowParts(v=>!v) : toggle("parts")} scrollerRef={body} preview={alternateModel} /></UngroupedDropTarget>;
   return (
-    <LayerDragProvider><div className="border border-border" data-testid="layers-dock">
-      <div className="border-b border-border px-3 py-1.5" data-testid="layers-dock-header">
+    <LayerDragProvider><div className={artwork && wide ? "flex min-h-0 flex-1 flex-col" : "border border-border"} data-testid="layers-dock">
+      <div className={artwork ? "border-b px-4 py-3.5" : "border-b border-border px-3 py-1.5"} data-testid="layers-dock-header">
         <h3 className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{t("editor.layers.title")}</h3>
       </div>
 
       {/* The dock's own height, which is what keeps Properties on screen. A
           share of the viewport rather than a row count: the rows are three
           different heights, and the panel is as tall as the window is. */}
-      <div ref={body} data-testid="layers-dock-body" className="max-h-[40vh] overflow-y-auto overflow-x-hidden">
+      <div ref={body} data-testid="layers-dock-body" className={artwork && wide ? "min-h-0 flex-1 overflow-y-auto overflow-x-hidden" : "max-h-[40vh] overflow-y-auto overflow-x-hidden"}>
         <UngroupedDropTarget kind="layer"><DockSection
           testId="branding-group"
           toggleTestId="branding-toggle"
@@ -95,7 +95,7 @@ export function LayersDock({
             <>
               <button
                 type="button"
-                data-testid="add-text"
+                data-testid="add-text" aria-label={t("editor.branding.addText")} title={t("editor.branding.addText")}
                 onClick={() => {
                   if (!open.branding) toggleSection("branding");
                   // 4j: where the factory lettering was, once the model is on screen; E1 §3.3 fallbacks otherwise.
@@ -112,11 +112,11 @@ export function LayersDock({
                 className="flex items-center gap-1 text-xs tracking-[0.05em] text-foreground underline-offset-4 hover:underline"
               >
                 <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
-                {t("editor.branding.addText")}
+                {artwork ? (language==="en" ? "Text" : "文字") : t("editor.branding.addText")}
               </button>
               <button
                 type="button"
-                data-testid="add-logo"
+                data-testid="add-logo" aria-label={t("editor.branding.addLogo")}
                 disabled={uploading}
                 title={t("editor.branding.logoFormats")}
                 onClick={() => {
@@ -126,7 +126,7 @@ export function LayersDock({
                 className="flex items-center gap-1 text-xs tracking-[0.05em] text-foreground underline-offset-4 hover:underline disabled:text-muted-foreground"
               >
                 <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.5} />
-                {t("editor.branding.addLogo")}
+                {artwork ? "Logo" : t("editor.branding.addLogo")}
               </button>
               <input
                 ref={fileInput}
@@ -144,10 +144,10 @@ export function LayersDock({
               {logoError}
             </p>
           )}
-          <p className="pb-2 text-[11px] text-muted-foreground" data-testid={signedIn ? "logo-formats" : "logo-anonymous-note"}>
+          <p className={artwork ? "sr-only" : "pb-2 text-[11px] text-muted-foreground"} data-testid={signedIn ? "logo-formats" : "logo-anonymous-note"}>
             {t("editor.branding.logoFormats")}
           </p>
-          {rootLayers.length || !layers.length ? <LayerList layers={rootLayers} logoSources={logoSources} /> : <p className="text-xs text-muted-foreground">{t("editor.groups.allBrandingGrouped")}</p>}
+          {artwork && !layers.length ? null : rootLayers.length || !layers.length ? <LayerList layers={rootLayers} logoSources={logoSources} /> : <p className="text-xs text-muted-foreground">{t("editor.groups.allBrandingGrouped")}</p>}
         </DockSection></UngroupedDropTarget>
 
         {artwork && parts}
@@ -165,8 +165,8 @@ export function LayersDock({
           onToggle={toggle("zones")}
           actions={<AddZoneButton defaultPlaneMm={defaultPlaneMm} />}
         >
-          <p className="mb-2 text-[11px] leading-relaxed text-muted-foreground">{t("editor.zones.scopeHint")}</p>
-          <ZoneList />
+          {!artwork && <p className="mb-2 text-[11px] leading-relaxed text-muted-foreground">{t("editor.zones.scopeHint")}</p>}
+          {(!artwork || !!zones?.length) && <ZoneList />}
         </DockSection>
 
         </>}

@@ -27,6 +27,7 @@ function useAvailableMembers() {
 export function PaintGroupsSection({ markedGroupIndices }: { markedGroupIndices: number[] }) {
   const { t } = useI18n();
   const groups = useEditorStore(s => s.recipe.paint_groups);
+  const compact = useEditorStore(s=>!!s.recipe.artwork_key && !s.localModel);
   const [open, setOpen] = useState(true);
   const [creating, setCreating] = useState(false);
   const rangeAnchor = useRef<string | null>(null);
@@ -38,7 +39,7 @@ export function PaintGroupsSection({ markedGroupIndices }: { markedGroupIndices:
 
   return (
     <div ref={setNodeRef} data-testid="new-paint-group-drop" data-drop-over={dropOver || undefined} className={dropOver ? "bg-secondary/70 ring-2 ring-inset ring-foreground/40" : undefined}><DockSection testId="paint-groups-section" toggleTestId="paint-groups-toggle" title={t("editor.groups.title")} count={groups?.length ?? 0} open={open} onToggle={() => setOpen(value => !value)} actions={<button type="button" data-testid="add-paint-group" onClick={() => { setOpen(true); setCreating(true); }} className="flex items-center gap-1 text-xs hover:underline"><Plus className="h-3.5 w-3.5" />{t("editor.groups.add")}</button>}>
-      {!groups?.length && <p className="text-xs text-muted-foreground">{t("editor.groups.empty")}</p>}
+      {!compact && !groups?.length && <p className="text-xs text-muted-foreground">{t("editor.groups.empty")}</p>}
       <ul className="space-y-1.5">
         {groups?.map(group => <PaintGroupRow key={group.id} group={group} markedGroupIndices={markedGroupIndices} rangeAnchor={rangeAnchor} />)}
       </ul>

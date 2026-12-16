@@ -108,11 +108,11 @@ export function PartsGroup({
       count={groups.length + (markedGroupIndices.length > 0 ? 1 : 0)}
       open={open}
       onToggle={onToggle}
-      summary={
+      summary={(!display || hiddenCount>0) && (
         <span className="ml-auto shrink-0 text-[11px] text-muted-foreground" data-testid="parts-summary">
           {hiddenCount > 0 ? t("editor.parts.hiddenCount", { count: hiddenCount }) : t("editor.parts.allShown")}
         </span>
-      }
+      )}
     >
       {/* The factory's own lettering is the recipe's, not one of the model's
           parts, so it sits above the windowed rows and is never one of them. */}
@@ -162,7 +162,7 @@ export function PartsGroup({
             testId="part-row"
             index={group.index}
             name={preview ? group.name : partDisplayName(group.index, group.name, partNames)}
-            detail={t("editor.parts.faceCount", { count: group.faces })}
+            detail={display ? "" : t("editor.parts.faceCount", { count: group.faces })}
             visible={!matchesPart(group, hiddenSet)}
             selected={multiSelection.some(item => item.kind === "part" && Number(item.id) === group.index) || (!preview && matchedParts.includes(group.index))}
             hovered={hoveredPart === group.index}

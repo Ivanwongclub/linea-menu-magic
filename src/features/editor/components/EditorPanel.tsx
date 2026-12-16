@@ -258,14 +258,14 @@ export function EditorPanel({
         {/* E2 U5: what is on the part — branding, zones and the model's own
             parts (6b R1) — in one dock with a height of its own, so what
             follows it is not what follows a 33-row list. */}
-        <LayersDock
+        {!artwork && <LayersDock
           reference={local || alternateModel ? null : product.model_branding_reference}
           scaleFactor={local ? 1 : product.model_scale_factor}
           alternateModel={alternateModel && !local}
           process={processThresholds(selectedFinish?.process, language)}
           faceDiameterMm={faceDiameterMm}
           markedGroupIndices={local || alternateModel ? [] : product.model_branding_group_indices ?? []}
-        />
+        />}
 
         {artwork && <details className="space-y-3 border border-border p-4 text-xs">
           <summary className="cursor-pointer">{language==="en"?"Advanced · Custom colour":"進階 · 自訂顏色"}</summary>

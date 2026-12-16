@@ -1,6 +1,6 @@
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Grid2X2, GripVertical, X } from "lucide-react";
+import { Eye, EyeOff, Grid2X2, GripVertical, X } from "lucide-react";
 import { useRef, useState, type MutableRefObject } from "react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
@@ -37,6 +37,7 @@ export function LayerList({ layers, logoSources }: { layers: Layer[]; logoSource
 function LayerRow({ layer, layers, selected, logoSource, rangeAnchor, selectRange }: { layer: Layer; layers: Layer[]; selected: boolean; logoSource?: LogoSource; rangeAnchor: MutableRefObject<string | null>; selectRange: (range: {kind: "layer"; id: string}[]) => void }) {
   const { t } = useI18n();
   const select = useEditorStore((s) => s.select);
+  const artwork = useEditorStore(s=>!!s.recipe.artwork_key && !s.localModel);
   const removeLayer = useEditorStore((s) => s.removeLayer);
   const wireframeOn = useEditorStore((s) => s.outlineLayers[layer.id]?.enabled ?? false);
   const toggleWireframeLayer = useEditorStore((s) => s.toggleWireframeLayer);
@@ -119,6 +120,18 @@ function LayerRow({ layer, layers, selected, logoSource, rangeAnchor, selectRang
             </button>
           )}
         </div>
+        {artwork && <button type="button" data-testid="layer-visibility" aria-pressed={layer.visible}
+          title={t(layer.visible ? "editor.parts.hide" : "editor.parts.show", { name })}
+          aria-label={t(layer.visible ? "editor.parts.hide" : "editor.parts.show", { name })}
+          className="self-stretch px-2 text-muted-foreground hover:text-foreground"
+          onClick={()=>{
+            const state=useEditorStore.getState();
+            state.updateLayer(layer.id,{visible:!layer.visible});
+            state.commit();
+            if(selected && layer.visible) select(null);
+          }}>
+          {layer.visible ? <Eye size={14}/> : <EyeOff size={14}/>}
+        </button>}
         <button
           type="button"
           data-testid="text-layer-wireframe"

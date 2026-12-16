@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { PanelRightOpen } from "lucide-react";
+import { Layers, PanelRightOpen } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { useWorkspaceLayout } from "../../hooks/useWorkspaceLayout";
@@ -15,6 +15,7 @@ interface WorkspaceShellProps {
   banner?: ReactNode;
   viewport: ReactNode;
   panel: ReactNode;
+  layerPanel?: ReactNode;
   /**
    * The manufacturing verdict (E2 U10). It sits here rather than in the
    * viewport column because it judges the design, not the view, so it spans
@@ -46,7 +47,7 @@ interface WorkspaceShellProps {
  * The fixed site header's height is one token (`--site-header-height`,
  * index.css), so the viewport's bottom edge can't drift below the fold.
  */
-export function WorkspaceShell({ banner, viewport, panel, strip, document }: WorkspaceShellProps) {
+export function WorkspaceShell({ banner, viewport, panel, layerPanel, strip, document }: WorkspaceShellProps) {
   // Anonymous previews have no DocumentBar, but need the same editing shortcuts.
   useUndoShortcuts();
   const { t } = useI18n();
@@ -54,6 +55,7 @@ export function WorkspaceShell({ banner, viewport, panel, strip, document }: Wor
   // default layout, and the chrome that would change it is not drawn.
   const calibration = useSearchParams()[0].get("calibration") === "1";
   const { layout, setSide, setCollapsed, setWidth, setSnap, setTab, toggleSection, reset } = useWorkspaceLayout(calibration);
+  const [layersFolded, setLayersFolded] = useState(false);
   const row = useRef<HTMLDivElement>(null);
 
   // Which layout is on screen, watched rather than read once: a phone turned
@@ -110,7 +112,7 @@ export function WorkspaceShell({ banner, viewport, panel, strip, document }: Wor
             side={layout.side}
             onDock={() => setSide(layout.side === "right" ? "left" : "right")}
             onCollapse={() => setCollapsed(true)}
-            onReset={reset}
+            onReset={()=>{ setLayersFolded(false); reset(); }}
           />
         )}
         <div
@@ -122,6 +124,19 @@ export function WorkspaceShell({ banner, viewport, panel, strip, document }: Wor
           data-wide={wide}
           className={cn("flex flex-1 min-h-0 flex-col", layout.side === "left" ? "lg:flex-row-reverse" : "lg:flex-row")}
         >
+          {wide && layerPanel && !calibration && (
+            <aside aria-label={t("editor.layers.title")} data-testid="workspace-layers"
+              className={cn("relative flex min-h-0 shrink-0 flex-col border-border bg-background",
+                layout.side==="right" ? "border-r" : "border-l",
+                layersFolded ? "w-10" : "w-[clamp(256px,21vw,320px)]")}>
+              <button type="button" aria-label={t("editor.layers.title")} title={t("editor.layers.title")}
+                aria-expanded={!layersFolded} onClick={()=>setLayersFolded(v=>!v)}
+                className="absolute right-1 top-1 z-10 rounded p-2 hover:bg-secondary">
+                <Layers size={16}/>
+              </button>
+              <div className={layersFolded ? "hidden" : "flex min-h-0 flex-1 flex-col"}>{layerPanel}</div>
+            </aside>
+          )}
           {/* `min-w-0`: the canvas keeps its own width, and without this the
               viewport column refuses to shrink and pushes the panel off-screen
               when it is widened. */}
@@ -180,6 +195,7 @@ export function WorkspaceShell({ banner, viewport, panel, strip, document }: Wor
             </div>
           ) : (
             <BottomSheet rowRef={row} snap={layout.snap} onSnap={setSnap} tab={layout.tab} onTab={setTab}>
+              {layout.tab==="layers" && layerPanel}
               {panel}
             </BottomSheet>
           )}

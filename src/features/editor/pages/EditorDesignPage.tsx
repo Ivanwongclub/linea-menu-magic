@@ -19,6 +19,7 @@ import { useEditorAppearance } from "../hooks/useEditorAppearance";
 import { useAutosaveDraft } from "../hooks/useAutosaveDraft";
 import { useCatalogueEditorStatus } from "@/features/admin/hooks/useCatalogueEditorStatus";
 import { useEditorStore } from "../store/useEditorStore";
+import { LayersDock } from "../components/workspace/LayersDock";
 import { WorkspaceShell } from "../components/workspace/WorkspaceShell";
 import { EditorViewport } from "../components/EditorViewport";
 import { EditorPanel } from "../components/EditorPanel";
@@ -267,6 +268,13 @@ export function EditorDesignPage({ designId }: { designId: string }) {
 
   return (
     <WorkspaceShell
+      layerPanel={artwork && !localModel ? <LayersDock
+        reference={product.model_branding_reference}
+        scaleFactor={product.model_scale_factor}
+        process={processThresholds(selectedFinish?.process, language)}
+        faceDiameterMm={effectiveSize?.size_primary_mm ?? 24}
+        markedGroupIndices={product.model_branding_group_indices ?? []}
+      /> : undefined}
       document={{
         name: designQuery.data.name,
         saveStatus: autosave.status,

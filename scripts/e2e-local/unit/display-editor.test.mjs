@@ -5,7 +5,7 @@ import { BufferAttribute, BufferGeometry, PlaneGeometry } from "three";
 import { FontLoader } from "three/examples/jsm/loaders/FontLoader.js";
 import { displayLayers } from "../../../src/features/editor/lib/displayLayers.ts";
 import { analyseFace, fitsFace, fitLayer } from "../../../src/features/editor/lib/faceSafety.ts";
-import { newTextLayer, normalizeRecipe, emptyRecipe } from "../../../src/features/editor/lib/recipe.ts";
+import { newLogoLayer, newTextLayer, normalizeRecipe, emptyRecipe } from "../../../src/features/editor/lib/recipe.ts";
 
 function chunk(offset,faces) {
   const g=new BufferGeometry();
@@ -111,4 +111,21 @@ test("reselecting the same artwork finish clears whole-model colour and still su
   assert.equal(state().recipe.size_variant_id,"24");
   state().undo();
   assert.equal(state().recipe.size_variant_id,"30");
+});
+
+test("branding visibility is independent, undoable and survives artwork draft restore", () => {
+  const state = useEditorStore.getState;
+  const layers = [newTextLayer("word", 24, "WINC"), newLogoLayer("mark", 24, 1.5, "logo-file")];
+  state().initialize({ ...emptyRecipe(), artwork_key: "1234567890abcdef", layers }, "test-branding");
+  state().updateLayer("mark", { visible: false });
+  state().commit();
+  assert.deepEqual(state().recipe.layers.map(l => l.visible), [true, false]);
+  state().updateLayer("word", { visible: false });
+  state().commit();
+  assert.deepEqual(state().recipe.layers.map(l => l.visible), [false, false]);
+  state().undo();
+  const restored = normalizeRecipe(JSON.parse(JSON.stringify(state().recipe)));
+  assert.deepEqual(restored.layers.map(l => l.visible), [true, false]);
+  assert.equal(restored.layers[0].content.value, "WINC");
+  assert.equal(restored.layers[1].content.asset_id, "logo-file");
 });
