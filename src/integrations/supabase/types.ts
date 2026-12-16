@@ -1661,6 +1661,12 @@ export type Database = {
         }
         Relationships: []
       }
+      artwork_catalogues: {
+        Row: { digest:string; cards:Json; created_at:string; created_by:string }
+        Insert: { digest:string; cards:Json }
+        Update: never
+        Relationships: []
+      }
       artwork_intakes: {
         Row: { fingerprint:string; sku:string; product_id:string|null; files:Json; created_at:string; created_by:string }
         Insert: { fingerprint:string; sku:string; product_id:string|null; files:Json }

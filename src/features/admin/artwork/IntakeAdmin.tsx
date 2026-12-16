@@ -1,3 +1,4 @@
+import PrivateCatalogue from "./PrivateCatalogue";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { AdminProductRow } from "../hooks/useAdminProducts";
@@ -34,5 +35,8 @@ export default function IntakeAdmin({products,close,en}:{products:AdminProductRo
     if(error)throw error;
     return data;
   },retry:false,gcTime:0});
-  return <IntakeDesk products={products} close={close} en={en} target={access.data===true?target:undefined}/>;
+  return <>
+    {access.data===true&&<div className="intake"><PrivateCatalogue en={en}/></div>}
+    <IntakeDesk products={products} close={close} en={en} target={access.data===true?target:undefined}/>
+  </>;
 }
