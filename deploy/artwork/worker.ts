@@ -1,4 +1,4 @@
-import {readFileSync} from "node:fs";
+import {readFileSync,writeFileSync} from "node:fs";
 import {setTimeout as delay} from "node:timers/promises";
 import {FontLoader} from "three/examples/jsm/loaders/FontLoader.js";
 import {convertSurface,parseSurface} from "../../src/features/admin/artwork/conversion";
@@ -38,6 +38,8 @@ async function processJob({asset,sku}:{asset:Asset;sku:string}){
 for(;;){
   try{
     const job=await (await rpc("take_artwork",{})).json();
+    // Only report readiness after an authenticated queue poll.
+    if(process.env.WINC_HEARTBEAT)writeFileSync("/tmp/poll-ok",String(Date.now()));
     if(!job){await delay(4500);continue}
     const watchdog=setTimeout(()=>process.exit(1),600000);
     try{

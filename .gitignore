@@ -46,3 +46,7 @@ deploy/*.local.env
 backups/
 deploy/supabase/upstream/volumes/db/data/
 deploy/supabase/upstream/volumes/storage/
+
+# Host-local deployment settings and state
+/deploy.local.json
+/.winc-release/

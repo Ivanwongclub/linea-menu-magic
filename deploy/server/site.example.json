@@ -1,0 +1,7 @@
+{
+  "runtime": "/opt/linea3d",
+  "project": "linea3d",
+  "url": "https://example.invalid",
+  "display_sha256": "replace-with-approved-display-index-sha256",
+  "baseline": "existing"
+}

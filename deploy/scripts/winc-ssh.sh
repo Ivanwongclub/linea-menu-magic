@@ -65,7 +65,7 @@ if [[ $action == stage ]]; then
   git cat-file -e "$sha^{commit}"
   mkdir "$temp/source"
   git archive "$sha" -- src public docs/project deploy supabase scripts \
-    package.json package-lock.json index.html Makefile compose.yaml .dockerignore \
+    package.json package-lock.json index.html Makefile deploy.sh compose.yaml .dockerignore \
     'tsconfig*.json' vite.config.ts postcss.config.js tailwind.config.ts \
     ':(exclude)deploy/keys' ':(exclude,glob)**/.env*' ':(exclude,glob)**/*.env' \
     ':(exclude,glob)**/*.pem' ':(exclude,glob)**/*.cer' | tar -xf - -C "$temp/source"

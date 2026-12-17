@@ -15,4 +15,4 @@ console.log(msg+"."+createHmac("sha256",key).update(msg).digest("base64url"));
 JS
 chmod 444 .artwork-queue/next.jwt
 mv .artwork-queue/next.jwt .artwork-queue/worker.jwt
-docker run -d --name wincyc-uat-artwork --restart unless-stopped --network wincyc-uat_default --memory 2g --cpus 1 --cap-drop=ALL --security-opt no-new-privileges --read-only -v "$PWD/.artwork-queue/worker.jwt:/run/worker.jwt:ro" "wincyc-converter:$tag"
+docker run -d --name wincyc-uat-artwork --restart unless-stopped --network wincyc-uat_default --memory 2g --cpus 1 --cap-drop=ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:size=1m,mode=1777 -v "$PWD/.artwork-queue/worker.jwt:/run/worker.jwt:ro" "wincyc-converter:$tag"
