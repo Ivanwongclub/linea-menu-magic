@@ -69,8 +69,9 @@ def validate(base):
     data = json.loads((base/'metadata.json').read_bytes())
     cards = data['catalogue']['cards']
     keys = {c['sha'] for c in cards}
-    require(len(cards)==len(keys)==78 and {r['key'] for r in rows}=={h[:16] for h in keys},
+    require(len(cards)==len(keys)==78 and {r['key'] for r in rows}=={hashlib.sha256(h.encode()).hexdigest()[:16] for h in keys},
             'Public and private keys do not match')
+    require(all(re.fullmatch(HASH,h) for h in keys),'Invalid digest')
     require(keys=={p.name for p in (base/'originals').iterdir()},'Unexpected original set')
     size = 0
     for c in cards:
@@ -81,6 +82,7 @@ def validate(base):
         size += c['bytes']
     entries = data['intakes']
     indexed = {i['files'][0]['sha'] for i in entries}
+    require(len({i['fingerprint'] for i in entries})==68,'Duplicate intake fingerprint')
     require(len(indexed)==len(entries)==68 and indexed<=keys and all(len(i['files'])==1 for i in entries)
             and size==1390138637,'Intake or byte count mismatch')
     print('Private originals verified:',len(keys),'bytes:',size,'CMS:',len(indexed),'vault:',len(keys-indexed))
@@ -185,7 +187,7 @@ def imports(data, trial):
 
 # Credentials remain inside the storage container. Never upsert a private object.
 OBJECT = """
-const h=process.argv[1], url='http://localhost:5000/object/';
+const h=process.argv[1], url='http://127.0.0.1:5000/object/';
 const headers={Authorization:'Bearer '+process.env.SERVICE_KEY};
 const path='artwork-originals/sha256/'+h;
 (async()=>{
@@ -198,10 +200,10 @@ const path='artwork-originals/sha256/'+h;
  if(!r.ok || require('crypto').createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex')!==h)
    throw Error('Readback failed');
 })().catch(()=>process.exit(1))
-""".replace('localhost','127.0.0.1')
+"""
 
 
-def apply(site, base):
+def apply(site, base, trial=False):
     data = validate(base)
     site.idle()
     site.sql(imports(data,True))
@@ -212,10 +214,11 @@ def apply(site, base):
     for item in data['intakes']:
         h = item['files'][0]['sha']
         mode = 'check' if 'sha256/'+h in existing else 'add'
+        require(not trial or mode=='check','Missing source Storage object')
         with (base/'originals'/h).open('rb') as src:
             subprocess.run(['docker','exec','-i',site.name+'-storage-1','node','-e',OBJECT,h,mode],
                            stdin=src if mode=='add' else subprocess.DEVNULL,check=True,timeout=180)
-    site.sql(imports(data,False))
+    if not trial:
+        site.sql(imports(data,False))
     require(before==site.inventory().splitlines()[:2],'Designs changed, investigate concurrent edits')
     print('68 private readbacks and catalogue verified. Designs unchanged. Keep private vault.')
-

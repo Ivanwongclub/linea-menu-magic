@@ -6,7 +6,7 @@ import tempfile
 
 from detect import config
 from release import Site, require
-from transfer import apply, export, imports, receive, unpack, validate
+from transfer import apply, export, receive, unpack, validate
 
 def main():
     parser = argparse.ArgumentParser()
@@ -35,8 +35,7 @@ def main():
             digest = export(site,work,package)
             copy = work/'target'
             unpack(package,digest,copy)
-            data = validate(copy)
-            site.sql(imports(data,True))
+            apply(site,copy,trial=True)
             require(before==site.inventory(),'Inventory changed during rehearsal')
             if args.action=='export':
                 final = site.state/'transfer.tar'
@@ -51,4 +50,3 @@ if __name__=='__main__':
         main()
     except Exception as error:
         sys.exit('Transfer stopped: '+(str(error) if isinstance(error,RuntimeError) else type(error).__name__))
-

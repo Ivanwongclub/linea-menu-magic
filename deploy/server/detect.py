@@ -65,6 +65,10 @@ def detect():
         raise RuntimeError('Partial migration, refusing automatic adoption')
     if present and sql("select to_regclass('winc_deploy.history') is not null")!='t':
         raise RuntimeError('Untracked schema. Audit before adopting with explicit deploy.local.json.')
+    if present:
+        if int(sql("select count(*) from winc_deploy.history where name in ("+
+                   ','.join("'"+n+"'" for n in BASELINE)+")")) != len(BASELINE):
+            raise RuntimeError('Incomplete deployment history')
     return dict(runtime=str(home),project=name,url=url,display_sha256=DISPLAY,
                 baseline='existing' if present else 'pre-artwork')
 
