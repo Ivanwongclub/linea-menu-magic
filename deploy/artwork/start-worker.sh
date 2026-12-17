@@ -6,7 +6,7 @@ docker image inspect "wincyc-converter:$tag" >/dev/null
 install -d -m 700 .artwork-queue
 docker exec -i wincyc-uat-storage-1 node <<'JS' >.artwork-queue/next.jwt
 const {createHmac}=require("crypto");
-const key=process.env.PGRST_JWT_SECRET || process.env.JWT_SECRET;
+const key=process.env.AUTH_JWT_SECRET || process.env.PGRST_JWT_SECRET || process.env.JWT_SECRET;
 if(!key)throw Error("Missing signing key");
 const enc=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
 const now=Math.floor(Date.now()/1000);
