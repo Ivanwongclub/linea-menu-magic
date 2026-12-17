@@ -550,6 +550,10 @@ export function EditorViewport({
       ? [layer.content.value] : [];
   }) : [];
   const selectedLayer = layers.find((l) => l.id === selectedLayerId) ?? null;
+  // The baseline centre of an arc can be far from its rendered lettering.
+  // Anchor the tray opposite the actual glyphs in the front view.
+  const textBounds = selectedLayer?.placement.surfaceFit ? textReport?.layerBoxes.get(selectedLayer.id) : undefined;
+  const trayAbove = display && textBounds && textBounds.min.y + textBounds.max.y < 0;
   const selectedRelief = textReport?.reliefs.find((r) => r.layerId === selectedLayerId) ?? null;
   const selectedPartIndex = useEditorStore(selectSelectedPartIndex);
   const selectedPartBounds = selectedPartIndex == null ? null : partsReport?.groups.find((group) => group.index === selectedPartIndex)?.bounds ?? null;
@@ -913,7 +917,7 @@ export function EditorViewport({
         <RulerLabels measurements={rulerMeasurements} sizeLigne={sizeLigne} sizeLabel={sizeLabel} labels={rulerLabels} layer={selectedLayer} partBounds={selectedPartBounds} relief={selectedRelief} />
       )}
       {!calibration && !alternate && !!partsReport?.groups.length && (
-        <div className="absolute bottom-3 left-16 z-20 max-w-[70%] text-xs">
+        <div className={`absolute ${trayAbove ? "top-3" : "bottom-3"} left-16 z-20 max-w-[70%] text-xs`}>
           {!unchecked && (selectedLayer || outside.length>0) && <PlacementGuide front={frontView} eye={eye} key={(selectedLayer??outside[0]).id} layer={selectedLayer??outside[0]} groups={display?partsReport.groups:[]} en={en}/>}
           {unchecked && <p role="status" className="bg-amber-100 p-2">{en?"Checking regions · export unavailable":"未能核實加工區 · 暫停匯出"}</p>}
           {prototype && <p className="bg-amber-100 p-2 text-amber-950">{partsReport.fixture === "button"

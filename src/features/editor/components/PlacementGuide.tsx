@@ -7,6 +7,7 @@ import { useEditorStore } from "../store/useEditorStore";
 export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:()=>{x:number;y:number;z:number}|undefined;layer:Layer;en:boolean;groups:{name:string;visible:boolean}[]}) {
   const guide=useEditorStore(s=>s.guide);
   const blocked=useEditorStore(s=>s.faceBlocked);
+  const [compact,collapse]=useState(false);
   const [open,toggle]=useState(false);
   const [choice,choose]=useState(layer.placement.targetPart);
   const [result,setResult]=useState("");
@@ -36,7 +37,7 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
     });
     ctx.putImageData(image,0,0);
     setSilhouette(canvas.current.toDataURL());
-  },[map,margin,target,open,blocked]);
+  },[map,margin,target,open,blocked,compact]);
   useEffect(()=>{
     if(!layer.placement.surfaceFit || !guide || layer.kind!=="text") {warn(false);return;}
     const {map,boxes}=guide(layer);
@@ -102,7 +103,11 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
     toggle(true);
   };
   const n=map?.size,s=map?.scale;
+  if(compact && layer.placement.surfaceFit && !blocked)return <button type="button" onClick={()=>collapse(false)}
+    className="rounded-lg border bg-white px-3 py-2 text-teal-900 shadow-sm">Smart Layout ＋</button>;
   return <div className="mb-2 w-fit max-w-full rounded-xl border bg-white p-2 text-slate-900 shadow-md">
+    {layer.placement.surfaceFit&&!blocked&&<button type="button" onClick={()=>collapse(true)}
+      aria-label={en?"Collapse layout":"收起排版"} className="float-right ml-1 rounded border px-2 py-1">−</button>}
     {data&&<div hidden={!open&&!blocked} className="relative mx-auto mb-2 w-36 rounded-lg bg-slate-100">
       <canvas className="w-full" ref={canvas} width={n} height={n}/>
       <svg className="absolute inset-0" viewBox={`0 0 ${n} ${n}`}>
