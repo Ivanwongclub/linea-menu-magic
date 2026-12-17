@@ -1,5 +1,7 @@
 # 3D Editor — Docker Compose 部署
 
+已設定的單機站點可按[伺服器部署手冊](server/README.md)執行 `bash deploy.sh`，包括 SQL、Worker、驗收及回滾。
+
 正式上線前最後一步，請完成 [3D Editor 效能優化及多人壓力驗收](../docs/project/WIN-CYC-MASTER-ENHANCEMENT-PLAN.md#26-final-pre-production-review)。
 
 前端在本機編成 `linux/amd64` 映像，再由伺服器上的 Nginx 提供。公開的
