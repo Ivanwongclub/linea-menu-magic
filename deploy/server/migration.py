@@ -5,7 +5,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[2]
 # Never glob the whole SQL history. No seeds, artwork imports or cleanup scripts.
-FILES = [
+BASELINE = [
     '20261216140000_product_processing_rules',
     '20261216142000_private_artwork',
     '20261216150000_private_catalogues',
@@ -14,6 +14,7 @@ FILES = [
     '20261217220000_artwork_releases',
     '20261217230000_artwork_queue',
 ]
+FILES = [*BASELINE]
 CHECK = """
 DO $checks$
 BEGIN
@@ -64,10 +65,11 @@ END $$;
 SELECT NOT EXISTS(SELECT FROM winc_deploy.history WHERE name='{name}') AS pending \\gset
 \\if :pending
 """)
-        if baseline == 'pre-artwork':
+        adopt = baseline == 'existing' and name in BASELINE
+        if not adopt:
             grant = 'grant winc_converter to authenticator,supabase_storage_admin;'
             sql.append(source.replace(grant, 'RESET ROLE;\n'+grant+'\nSET LOCAL ROLE postgres;'))
-        sql.append(f"INSERT INTO winc_deploy.history(name,digest,adopted) VALUES ('{name}','{digest}',{str(baseline=='existing').lower()});\n\\endif")
+        sql.append(f"INSERT INTO winc_deploy.history(name,digest,adopted) VALUES ('{name}','{digest}',{str(adopt).lower()});\n\\endif")
         for table in tables:
             sql.append(f"""DO $$ BEGIN
  IF NOT EXISTS(SELECT FROM pg_class WHERE oid='public.{table}'::regclass AND relrowsecurity)

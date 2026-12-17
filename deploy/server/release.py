@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from migration import CHECK, ROOT, plan
 
@@ -69,8 +69,9 @@ def check_display(base, digest):
     return hashes
 
 
-def fetch(url):
-    with urlopen(url, timeout=15) as response:
+def fetch(url, key=None, data=None):
+    headers = {'apikey':key, 'Content-Type':'application/json'} if key else {}
+    with urlopen(Request(url, headers=headers, data=data), timeout=15) as response:
         require(response.geturl() == url, 'Unexpected redirect')
         return response.read()
 
@@ -130,7 +131,7 @@ class Site:
         require(shutil.disk_usage(self.home).free > 4*1024**3, 'Insufficient build space')
         require(not self.compose.is_symlink(), 'Use regular compose.yaml')
         print('Target', self.name, self.url, 'previous images', self.current())
-        self.sql(plan(self.baseline)+'\nROLLBACK;')
+        self.sql('SAVEPOINT rehearsal;\n'+plan(self.baseline)+'\nROLLBACK TO SAVEPOINT rehearsal;')
         print('SQL dry run passed')
 
     def build(self, work):
@@ -198,7 +199,11 @@ class Site:
             save(self.compose,new)
         run(*self.dc,'up','-d','--no-deps','--no-build','--pull','never','--wait',
             '--wait-timeout','120','frontend')
-        if self.current()['worker']:
+        worker = self.current()['worker']
+        if worker and worker == images['worker'] and self.inspect(self.worker,'.State.Running')=='true':
+            return
+        if worker:
+            self.idle()
             run('docker','stop','-t','30',self.worker)
             run('docker','rm',self.worker)
         if images['worker']:
@@ -222,6 +227,14 @@ class Site:
         for route in ('/admin/products','/designer-studio/trim-library','/designer-studio/editor/new?artwork=072'):
             require(fetch(self.url+route)==html,'SPA route failed')
         if expected['worker']:
+            config = json.loads(fetch(self.url+'/runtime-config.js').decode().split('=',1)[1].strip().rstrip(';'))
+            require(config['supabaseUrl'].rstrip('/') == self.url, 'API origin mismatch')
+            key = config['supabasePublishableKey']
+            require(key and fetch(self.url+'/auth/v1/health', key), 'Auth health failed')
+            rpc = self.url+'/rest/v1/rpc/'
+            require(isinstance(json.loads(fetch(rpc+'editor_surfaces',key,b'{}')),list), 'Catalogue API failed')
+            require(json.loads(fetch(rpc+'artwork_access',key,b'{}')) is False, 'Anonymous artwork access')
+            print('Auth, catalogue API and private access checks passed')
             self.sql(CHECK)
             require(self.inspect(self.worker,'.State.Running')=='true','Worker stopped')
             if self.inspect(self.worker,'json .Config.Healthcheck') != 'null':
@@ -263,11 +276,12 @@ class Site:
         for key,iid in old.items():
             if iid:
                 run('docker','tag',iid,self.tag(key,iid))
+        before = self.inventory()
         self.snapshot()
         self.sql(plan(self.baseline))
         print('SQL committed, migration ledger checked')
         self.idle()
-        before = self.inventory()
+        require(before == self.inventory(), 'Inventory changed during SQL, inspect before switching')
         require(old == self.current(), 'Concurrent service change')
         save(self.pending,json.dumps(old))
         try:
