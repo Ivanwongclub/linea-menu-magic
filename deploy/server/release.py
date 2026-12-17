@@ -33,7 +33,11 @@ def output(*args, **kw):
 
 
 def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda:stream.read(1024*1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def save(path, text):
@@ -94,6 +98,7 @@ class Site:
         self.state = self.home/'.winc-release'
         self.state.mkdir(mode=0o700, exist_ok=True)
         self.pending = self.state/'pending.json'
+        self.staged = self.state/'artwork/display'
         self.last = self.state/'previous.json'
         self.lock = (self.state/'lock').open('a')
         fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -126,8 +131,11 @@ class Site:
         require(output(*self.dc,'ps','-q','frontend') == self.inspect(self.web,'.Id'), 'Compose target mismatch')
         require(output(*self.dc,'ps','-q','db') == self.inspect(self.db,'.Id'), 'DB target mismatch')
         require(self.jwt.is_file(), 'Provision scoped worker JWT first')
-        require(hashlib.sha256(fetch(self.url+'/display/index.json')).hexdigest() == self.digest,
-                'Stage the approved public display separately before upgrading')
+        if self.staged.exists():
+            check_display(self.staged,self.digest)
+        else:
+            require(hashlib.sha256(fetch(self.url+'/display/index.json')).hexdigest() == self.digest,
+                    'Run bash migrate-artwork.sh first')
         require(shutil.disk_usage(self.home).free > 4*1024**3, 'Insufficient build space')
         require(not self.compose.is_symlink(), 'Use regular compose.yaml')
         print('Target', self.name, self.url, 'previous images', self.current())
@@ -154,7 +162,10 @@ class Site:
         (app/'dist').rename(dist)
         shutil.copytree(ROOT/'deploy/frontend',work/'web/deploy/frontend')
         dest = dist/'display'
-        run('docker','cp',self.web+':/usr/share/nginx/html/display',str(dest))
+        if self.staged.exists():
+            shutil.copytree(self.staged,dest,symlinks=True)
+        else:
+            run('docker','cp',self.web+':/usr/share/nginx/html/display',str(dest))
         chunks = check_display(dest,self.digest)
         allowed = {'index.json'} | {h+'.gz' for h in chunks}
         require(not dest.is_symlink() and all(p.name in allowed and p.is_file() and not p.is_symlink()
@@ -219,8 +230,9 @@ class Site:
     def verify(self, expected):
         require(self.current()==expected,'Running image mismatch')
         require(fetch(self.url+'/healthz').strip()==b'ok','Frontend health failed')
-        index = fetch(self.url+'/display/index.json')
-        require(hashlib.sha256(index).hexdigest()==self.digest,'Display changed')
+        if expected['worker'] or not self.staged.exists():
+            index = fetch(self.url+'/display/index.json')
+            require(hashlib.sha256(index).hexdigest()==self.digest,'Display changed')
         html = fetch(self.url+'/')
         require(hashlib.sha256(html).hexdigest()==output('docker','exec',self.web,'sha256sum',
                 '/usr/share/nginx/html/index.html').split()[0], 'Origin mismatch')
@@ -303,10 +315,15 @@ class Site:
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
-    parser.add_argument('action',choices=['deploy','check','verify','rollback'],nargs='?',default='deploy')
+    parser.add_argument('action',choices=['detect','deploy','check','verify','rollback'],nargs='?',default='deploy')
     args=parser.parse_args()
-    cfg=Path(os.environ.get('WINC_SITE',ROOT/'deploy.local.json'))
-    if not cfg.is_file():
-        sys.exit('Configure deploy.local.json from deploy/server/site.example.json first')
+    from detect import config, detect
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    Site(json.loads(cfg.read_text())).execute(args.action)
+    try:
+        if args.action=='detect':
+            detected = detect()
+            print('SQL baseline',detected['baseline'])
+        else:
+            Site(config()).execute(args.action)
+    except (RuntimeError,OSError,subprocess.CalledProcessError,KeyError,ValueError) as error:
+        sys.exit('Deployment stopped: '+str(error))
