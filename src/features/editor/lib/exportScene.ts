@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, Color, Group, Matrix3, PerspectiveCamera, PMREMGenerator, Scene, Sphere, Vector3, WebGLRenderer, type Material, type Mesh, type Object3D, type Texture } from "three";
+import { Box3, BufferAttribute, BufferGeometry, Color, Group, Matrix3, OrthographicCamera, PerspectiveCamera, PMREMGenerator, Scene, Sphere, Vector3, WebGLRenderer, type Material, type Mesh, type Object3D, type Texture } from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { zipSync } from "fflate";
@@ -71,7 +71,7 @@ export interface DesignExportResult {
 }
 
 export type ViewportImageFormat = "png" | "jpeg";
-export type PreviewImageMode = "current-view" | "studio-render";
+export type PreviewImageMode = "front" | "current-view" | "studio-render";
 export const FIXED_PREVIEW_IMAGE_SIZE = 1200;
 export interface ViewportImageExportResult {
   blob: Blob;
@@ -99,7 +99,7 @@ export async function exportViewportImage(canvas: HTMLCanvasElement, baseName: s
 }
 
 /** Render the live design content with a stable camera, studio and square output. */
-export async function exportFixedSceneImage(root: Group, baseName: string, format: ViewportImageFormat): Promise<ViewportImageExportResult> {
+export async function exportFixedSceneImage(root: Group, baseName: string, format: ViewportImageFormat, mode: Exclude<PreviewImageMode,"current-view"> = "front"): Promise<ViewportImageExportResult> {
   if (typeof document === "undefined" || typeof WebGLRenderer === "undefined") {
     throw new Error("A browser WebGL renderer is required for a studio image.");
   }
@@ -129,10 +129,14 @@ export async function exportFixedSceneImage(root: Group, baseName: string, forma
       const cloneMaterial = (material: Material) => {
         const result = material.clone();
         // Editor-only selected-fill hiding is a viewport affordance, not part of the design.
-        result.colorWrite = true;
+        result.onBeforeCompile = material.onBeforeCompile.bind(material);
+        result.customProgramCacheKey = material.customProgramCacheKey.bind(material);
+        // Mask and depth passes must remain colourless for recessed lettering.
+        result.colorWrite = material.stencilWrite ? material.colorWrite : true;
         clonedMaterials.add(result);
         return result;
       };
+      mesh.layers.set(0);
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneMaterial) : cloneMaterial(mesh.material);
     });
     excludedObjects.forEach((object) => object.parent?.remove(object));
@@ -142,18 +146,24 @@ export async function exportFixedSceneImage(root: Group, baseName: string, forma
     const center = bounds.getCenter(new Vector3());
     const sphere = bounds.getBoundingSphere(new Sphere());
     if (!Number.isFinite(sphere.radius) || sphere.radius <= 0) throw new Error("The design geometry cannot be framed for a studio image.");
-    clone.position.sub(center);
+    // Keep world coordinates unchanged for projected Zone and gradient shaders.
     clone.updateMatrixWorld(true);
 
     const scene = new Scene();
     scene.background = new Color("#f1f1ef");
     scene.add(clone);
-    const camera = new PerspectiveCamera(32, 1, Math.max(sphere.radius / 1000, 0.001), sphere.radius * 100);
+    const extent = bounds.getSize(new Vector3());
+    const half = .59 * Math.max(extent.x, extent.y, sphere.radius / 100);
+    const camera = mode === "front"
+      ? new OrthographicCamera(-half,half,half,-half,.001,sphere.radius*100)
+      : new PerspectiveCamera(32, 1, Math.max(sphere.radius / 1000, 0.001), sphere.radius * 100);
     const elevation = Math.PI / 6;
     const azimuth = -25 * Math.PI / 180;
-    const distance = sphere.radius * 1.2 / Math.sin(camera.fov * Math.PI / 360);
-    camera.position.set(distance * Math.cos(elevation) * Math.sin(azimuth), distance * Math.sin(elevation), distance * Math.cos(elevation) * Math.cos(azimuth));
-    camera.lookAt(0, 0, 0);
+    const distance = sphere.radius * 1.2 / Math.sin(32 * Math.PI / 360);
+    if (mode === "front") camera.position.set(0,0,distance);
+    else camera.position.set(distance * Math.cos(elevation) * Math.sin(azimuth), distance * Math.sin(elevation), distance * Math.cos(elevation) * Math.cos(azimuth));
+    camera.position.add(center);
+    camera.lookAt(center);
     camera.updateProjectionMatrix();
 
     pmrem = new PMREMGenerator(renderer);
@@ -168,7 +178,7 @@ export async function exportFixedSceneImage(root: Group, baseName: string, forma
     });
     if (blob.type !== mime || blob.size === 0) throw new Error("The browser could not encode the requested studio image format.");
     const name = cleanName(baseName.replace(/\.(?:obj\.zip|glb|stl|obj)$/i, ""), "wincyc-design");
-    return { blob, filename: `${name}-studio-preview.${format === "jpeg" ? "jpg" : "png"}`, width: FIXED_PREVIEW_IMAGE_SIZE, height: FIXED_PREVIEW_IMAGE_SIZE };
+    return { blob, filename: `${name}-${mode==="front"?"front":"studio"}-preview.${format === "jpeg" ? "jpg" : "png"}`, width: FIXED_PREVIEW_IMAGE_SIZE, height: FIXED_PREVIEW_IMAGE_SIZE };
   } catch (error) {
     if (error instanceof Error && /design has no visible|cannot be framed|browser WebGL/.test(error.message)) throw error;
     throw new Error(`The fixed-scene studio render failed: ${error instanceof Error ? error.message : "unknown rendering error"}`);

@@ -342,7 +342,7 @@ export function EditorViewport({
   const [exporting, setExporting] = useState(false);
   const [capturingPreview, setCapturingPreview] = useState(false);
   const [previewImageFormat, setPreviewImageFormat] = useState<ViewportImageFormat>("png");
-  const [previewImageMode, setPreviewImageMode] = useState<PreviewImageMode>("studio-render");
+  const [previewImageMode, setPreviewImageMode] = useState<PreviewImageMode>("front");
   const [previewImageResult, setPreviewImageResult] = useState<Pick<ViewportImageExportResult, "filename" | "width" | "height"> | null>(null);
   const [exportScope, setExportScope] = useState<"all" | "selection">("all");
   const [exportResult, setExportResult] = useState<Pick<DesignExportResult, "filename"> | null>(null);
@@ -414,12 +414,12 @@ export function EditorViewport({
   const downloadViewportImage = useCallback(async () => {
     const canvas = viewportElementRef.current?.querySelector("canvas");
     const root = exportContentRef.current;
-    if (previewImageMode === "studio-render" ? !root : !canvas || canvas.width < 1 || canvas.height < 1) return;
+    if (previewImageMode !== "current-view" ? !root : !canvas || canvas.width < 1 || canvas.height < 1) return;
     setCapturingPreview(true);
     try {
       const basename = localModel?.name ?? exportName ?? modelStoragePath?.split("/").pop() ?? "wincyc-design";
-      const result = previewImageMode === "studio-render"
-        ? await exportFixedSceneImage(root!, basename, previewImageFormat)
+      const result = previewImageMode !== "current-view"
+        ? await exportFixedSceneImage(root!, basename, previewImageFormat, previewImageMode)
         : await exportViewportImage(canvas!, basename, previewImageFormat);
       setPreviewImageResult({ filename: result.filename, width: result.width, height: result.height });
       const href = URL.createObjectURL(result.blob);
@@ -449,9 +449,13 @@ export function EditorViewport({
             data-testid={value?"export-pro":"export-standard"} aria-pressed={value===pro}
             onClick={()=>{setPro(value);setExportResult(null);}}
             className="rounded px-3 py-2 aria-pressed:bg-teal-800 aria-pressed:text-white">
-            {value?"Export Pro":en?"Standard":"標準"}
+            {value?"Export Pro":en?"Basic model":"基本模型"}
           </button>)}
         </div>}
+        {display && !pro && <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+          {en ? "Same mesh, smaller file. For applying your own materials. Finish and Zone textures are omitted."
+            : "保留相同網格，檔案較小。適合自行上材質，不包含表面處理及分區貼圖。"}
+        </p>}
         {display && pro && <p className="mt-2 max-w-xs text-xs leading-relaxed text-muted-foreground">
           {en ? "Full mesh · Finish textures · Visible text & logos. Zone shading is visual only. Lighting varies by viewer."
             : "原精度網格 · 表面貼圖 · 可見文字及標誌。分區凹凸為光影效果，顯示取決於軟件及燈光。"}
@@ -481,19 +485,20 @@ export function EditorViewport({
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-xs font-medium">{t("editor.export.previewTitle")}</p>
-              <p className="text-[10px] text-muted-foreground">{t("editor.export.previewResolution", { width: previewImageMode === "studio-render" ? FIXED_PREVIEW_IMAGE_SIZE : viewportElementRef.current?.querySelector("canvas")?.width ?? 0, height: previewImageMode === "studio-render" ? FIXED_PREVIEW_IMAGE_SIZE : viewportElementRef.current?.querySelector("canvas")?.height ?? 0 })}</p>
+              <p className="text-[10px] text-muted-foreground">{t("editor.export.previewResolution", { width: previewImageMode !== "current-view" ? FIXED_PREVIEW_IMAGE_SIZE : viewportElementRef.current?.querySelector("canvas")?.width ?? 0, height: previewImageMode !== "current-view" ? FIXED_PREVIEW_IMAGE_SIZE : viewportElementRef.current?.querySelector("canvas")?.height ?? 0 })}</p>
             </div>
             <div className="flex shrink-0 gap-1">
               <select data-testid="preview-image-mode" aria-label={t("editor.export.previewMode")} value={previewImageMode} onChange={(event) => { setPreviewImageMode(event.currentTarget.value as PreviewImageMode); setPreviewImageResult(null); }} className="border border-border bg-background px-2 py-1 text-xs">
-                <option value="studio-render">{t("editor.export.previewStudio")}</option><option value="current-view">{t("editor.export.previewCurrentView")}</option>
+                <option value="front">{en?"Front":"正面"}</option>
+                <option value="studio-render">{en?"Angled":"斜角"}</option><option value="current-view">{t("editor.export.previewCurrentView")}</option>
               </select>
               <select data-testid="preview-image-format" aria-label={t("editor.export.previewFormat")} value={previewImageFormat} onChange={(event) => { setPreviewImageFormat(event.currentTarget.value as ViewportImageFormat); setPreviewImageResult(null); }} className="border border-border bg-background px-2 py-1 text-xs">
                 <option value="png">PNG</option><option value="jpeg">JPEG</option>
               </select>
             </div>
           </div>
-          <p className="text-[10px] leading-relaxed text-muted-foreground">{t(previewImageMode === "studio-render" ? "editor.export.previewStudioNotice" : "editor.export.previewNotice")}</p>
-          <button type="button" data-testid="preview-image-download" disabled={capturingPreview || importing || (previewImageMode === "studio-render" ? !exportContentRef.current : !viewportElementRef.current?.querySelector("canvas"))} onClick={() => void downloadViewportImage()} className="w-full border border-border px-2 py-1.5 text-xs text-foreground disabled:opacity-50">
+          <p className="text-[10px] leading-relaxed text-muted-foreground">{previewImageMode==="front" ? (en?"Straight-on view without perspective or guides.":"正面正投影，無透視變形及輔助線。") : t(previewImageMode !== "current-view" ? "editor.export.previewStudioNotice" : "editor.export.previewNotice")}</p>
+          <button type="button" data-testid="preview-image-download" disabled={capturingPreview || importing || (previewImageMode !== "current-view" ? !exportContentRef.current : !viewportElementRef.current?.querySelector("canvas"))} onClick={() => void downloadViewportImage()} className="w-full border border-border px-2 py-1.5 text-xs text-foreground disabled:opacity-50">
             {capturingPreview ? t("editor.export.previewWorking") : t("editor.export.previewDownload", { format: previewImageFormat.toUpperCase() })}
           </button>
           {previewImageResult && <p className="text-[10px] text-muted-foreground" role="status" data-testid="preview-image-ready">{t("editor.export.previewReady", { name: previewImageResult.filename, width: previewImageResult.width, height: previewImageResult.height })}</p>}
