@@ -1,5 +1,7 @@
 # 3D Editor — Docker Compose 部署
 
+正式上線前最後一步，請完成 [3D Editor 效能優化及多人壓力驗收](../docs/project/WIN-CYC-MASTER-ENHANCEMENT-PLAN.md#26-final-pre-production-review)。
+
 前端在本機編成 `linux/amd64` 映像，再由伺服器上的 Nginx 提供。公開的
 80 和 443 由 Caddy 接住，並向 Let's Encrypt 申請 `wincyc.tunebrighthk.com`
 的證書。Supabase 採用官方 `self-hosted/v0.8.3` 固定版本（PostgreSQL 17），

@@ -5463,3 +5463,15 @@ Generate offline demo with `node scripts/e2e-local/calibrate/artwork/regions.mjs
 ### 25.568 M01 — P6 private intake — 2026-12-16
 
 [Deployment and AWS handoff](../../deploy/PRIVATE_ARTWORK.md). Admin Products → Private artwork scans OBJ dependencies, standalone STL and embedded GLB, matches SKUs and queues immutable originals with SHA-256 readback. Pause between files and retry by reselecting the same batch. Unknown SKUs remain private intake manifests, not published catalogue rows. No direct AWS adapter, original-to-display converter, or byte-range resume. Generate the network-disabled sample with `node scripts/e2e-local/calibrate/artwork/intake.mjs /path/to/Intake.html`. Checked 479 tests, build, local browser simulation and isolated PostgreSQL policy checks using stub auth/storage. Typecheck still reports 48 errors. HTTP checks succeeded but live capacity, bucket configuration and authenticated transfers remain unverified. No production deployment.
+
+## 26. Final pre-production review
+
+**Deferred by owner on 17 December 2026.** Schedule 3D Editor performance and scalability work after feature completion, immediately before production launch. This applies to the target production environment, including a future AWS rollout. Capacity remains unverified.
+
+- [ ] Record a baseline before changes. Use #054 for a small model, #072 for a multipart model and #066 for high geometry load.
+- [ ] P0 — Cache immutable public geometry by content hash, revalidate the index and exclude private data. Test bounded parallel loading, worker decoding and verification, cancellation, progress feedback and GPU resource disposal.
+- [ ] P1 — Reduce idle rendering, reuse geometry and materials, lazy-load thumbnails and review undo, autosave and Export Pro memory use. Restore full visual quality after interaction.
+- [ ] P2 — Evaluate CDN delivery of public assets only. Verify private originals, factory metadata and member designs remain access-controlled.
+- [ ] Test cold and warm sessions in a production-equivalent environment with 10, 30, 50 and 100 concurrent designers. Include simultaneous opens, model switches, finish changes, editing, saving and exports. Target 50 users, with 100 as a peak test. Proposed targets are API p95 below 500 ms, errors below 1% and no sustained memory growth across 30 model switches.
+- [ ] Verify all 78 artworks and ten finishes retain full geometry, engraving, grooves, selectable layers and export fidelity. No mesh simplification.
+- [ ] Before launch, record the tested commit, environment, before/after load times, FPS, memory, traffic, server utilization, latency, errors and release decision. Flag unmet targets for review.
