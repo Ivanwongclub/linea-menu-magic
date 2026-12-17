@@ -38,7 +38,10 @@ export function CopyLayerStyleButton({ layerId }: { layerId: string }) {
       <p className="text-[11px] leading-relaxed text-muted-foreground">{t("editor.branding.copyStyleHint")}</p>
       {reviewing && <div className="space-y-2 border border-border p-2 text-xs" data-testid="copy-layer-style-review" data-eligible={resolution.eligibleLayerIds.length} data-excluded={resolution.excluded.length}>
         <p className="font-medium">{t("editor.bulk.eligible")}: {resolution.eligibleLayerIds.length}</p>
-        {resolution.eligibleLayerIds.map((id) => <p key={id}>{layers.find((layer) => layer.id === id)?.content.value || id}</p>)}
+        {resolution.eligibleLayerIds.map((id) => {
+          const layer = layers.find(item => item.id === id);
+          return <p key={id}>{layer?.kind === "text" ? layer.content.value || id : id}</p>;
+        })}
         {resolution.excluded.length > 0 && <>
           <p className="border-t border-border pt-2 font-medium">{t("editor.bulk.excluded")}: {resolution.excluded.length}</p>
           {resolution.excluded.map((item, index) => <p key={`${item.target.kind}:${item.target.id}:${index}`}>{item.target.kind} {item.target.id} — {t(`editor.branding.copyStyleReason.${item.reason}`)}</p>)}

@@ -12,6 +12,7 @@ import sharp from "sharp";
 import { OBJExporter } from "three/addons/exporters/OBJExporter.js";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { unzipSync } from "fflate";
+import { parseObjFileRawBounds, parseStoredModelRawBounds } from "../../../src/features/admin/lib/objBounds.ts";
 import { groupFromGlbData } from "../../../src/features/editor/lib/ModelFileLoader.ts";
 import { detectModelParts } from "../../../src/features/editor/lib/modelParts.ts";
 import { createGlbExportScene, createSelectedExportScene, exportDesign, exportViewportImage, EXPORT_EXCLUDE_USER_DATA_KEY, EXPORT_PART_ID_USER_DATA_KEY, inspectExportContent, resolveDesignExportSelection } from "../../../src/features/editor/lib/exportScene.ts";
@@ -248,6 +249,10 @@ test("ephemeral GLB import coalesces sibling primitives while preserving selecta
     const part = new THREE.Mesh(sourceGeometry, sourceMaterials);
     part.name = "Sample part";
     const bytes = await new GLTFExporter().parseAsync(part, { binary: true, onlyVisible: true });
+    const file = new File([bytes], "sample.glb");
+    const bounds = { min: [-1, -1, 0], max: [1, 1, 1], face_axis: 2, primary_raw: 2 };
+    assert.deepEqual(await parseObjFileRawBounds(file), bounds);
+    assert.deepEqual(await parseStoredModelRawBounds("models/sample.glb", file), bounds);
     const original = await groupFromGlbData(bytes);
     const preview = await groupFromGlbData(bytes, { coalescePrimitiveMeshes: true });
     const selectableRegions = detectModelParts(preview.children, "materials");

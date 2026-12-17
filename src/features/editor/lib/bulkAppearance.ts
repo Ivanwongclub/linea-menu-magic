@@ -1,16 +1,13 @@
 import { matchesPart, type PartIdentity } from "./modelParts.ts";
-import { isColourLocked, type PartStyleClip } from "./scopedColour.ts";
+import { isColourLocked, type ColourTarget, type PartStyleClip } from "./scopedColour.ts";
 import { clearMemberPaint } from "./paintGroups.ts";
-import { layerAppearance, newZone, type AppearanceMode, type CustomColour, type DraftRecipe, type LayerAppearance } from "./recipe.ts";
+import { finishProvenance, layerAppearance, newZone, type AppearanceMode, type CustomColour, type DraftRecipe, type LayerAppearance } from "./recipe.ts";
 import { MAX_ZONES } from "./shaderPatch.ts";
 import { memberGradientColourAt, type ColourGradient } from "./gradient.ts";
 import { normalizeHex } from "./pantone.ts";
 import { clamp, gamutMapOklab, hexToLinear, linearToHex, linearToOklab } from "./materials/colour.ts";
 
-export interface BulkPartTarget {
-  kind: string;
-  id: string;
-}
+export type BulkPartTarget = ColourTarget;
 
 export interface BulkPartExclusion {
   target: BulkPartTarget;
@@ -398,7 +395,7 @@ export function applyBulkPaintGroupStyle(recipe: DraftRecipe, sourceId: string, 
   if (!source || (!source.colour_hex && !source.gradient) || !targetIds.length) return recipe;
   const targets = new Set(targetIds.filter(id => id !== sourceId));
   if (!targets.size) return recipe;
-  let next = {
+  let next: DraftRecipe = {
     ...recipe,
     paint_groups: recipe.paint_groups!.map(group => {
       if (!targets.has(group.id)) return group;
@@ -543,11 +540,10 @@ export function applyBulkLayerRoughness(recipe: DraftRecipe, assignments: readon
     const prior = layerAppearance(layer);
     const hasMaterial = prior.mode !== "part" && (!!prior.finish_id || !!prior.custom || prior.source_finish_mode === prior.mode && !!prior.source_finish_id);
     if (roughness === undefined || !layer.visible || isColourLocked(recipe, { kind: "layer", id: layer.id }) || !hasMaterial || (prior.roughness_override === roughness && !prior.finish_id)) return layer;
-    const sourceId = prior.finish_id ?? prior.source_finish_id;
     const appearance: LayerAppearance = {
       ...prior,
       finish_id: null,
-      ...(sourceId ? { source_finish_id: sourceId, source_finish_mode: prior.finish_id ? prior.mode : prior.source_finish_mode ?? prior.mode } : {}),
+      ...finishProvenance(prior),
       roughness_override: roughness,
     };
     changed = true;
@@ -565,11 +561,10 @@ export function applyBulkLayerMetalness(recipe: DraftRecipe, assignments: readon
     const prior = layerAppearance(layer);
     const hasMaterial = prior.mode !== "part" && (!!prior.finish_id || !!prior.custom || prior.source_finish_mode === prior.mode && !!prior.source_finish_id);
     if (metalness === undefined || !layer.visible || isColourLocked(recipe, { kind: "layer", id: layer.id }) || !hasMaterial || (prior.metalness_override === metalness && !prior.finish_id)) return layer;
-    const sourceId = prior.finish_id ?? prior.source_finish_id;
     const appearance: LayerAppearance = {
       ...prior,
       finish_id: null,
-      ...(sourceId ? { source_finish_id: sourceId, source_finish_mode: prior.finish_id ? prior.mode : prior.source_finish_mode ?? prior.mode } : {}),
+      ...finishProvenance(prior),
       metalness_override: metalness,
     };
     changed = true;
@@ -587,11 +582,10 @@ export function applyBulkLayerIor(recipe: DraftRecipe, assignments: readonly Lay
     const prior = layerAppearance(layer);
     const hasMaterial = prior.mode !== "part" && (!!prior.finish_id || !!prior.custom || prior.source_finish_mode === prior.mode && !!prior.source_finish_id);
     if (ior === undefined || !layer.visible || isColourLocked(recipe, { kind: "layer", id: layer.id }) || !hasMaterial || (prior.ior_override === ior && !prior.finish_id)) return layer;
-    const sourceId = prior.finish_id ?? prior.source_finish_id;
     const appearance: LayerAppearance = {
       ...prior,
       finish_id: null,
-      ...(sourceId ? { source_finish_id: sourceId, source_finish_mode: prior.finish_id ? prior.mode : prior.source_finish_mode ?? prior.mode } : {}),
+      ...finishProvenance(prior),
       ior_override: ior,
     };
     changed = true;
@@ -613,11 +607,10 @@ function applyLayerScalarOverride<T extends "clearcoat_override" | "clearcoat_ro
     const prior = layerAppearance(layer);
     const hasMaterial = prior.mode !== "part" && (!!prior.finish_id || !!prior.custom || prior.source_finish_mode === prior.mode && !!prior.source_finish_id);
     if (value === undefined || !layer.visible || isColourLocked(recipe, { kind: "layer", id: layer.id }) || !hasMaterial || (prior[key] === value && !prior.finish_id)) return layer;
-    const sourceId = prior.finish_id ?? prior.source_finish_id;
     const appearance: LayerAppearance = {
       ...prior,
       finish_id: null,
-      ...(sourceId ? { source_finish_id: sourceId, source_finish_mode: prior.finish_id ? prior.mode : prior.source_finish_mode ?? prior.mode } : {}),
+      ...finishProvenance(prior),
       [key]: value,
     };
     changed = true;
@@ -712,12 +705,10 @@ export function applyBulkScopedMaterialGradient(recipe: DraftRecipe, assignments
         || assignment.clearcoat !== undefined && prior.clearcoat_override !== assignment.clearcoat
         || assignment.clearcoatRoughness !== undefined && prior.clearcoat_roughness_override !== assignment.clearcoatRoughness;
       if (!changesAppearance) continue;
-      const sourceId = prior.finish_id ?? prior.source_finish_id;
-      const sourceMode = prior.finish_id ? prior.mode : prior.source_finish_mode;
       const appearance: LayerAppearance = {
         ...prior,
         finish_id: null,
-        ...(sourceId && sourceMode ? { source_finish_id: sourceId, source_finish_mode: sourceMode } : {}),
+        ...finishProvenance(prior),
         ...(assignment.opacity !== undefined ? { opacity_override: assignment.opacity } : {}),
         ...(assignment.roughness !== undefined ? { roughness_override: assignment.roughness } : {}),
         ...(assignment.metalness !== undefined ? { metalness_override: assignment.metalness } : {}),
@@ -742,12 +733,10 @@ export function applyBulkScopedMaterialGradient(recipe: DraftRecipe, assignments
       || assignment.clearcoat !== undefined && prior.clearcoat_override !== assignment.clearcoat
       || assignment.clearcoatRoughness !== undefined && prior.clearcoat_roughness_override !== assignment.clearcoatRoughness;
     if (!changesAppearance) continue;
-    const sourceId = prior.finish_id ?? prior.source_finish_id;
-    const sourceMode = prior.finish_id ? prior.mode : prior.source_finish_mode;
     const next: LayerAppearance = {
       ...prior,
       finish_id: null,
-      ...(sourceId && sourceMode ? { source_finish_id: sourceId, source_finish_mode: sourceMode } : {}),
+      ...finishProvenance(prior),
       ...(assignment.opacity !== undefined ? { opacity_override: assignment.opacity } : {}),
       ...(assignment.roughness !== undefined ? { roughness_override: assignment.roughness } : {}),
       ...(assignment.metalness !== undefined ? { metalness_override: assignment.metalness } : {}),
@@ -938,7 +927,7 @@ export function applyBulkOfficialFinish(
     });
   }
   if (layers === recipe.layers && zones === recipe.zones && paintGroups === recipe.paint_groups) return recipe;
-  let next = { ...recipe, layers, zones, ...(paintGroups ? { paint_groups: paintGroups } : {}) };
+  let next: DraftRecipe = { ...recipe, layers, zones, ...(paintGroups ? { paint_groups: paintGroups } : {}) };
   for (const groupId of groupIds) {
     const group = next.paint_groups?.find(item => item.id === groupId);
     if (group) next = clearMemberPaint(next, group);
@@ -1004,7 +993,7 @@ export function applyBulkCustomColour(
     }
   }
   if (layers === recipe.layers && zones === recipe.zones && paintGroups === (recipe.paint_groups ?? [])) return recipe;
-  let next = { ...recipe, layers, zones, ...(paintGroups.length ? { paint_groups: paintGroups } : {}) };
+  let next: DraftRecipe = { ...recipe, layers, zones, ...(paintGroups.length ? { paint_groups: paintGroups } : {}) };
   for (const id of groupsToClearMemberPaint) {
     const group = next.paint_groups?.find(item => item.id === id);
     if (group) next = clearMemberPaint(next, group);

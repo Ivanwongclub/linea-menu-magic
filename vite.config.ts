@@ -2,7 +2,7 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
-import { localSupabaseOrigin, PRODUCT_MODEL_PATH } from "./src/lib/productModelEndpoint";
+import { localSupabaseOrigin, PRODUCT_MODEL_PATH } from "./src/lib/productModelRouting";
 
 function localModelProxy(mode: string) {
   const env = loadEnv(mode, process.cwd());

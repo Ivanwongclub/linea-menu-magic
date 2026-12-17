@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { originalArtwork } from "../components/ArtworkControls";
 import { useDesignerStaffStatus } from "../hooks/useDesignerStaffStatus";
 import { readAnonymousDraft } from "../lib/anonymousDraft";
-import type { Json } from "@/integrations/supabase/types";
 import { Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -41,6 +40,13 @@ async function fetchDesign(designId: string): Promise<DesignRow | null> {
   const { data, error } = await supabase.from("designs").select("id, name, product_id, draft_recipe, draft_updated_at").eq("id", designId).maybeSingle();
   if (error) throw new Error(error.message);
   return data as DesignRow | null;
+}
+
+// Supabase's JSON type requires indexable objects. Map the closed recipe
+// fields recursively so incompatible fields fail at the write boundary.
+type RecipeFields<T> = T extends object ? { [K in keyof T]: RecipeFields<T[K]> } : T;
+function recipePayload(recipe: DraftRecipe): RecipeFields<DraftRecipe> {
+  return recipe;
 }
 
 function withoutSourceVersion(recipe: DraftRecipe): DraftRecipe {
@@ -112,7 +118,7 @@ export function EditorDesignPage({ designId }: { designId: string }) {
         sha256: fingerprint.sha256,
         dependencies: fingerprint.dependencies,
       });
-      if (!verification.ok) throw new Error(verification.reason);
+      if (verification.ok === false) throw new Error(verification.reason);
       return snapshot;
     },
   });
@@ -195,7 +201,7 @@ export function EditorDesignPage({ designId }: { designId: string }) {
         colour_id: persistedRecipe.colour_id ?? product.colours[0]?.id ?? null,
       };
       try {
-        const { data, error } = await supabase.from("designs").update({ draft_recipe: fallbackRecipe, draft_updated_at: new Date().toISOString() }).eq("id", designId).select("id");
+        const { data, error } = await supabase.from("designs").update({ draft_recipe: recipePayload(fallbackRecipe), draft_updated_at: new Date().toISOString() }).eq("id", designId).select("id");
         if (error || !data?.length) throw new Error(error?.message ?? "The draft could not be updated.");
         queryClient.setQueryData<DesignRow | null>(["editor-design", designId], (current) => current ? { ...current, draft_recipe: fallbackRecipe } : current);
         initialize(fallbackRecipe, designId, null);
@@ -244,11 +250,14 @@ export function EditorDesignPage({ designId }: { designId: string }) {
       : 1;
     setSizeVariantId(id, ratio);
   };
-  const snapshotColourIsActive = versionContext?.colour && recipe.colour_id === versionContext.colour.id;
-  const editorColours = snapshotColourIsActive
-    ? [versionContext.colour, ...colours.filter((colour) => colour.id !== versionContext.colour?.id)]
+  // Snapshots predate catalogue ordering. Keep their historical name and hex.
+  const snapshotColour = versionContext?.colour && recipe.colour_id === versionContext.colour.id
+    ? { ...versionContext.colour, sort_order: colours.find(c => c.id === versionContext.colour.id)?.sort_order ?? 0 }
+    : null;
+  const editorColours = snapshotColour
+    ? [snapshotColour, ...colours.filter(colour => colour.id !== snapshotColour.id)]
     : colours;
-  const selectedColour = snapshotColourIsActive ? versionContext.colour : liveSelectedColour;
+  const selectedColour = snapshotColour ?? liveSelectedColour;
   const selectedFinish: PickerFinish | null = versionContext?.finish && recipe.finish_id === versionContext.finish.id && liveSelectedFinish
     ? {
         ...liveSelectedFinish,
@@ -323,7 +332,7 @@ export function EditorDesignPage({ designId }: { designId: string }) {
             const { data, error } = await supabase.from("designs").insert({
               name:target.name, product_id:null, owner_id:session.user.id, status:"draft",
               brand_id:isStaff ? null : primaryBrand?.id ?? null,
-              draft_recipe:originalArtwork(target) as unknown as Json,
+              draft_recipe: recipePayload(originalArtwork(target)),
             }).select("id, name, product_id, draft_recipe, draft_updated_at").single();
             if(error || !data) throw error ?? Error("Artwork unavailable");
             queryClient.setQueryData(["editor-design",data.id],data);

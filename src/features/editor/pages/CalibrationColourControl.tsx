@@ -29,7 +29,7 @@ export function CalibrationColourControl({ label, inputLabel = label, value, onC
 
   function validationMessage(input: string) {
     const parsed = parseCalibrationColourInput(input);
-    if (parsed.ok) return "";
+    if (parsed.ok === true) return "";
     return parsed.reason === "unsupported-pantone"
       ? "That Pantone code is not in the supported coated-colour subset; paste its HEX or RGB approximation."
       : "Enter a valid HEX, RGB value, or supported Pantone coated code.";

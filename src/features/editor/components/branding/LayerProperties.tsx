@@ -2,7 +2,7 @@ import { useI18n } from "@/features/i18n/I18nProvider";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useEditorStore } from "../../store/useEditorStore";
 import { BUNDLED_FONTS } from "../../lib/fonts";
-import { isLogoLayer, layerAppearance, layerOpacity, type Layer, type TextLayout } from "../../lib/recipe";
+import { finishProvenance, isLogoLayer, layerAppearance, layerOpacity, type Layer, type TextLayout } from "../../lib/recipe";
 import { usePublicFinishes } from "../../hooks/usePublicFinishes";
 import { ValueSlider } from "../controls/ValueSlider";
 import { cn } from "@/lib/utils";
@@ -71,13 +71,11 @@ function LayerLook({ layer }: { layer: Layer }) {
         hardMax={100}
         step={1}
         onChange={(percent) => {
-          const provenanceId = appearance.finish_id ?? appearance.source_finish_id;
-          const provenanceMode = appearance.finish_id ? appearance.mode : appearance.source_finish_mode ?? (appearance.mode !== "part" ? appearance.mode : undefined);
           updateLayer(layer.id, {
             appearance: {
               ...appearance,
               finish_id: null,
-              ...(provenanceId && provenanceMode ? { source_finish_id: provenanceId, source_finish_mode: provenanceMode } : {}),
+              ...finishProvenance(appearance),
               roughness_override: percent / 100,
             },
           });
@@ -98,13 +96,11 @@ function LayerLook({ layer }: { layer: Layer }) {
         hardMax={100}
         step={1}
         onChange={(percent) => {
-          const provenanceId = appearance.finish_id ?? appearance.source_finish_id;
-          const provenanceMode = appearance.finish_id ? appearance.mode : appearance.source_finish_mode ?? (appearance.mode !== "part" ? appearance.mode : undefined);
           updateLayer(layer.id, {
             appearance: {
               ...appearance,
               finish_id: null,
-              ...(provenanceId && provenanceMode ? { source_finish_id: provenanceId, source_finish_mode: provenanceMode } : {}),
+              ...finishProvenance(appearance),
               clearcoat_override: percent / 100,
             },
           });
@@ -125,13 +121,11 @@ function LayerLook({ layer }: { layer: Layer }) {
         hardMax={100}
         step={1}
         onChange={(percent) => {
-          const provenanceId = appearance.finish_id ?? appearance.source_finish_id;
-          const provenanceMode = appearance.finish_id ? appearance.mode : appearance.source_finish_mode ?? (appearance.mode !== "part" ? appearance.mode : undefined);
           updateLayer(layer.id, {
             appearance: {
               ...appearance,
               finish_id: null,
-              ...(provenanceId && provenanceMode ? { source_finish_id: provenanceId, source_finish_mode: provenanceMode } : {}),
+              ...finishProvenance(appearance),
               clearcoat_roughness_override: percent / 100,
             },
           });
@@ -152,13 +146,11 @@ function LayerLook({ layer }: { layer: Layer }) {
         hardMax={2.333}
         step={0.01}
         onChange={(ior) => {
-          const provenanceId = appearance.finish_id ?? appearance.source_finish_id;
-          const provenanceMode = appearance.finish_id ? appearance.mode : appearance.source_finish_mode ?? (appearance.mode !== "part" ? appearance.mode : undefined);
           updateLayer(layer.id, {
             appearance: {
               ...appearance,
               finish_id: null,
-              ...(provenanceId && provenanceMode ? { source_finish_id: provenanceId, source_finish_mode: provenanceMode } : {}),
+              ...finishProvenance(appearance),
               ior_override: ior,
             },
           });
@@ -179,13 +171,11 @@ function LayerLook({ layer }: { layer: Layer }) {
         hardMax={100}
         step={1}
         onChange={(percent) => {
-          const provenanceId = appearance.finish_id ?? appearance.source_finish_id;
-          const provenanceMode = appearance.finish_id ? appearance.mode : appearance.source_finish_mode ?? (appearance.mode !== "part" ? appearance.mode : undefined);
           updateLayer(layer.id, {
             appearance: {
               ...appearance,
               finish_id: null,
-              ...(provenanceId && provenanceMode ? { source_finish_id: provenanceId, source_finish_mode: provenanceMode } : {}),
+              ...finishProvenance(appearance),
               metalness_override: percent / 100,
             },
           });

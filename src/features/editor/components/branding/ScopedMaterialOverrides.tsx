@@ -1,6 +1,6 @@
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { usePublicFinishes } from "../../hooks/usePublicFinishes";
-import type { LayerAppearance } from "../../lib/recipe";
+import { finishProvenance, type LayerAppearance } from "../../lib/recipe";
 import { useEditorStore } from "../../store/useEditorStore";
 import { ValueSlider } from "../controls/ValueSlider";
 
@@ -25,12 +25,10 @@ export function ScopedMaterialOverrides({ id, appearance, onChange }: Props) {
   const effectiveClearcoat = appearance.clearcoat_override ?? sourceFinish?.clearcoat ?? 0;
 
   const update = (key: "opacity_override" | "roughness_override" | "metalness_override" | "ior_override" | "clearcoat_override" | "clearcoat_roughness_override", value: number) => {
-    const sourceId = appearance.finish_id ?? appearance.source_finish_id;
-    const sourceMode = appearance.finish_id ? appearance.mode : appearance.source_finish_mode ?? (appearance.mode !== "part" ? appearance.mode : undefined);
     onChange({
       ...appearance,
       finish_id: null,
-      ...(sourceId && sourceMode ? { source_finish_id: sourceId, source_finish_mode: sourceMode } : {}),
+      ...finishProvenance(appearance),
       [key]: key === "ior_override" ? value : value / 100,
     });
   };

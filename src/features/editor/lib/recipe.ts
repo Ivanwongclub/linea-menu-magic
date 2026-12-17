@@ -142,6 +142,13 @@ export interface LayerAppearance {
   clearcoat_roughness_override?: number;
 }
 
+/** An inherited part is never the source of a custom material override. */
+export function finishProvenance(appearance: LayerAppearance): Pick<LayerAppearance, "source_finish_id" | "source_finish_mode"> {
+  const id = appearance.finish_id ?? appearance.source_finish_id;
+  const mode = appearance.finish_id ? appearance.mode : appearance.source_finish_mode ?? appearance.mode;
+  return id && mode !== "part" ? { source_finish_id: id, source_finish_mode: mode } : {};
+}
+
 export const DEFAULT_APPEARANCE: LayerAppearance = { mode: "part", finish_id: null, custom: null };
 
 export function layerAppearance(layer: Layer): LayerAppearance {

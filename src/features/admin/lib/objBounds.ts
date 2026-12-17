@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { groupFromModelData } from "@/features/editor/lib/ModelFileLoader";
-import { modelFormatFromName } from "@/features/editor/lib/modelFormat";
+import { groupFromGlbData, groupFromModelData } from "../../editor/lib/ModelFileLoader.ts";
+import { modelFormatFromName } from "../../editor/lib/modelFormat.ts";
 
 /**
  * `products.model_raw_bounds` — parsed client-side at CMS upload, before any
@@ -56,15 +56,14 @@ export function parseObjRawBounds(text: string): ModelRawBounds {
   return boundsFromGroup(groupFromModelData(text, "obj"));
 }
 
-/** Reads `file` as OBJ text or STL bytes and parses its raw bounds. */
-export async function parseObjFileRawBounds(file: File): Promise<ModelRawBounds> {
-  const format = modelFormatFromName(file.name) ?? "obj";
-  const data = format === "stl" ? await file.arrayBuffer() : await file.text();
-  return boundsFromGroup(groupFromModelData(data, format));
+/** Keep the original name when a local upload is supplied as a Blob. */
+export function parseObjFileRawBounds(file: File): Promise<ModelRawBounds> {
+  return parseStoredModelRawBounds(file.name, file);
 }
 
 export async function parseStoredModelRawBounds(path: string, blob: Blob): Promise<ModelRawBounds> {
   const format = modelFormatFromName(path) ?? "obj";
+  if (format === "glb") return boundsFromGroup(await groupFromGlbData(await blob.arrayBuffer()));
   const data = format === "stl" ? await blob.arrayBuffer() : await blob.text();
   return boundsFromGroup(groupFromModelData(data, format));
 }

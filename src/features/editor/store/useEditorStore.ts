@@ -1018,6 +1018,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       const localCatalogueSnapshot = s.localCatalogueSnapshot ?? {
         ...editorHistoryFields(history(s)),
         selection: s.selection,
+        multiSelection: s.multiSelection,
         pendingLogos: s.pendingLogos,
         flushSeq: s.flushSeq,
       };

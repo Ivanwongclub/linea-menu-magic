@@ -131,7 +131,7 @@ export function VersionsSection({ designId, product, finish, finishOptions, size
         sha256: currentFingerprint.sha256,
         dependencies: currentFingerprint.dependencies,
       });
-      if (!modelVerification.ok) throw new Error(modelVerification.reason);
+      if (modelVerification.ok === false) throw new Error(modelVerification.reason);
       loadVersion(versionRecipe, snapshot, version.id);
       setLoadedId(version.id);
     } catch (e) {

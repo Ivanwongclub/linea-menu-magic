@@ -39,7 +39,7 @@ function hash(x: number, y: number, seed: number): number {
 
 function latticeValue(x: number, y: number, cells: number, seed: number): number {
   const wrap = (value: number) => ((value % cells) + cells) % cells;
-  return hash(wrap(x, cells), wrap(y, cells), seed) / 0xffffffff;
+  return hash(wrap(x), wrap(y), seed) / 0xffffffff;
 }
 
 function periodicValueNoise(x: number, y: number, cells: number, seed: number): number {

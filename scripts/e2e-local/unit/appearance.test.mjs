@@ -7,6 +7,7 @@ import { PANTONE_COATED, isHex, normalizeHex, normalizePantone, pantoneHex, reso
 import { hexToPickerColour, pickerColourToHex, resolvePaletteColour, rgbText } from "../../../src/features/editor/lib/paletteColour.ts";
 import {
   DEFAULT_APPEARANCE,
+  finishProvenance,
   applyLayerPatch,
   layerAppearance,
   layerRelief,
@@ -161,4 +162,13 @@ test("R4: printed layers answer to the print minimum, and a custom colour is inf
     [["customColour", "info", "185 C"]],
     "a custom colour is confirmed, not corrected",
   );
+});
+
+test("custom material overrides retain the assigned finish family, never an inherited part", () => {
+  assert.deepEqual(finishProvenance({ ...DEFAULT_APPEARANCE, finish_id: "obsolete" }), {});
+  const direct = { ...DEFAULT_APPEARANCE, mode: "plated", finish_id: "rose" };
+  const source = { source_finish_id: "rose", source_finish_mode: "plated" };
+  assert.deepEqual(finishProvenance(direct), source);
+  assert.deepEqual(finishProvenance({ ...DEFAULT_APPEARANCE, mode: "paint", ...source }), source);
+  assert.deepEqual(finishProvenance({ ...direct, source_finish_id: "old", source_finish_mode: "printed" }), source);
 });

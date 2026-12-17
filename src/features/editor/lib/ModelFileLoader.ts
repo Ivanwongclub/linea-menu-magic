@@ -1,4 +1,4 @@
-import { reportLoad } from "./artworkLoading";
+import { reportLoad } from "./artworkLoading.ts";
 import { FileLoader, Group, Loader, Mesh, MeshPhongMaterial, SkinnedMesh, type LoadingManager, type Material } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -43,14 +43,15 @@ export async function groupFromGlbData(data: ArrayBuffer, options: { coalescePri
   const coalesced = new Set<Mesh>();
   if (options.coalescePrimitiveMeshes) {
     source.traverse((node) => {
-      if (node === source || node.children.length < 2 || !node.children.every((child) => child instanceof Mesh)) return;
-      const primitives = node.children as Mesh[];
+      const primitives = node.children;
+      if (node === source || primitives.length < 2 || !primitives.every(
+        (child): child is Mesh & { material: Material } => child instanceof Mesh && !Array.isArray(child.material),
+      )) return;
       const first = primitives[0];
       if (
         primitives.some((mesh) =>
           mesh instanceof SkinnedMesh ||
           mesh.morphTargetInfluences?.length ||
-          Array.isArray(mesh.material) ||
           mesh.visible !== first.visible ||
           mesh.renderOrder !== first.renderOrder ||
           mesh.castShadow !== first.castShadow ||

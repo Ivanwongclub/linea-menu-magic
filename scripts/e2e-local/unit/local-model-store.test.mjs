@@ -141,8 +141,8 @@ afterEach(() => {
 });
 
 function catalogueState() {
-  const { recipe, checkpoint, past, future, versionContext, pastVersionContexts, futureVersionContexts, checkpointVersionContext, selection, pendingLogos, flushSeq } = state();
-  return { recipe, checkpoint, past, future, versionContext, pastVersionContexts, futureVersionContexts, checkpointVersionContext, selection, pendingLogos, flushSeq };
+  const { recipe, checkpoint, past, future, versionContext, pastVersionContexts, futureVersionContexts, checkpointVersionContext, selection, multiSelection, pendingLogos, flushSeq } = state();
+  return { recipe, checkpoint, past, future, versionContext, pastVersionContexts, futureVersionContexts, checkpointVersionContext, selection, multiSelection, pendingLogos, flushSeq };
 }
 
 function populatedCatalogue() {
@@ -380,4 +380,16 @@ test("blob URLs are revoked only when replaced, cleared or discarded by initiali
   state().setLocalModel({ url: "blob:local-c", name: "third.obj" });
   state().initialize(emptyRecipe(), "design:next");
   assert.deepEqual(revoked, ["blob:local-a", "blob:local-b", "blob:local-c"]);
+});
+
+test("leaving a local preview restores the catalogue multi-selection", () => {
+  populatedCatalogue();
+  state().select({ kind: "zone", id: "catalogue-zone" }, true);
+  const before = structuredClone(state().multiSelection);
+  assert.equal(before.length, 2);
+  state().setLocalModel({ url: "blob:preview", name: "test.obj" });
+  assert.deepEqual(state().multiSelection, []);
+  state().setLocalModel(null);
+  assert.deepEqual(state().multiSelection, before);
+  assert.deepEqual(state().selection, before.at(-1));
 });
