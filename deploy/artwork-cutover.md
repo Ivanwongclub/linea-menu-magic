@@ -1,10 +1,82 @@
-# Artwork cutover for WIN-CYC and the later AWS release
+# WIN-CYC ｜ AWS 遷移及驗收計劃
 
-The replacement catalogue is the verified 16 December 2026 delivery of 78 unique models. Preserve private originals byte for byte, including held items and associated materials. The customer editor intentionally exposes retrievable full-resolution position and normal data. Do not distribute the source inventory, supplier paths or originals with the site.
+**供客戶 IT、產品負責人及開發團隊審閱**　｜　2026-12-17　｜　程式基線 `Ivanwongclub/linea-menu-magic@998cd97d`　｜　待確認 AWS 環境，尚未執行
 
-1. On each target inventory the live product model paths, URL columns, alternate formats, model buckets, versioned objects, design dependencies and any CDN. Compare the actual object keys and checksums with the new private inventory. Keep the list private. Do not reuse the UAT counts as a deletion selector on AWS.
-2. Generate display data outside Git with scripts/e2e-local/calibrate/artwork/geometry.py and shells.cpp. Build the frontend, include only the generated display directory under dist/display, and exclude old models and test fixtures. Check each chunk against its SHA-256 and verify every layer range. Test anonymous rendering, direct selection and isolation. Check that the private bucket rejects anonymous reads.
-3. Switch the website and retire the legacy /models/ path. Verify the new hero, production link and editor. Roll back the frontend before deleting anything if verification fails.
-4. Record the designs affected by removing old models. Retain products, designs, drafts, customer logos and order data. Never infer a scale or attach a replacement by filename. Test clearing only matching old model paths and alternate formats in a rolled-back transaction. Recheck the inventory against concurrent edits.
-5. With authorization on the target, unlink those paths and permanently delete only the audited old objects, material sidecars and related textures via the storage provider. On AWS check S3 object versions and delete markers, invalidate the applicable CloudFront paths and verify origin and CDN. Respect retention locks. Do not erase unrelated data, source history or backups.
-6. Recount products and designs, verify old downloads fail and rerun the new catalogue checks. Never redeploy a pre-cutover image containing public samples. Record any unresolved design remapping separately.
+## 一、建議決策
+
+客戶保留 AWS 操作權。我方交付經審核的 GitHub 版本、資料移交清單及驗收程序。客戶 IT 透過現有流水線或 AWS CodePipeline 在自己的帳戶執行。首次搬遷及舊檔銷毀分開審批。日後一般上載由 CMS 處理，無須改程式或重新部署。
+
+| 路徑 | 交付方式 | 客戶控制點 |
+| --- | --- | --- |
+| 程式 | GitHub 指定提交 → 客戶建置 → 前端、背景服務、資料庫變更 | IT 驗證來源、固定 SHA、測試、批核正式環境 |
+| 私人資料 | 我方核對原檔 → 客戶私人接收區 → 私人原檔庫及 CMS 索引 | IT 簽發短效上載連結或自行接收，核對後發回收據 |
+| 公開展示 | 已驗證的顯示包 → AWS 測試站 → 正式圖鑑及 Editor | 產品負責人確認 78 款及精度，IT 控制切換與快取 |
+| 舊資料 | AWS 唯讀盤點 → 設計對照 → 下架 → 獨立核准刪除 | IT 按精確清單執行並提供刪除及例外報告 |
+
+## 二、請客戶 IT 回覆
+
+可直接填寫以下清單。只需提供架構、負責人及非敏感設定。請勿傳送密碼、私鑰、永久金鑰或含機密的設定檔。
+
+- [ ] **部署來源**　正式 repo、分支、現有 CI/CD 名稱及觸發條件。現時推送 main 會否直接上線？能否由客戶審核 PR 或匯入指定提交？誰批准發版？
+- [ ] **主機**　AWS 區域、測試及正式網址、EC2／ECS／其他平台、容器架構、反向代理、CDN、可用空間及網絡限制。能否運行持續工作的私有容器？
+- [ ] **資料庫與登入**　現有 PostgreSQL、Supabase Auth、PostgREST、Storage 版本及託管方式、已套用遷移清單。誰可建立受限角色及 RLS 政策？可否提供脫敏測試環境和最近還原演練結果？
+- [ ] **原檔接收**　由 IT 提供私人入口、短效上載連結或由 IT 主動接收？請確認容量、加密、每檔限制、校驗方式、移交期限、備份及保留政策。簽名連結只經雙方指定的安全渠道傳送。
+- [ ] **權限與測試**　指定 CMS 上載／覆核人員、測試會員及無權限帳戶。確認原檔與工廠資料只限獲授權人員，以及是否同意公開完整精度的可提取顯示幾何。
+- [ ] **舊檔與設計**　提供舊儲存位置、版本控制、複寫、Object Lock、CDN 及備份期限。指定產品負責人審核對照表，決定無替代模型的設計是否必須繼續可編輯。
+- [ ] **切換**　指定維護時段、可接受停機及資料損失上限、回復決策人、刪除批准人、當值及日後維護人員。確認如何交付遮蔽敏感資料的驗收記錄。
+
+## 三、GitHub 如何部署至 AWS
+
+**現況**　基線沒有 GitHub Actions workflow。[現行部署說明](README.md) 的 make update-frontend 只更新前端。外部流水線仍可能存在，須由 IT 確認。未確認觸發規則前不以推送測試正式環境。
+
+1. **首選由 AWS 拉取**　沿用客戶現有 CI/CD。若沒有，IT 可建立 [AWS CodePipeline GitHub 連線](https://docs.aws.amazon.com/codepipeline/latest/userguide/connections-github.html)，由有權的 GitHub 管理員授權指定 repo。若外部 repo 不適合直接連接，先由客戶將核准提交匯入自有 repo。只接受指定來源，核對完整提交雜湊，禁止未審 PR 取得正式權限。
+2. **可選 GitHub Actions**　IT 設定 [GitHub OIDC 與 AWS IAM](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)，按實際 claims 限定 audience、repo、受保護環境及分支。正式環境須審批。工作只可啟動指定部署，移交原檔、資料庫管理及永久刪除使用不同身分。不要向外部開發者提供 AWS 管理員帳戶。
+3. **不允許連線時**　IT 於內部拉取核准提交或校驗交付包，按相同步驟手動執行。若只有靜態網頁託管，須先另備 API、資料庫、私人儲存及背景服務。
+4. **一次建置，逐級發布**　執行 npm ci、TypeScript、單元測試及正式建置。分別產生前端和 worker 映像，記錄 digest、SQL 檔雜湊及展示包版本。測試環境通過後由 IT 批准同一組資產進入正式環境。建置不得讀取私人模型、正式資料庫憑證或舊樣辦。
+
+### 上線前需要開發及配置的部分
+
+- [建置腳本](artwork/build-images.sh) 目前會從 wincyc1 舊容器複製 display 及沿用原映像。AWS 需改用乾淨基底、指定展示包、可配置的站點及網絡，避免把舊檔留在容器底層。每次重建均需檢查展示包存在，不可依賴舊主機。
+- [背景服務](artwork/worker.ts) 使用內網 rest、storage 名稱及受限 winc_converter 身分。[啟動腳本](artwork/start-worker.sh) 使用 UAT 容器名及一年期憑證。AWS 須改接實際內網端點，由 IT 管理簽發、輪替及失效告警。服務不開公開入口，不能發布、刪除或管理帳戶。監察排隊時間、失敗、超時、記憶體、重啟及儲存量。用最大模型實測配置。
+- 先比對 [資料庫遷移](../supabase/migrations/) 歷史及前置依賴，再按次序處理缺少的規則、原檔、私有圖鑑、產品關聯、加工設定、發布及佇列。由客戶 DBA 審查保留角色授權及 Storage 政策。若託管平台不允許自訂角色或 Storage 政策，須先改用受限後端介面並測試。不得重建正式資料庫或整庫覆蓋客戶資料。
+- 首批 78 款來自靜態清單，新上載來自資料庫。先保留既有 ID 和 key。若要求首批亦可在發布中心逐款換版或下架，須補做基線匯入、統一版本對照及下架過濾，驗證舊 ID 不會重新出現。禁止直接重傳 78 款生成重複編號。
+
+## 四、78 款 Artwork 移交
+
+| 核對項目 | 已核對的來源基線 | AWS 驗收要求 |
+| --- | --- | --- |
+| 原始交付 | 原封 ZIP 共 2,998,052,702 bytes。外層 139 份模型記錄，內層另有 2 份 GLB 及材質 | 保存封存包、附件、重複來源路徑及待核狀態。#029、#076 來自內層 |
+| 唯一模型 | 78 組完整 SHA-256 與私人圖鑑一致，合共 1,390,138,637 bytes，與 Live 78 個 key 對應 | 逐一讀回比對完整 SHA-256、長度和來源對照。短 key 只作索引 |
+| 大型模型 | #066 為 439,118,234 bytes，#067 為 168,825,284 bytes | 超過現有 CMS 每檔 100 MiB 上限，走受控大檔匯入。不得減面 |
+| 公開展示 | /display/index.json、228 個相異幾何分塊、27,558,797 個三角面、21,758 個圖層項目 | 取自受控來源，逐塊核對壓縮檔 SHA-256、順序、圖層面數及原有 ID。CDN 不得自動解壓或改寫 .gz |
+| 預覽 | repo 內 780 張 artwork-cards，78 款 × 10 Finish | 檢查全部實際圖像、載入及切換，避免只顯示通用替代圖 |
+
+**私人傳送**　IT 建立隔離的私人接收區，停用公開存取，限制至指定路徑及期限。可用 [S3 預簽 PUT](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) 加 SHA-256 校驗、每檔新鍵、上載後重新讀取核實。連結有效期內可能重用，不能視為一次性。傳送清單、簽名網址及私人圖鑑不可進入 Git、Actions 日誌或公開展示包。收據確認後撤銷臨時權限，按核准期限清理中轉副本。
+
+**入庫**　S3 接收不等於完成 CMS 入庫。現有程式使用 Supabase Storage。由 IT 在內網透過支援的 Storage API 及受控匯入工具寫入私人庫，還原索引、工廠子分類、審核及產品關聯。預先處理大檔限制、代理、超時及容量。比對 UAT 既有 68 筆入庫紀錄與其餘來源，逐款查核，不能以紀錄數推論缺檔。先試一小批，包括兩個大檔及內層 GLB，成功才匯入餘款。匯入須可重跑、跳過已核實項目，避免觸發重複佇列。
+
+**交付邊界**　外部訪客可擷取完整精度顯示幾何。若客戶要求幾何也須保密，須先改為受權限控制的閱覽方式。公開頁面及 API 不得傳出工廠、原始檔名、私人路徑或原始檔。
+
+## 五、保留客戶設計及徹底清除舊檔
+
+1. **先保護資料**　IT 盤點 AWS 實際產品、舊模型各格式、圖片、材質、貼圖、網址、版本及各儲存位置。另記錄客戶、訂單、設計、草稿、歷史版本、分享權限、Logo 及其引用。核實完整備份可還原，演練後再切換。不能用 wincyc1 數量或 MO 字首作 AWS 刪除條件。
+2. **逐份設計分流**　相同內容以雜湊及實際渲染驗證。不同幾何須經產品負責人確認替代款，建立新版本並保留原記錄，核對比例、方向、圖層、文字、Logo、Zone、Finish、預覽及匯出。無法對應時，若仍須可編輯，暫停該檔銷毀。若客戶書面接受只留記錄，保存配方、關聯及獲准保留的客戶成品預覽，列明無法再編輯的設計。不得憑檔名自動重綁。
+3. **先下架**　凍結相關寫入或同步最後差異，重新核對清單。在可回滾交易試行解除指定產品舊檔連結，保留外鍵和設計資料。切換圖鑑、Editor、預覽及產品頁，停用舊下載路徑和舊發布包，禁止公開存取。核對源站、CDN 及舊直連。
+4. **再銷毀**　IT 出具精確刪除清單及保留清單，包含位置、版本 ID、雜湊、引用數和排除理由。客戶簽批後另行執行，若內容或引用有變立即跳過。共用檔先拆分保留依賴。Supabase 物件經 Storage API 刪除。S3 須列舉並清除獲准的[所有舊版本和刪除標記](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DeletingObjectVersions.html)，同步追查副本、主機掛載、舊建置、映像、測試區及暫存，再作 [CloudFront 失效處理](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Invalidation.html)。
+5. **列明例外**　遇到 [Object Lock 或法律保留](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html) 不繞過限制。Git 歷史、保留期內備份及已下載的外部副本不在本次線上銷毀保證內。列出仍存在的副本、負責人和到期處理日期。備份還原先隔離並重套清理名單，避免舊款復活。
+
+## 六、切換與驗收簽署
+
+| 關卡 | 通過條件 | 負責人 |
+| --- | --- | --- |
+| 測試環境 | 來源雜湊、備份還原、遷移及權限負面測試通過。未登入及普通會員不得讀原檔、工廠或待審資料 | IT、DBA |
+| 內容 | 私人原檔 78/78、相異分塊 228/228、縮圖 780/780，無重複、無減面。逐款驗證載入、圖層可視及選取、Finish 及安全排字，記錄例外 | 我方、客戶設計師 |
+| CMS | 以自製批次完成上載、關頁續跑、分類、試排、人工覆核、發布、換版、舊設計重開、下架及測試清理 | CMS 管理員 |
+| 客戶資料 | 設計 ID、版本、擁有者、分享、附件及訂單前後對帳，逐份驗證受影響設計，未解決事項有書面決定 | 客戶產品負責人 |
+| 正式切換前最後一步 | 按[投產前效能計劃](../docs/project/WIN-CYC-MASTER-ENHANCEMENT-PLAN.md#26-final-pre-production-review)進行多人同時開啟大型模型及背景上載測試，按雙方商定門檻判定 | IT、我方 |
+| 正式驗收 | 核對新網址、權限、佇列、設計儲存、匯出、監控及告警。客戶確認後結束回滾觀察期，另批舊檔銷毀 | IT、客戶負責人 |
+| 結案 | 舊公開清單為零，源站與快取無法取得舊檔，儲存清單核實無未授權殘留。交付版本、校驗、設計差異、刪除回執及例外表 | IT 簽署 |
+
+**停止及回復**　若原檔外洩、校驗失敗、設計遺失或關鍵流程失效，立即停發、停寫及暫停 worker。切回已驗證且不含舊樣辦的安全版本或維護頁，保留新增設計及待處理任務。由 DBA 先在隔離環境還原及對帳，避免整庫覆蓋。永久銷毀後不可依賴舊原檔回滾。
+
+**日後營運**　一般支援格式及容量內的新款依 CMS 流程處理。工廠加工規格未確認前，試排只供設計參考。大檔或不支援格式由 IT 走例外流程，直至大檔功能完成。若客戶不提供任何授權部署途徑，交付止於 GitHub 版本與私人移交包，AWS 上線及銷毀狀態須由客戶 IT 確認。
