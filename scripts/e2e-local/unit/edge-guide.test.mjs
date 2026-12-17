@@ -42,3 +42,28 @@ test("polygon denial overrides full permission and rejects crossings",()=>{
   polygon.points=[[0,0],[1,1],[0,1],[1,0]];
   assert.equal(rulesSchema.safeParse(rules).success,false);
 });
+
+import {PlaneGeometry,RingGeometry} from "three";
+import {fitLayer} from "../../../src/features/editor/lib/faceSafety.ts";
+test("Smart Layout confines the whole line to the requested visible part",()=>{
+  const map=analyseFace([new PlaneGeometry(10,10).translate(-6,0,0),new PlaneGeometry(10,10).translate(6,0,0)],24);
+  const text=newTextLayer("p",24,"WINC");
+  text.placement.targetPart=1;
+  const fit=fitLayer(map,text,font,.5,1,1,true);
+  assert.ok(fit);
+  assert.equal(fitsFace(map,fit,font,.5,1),true);
+  assert.equal(fitsFace(map,fit,font,.5,0),false);
+  assert.equal(fitLayer(map,text,font,.5,1,2,true),null);
+  assert.equal(normalizeRecipe(JSON.parse(JSON.stringify({...emptyRecipe(),layers:[fit]}))).layers[0].placement.targetPart,1);
+  assert.ok(fit.style.text_size_mm>=1);
+});
+test("shallow ridges retain clearance while deep grooves and through holes remain excluded",()=>{
+  function clearance(depth){
+    const g=new PlaneGeometry(24,24,380,1);
+    for(const i of [190,571])g.attributes.position.setZ(i,-depth);
+    return analyseFace([g],24).cells[192*384+192];
+  }
+  assert.ok(clearance(.15)>10);
+  assert.equal(clearance(1),0);
+  assert.equal(analyseFace([new RingGeometry(5,10,60)],24).cells[192*384+192],0);
+});

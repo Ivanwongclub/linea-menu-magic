@@ -21,6 +21,7 @@ export type TextDirection = "cw" | "ccw";
 /** One placement shape for every layer kind; a logo uses `centre_mm`, `rotation_deg` and `conform` only. */
 export interface LayerPlacement {
   layout: TextLayout;
+  targetPart?: number;
   edge?: {x:number;y:number;angle:number}[];
   centre_mm: { x: number; y: number };
   /** Straight only. */

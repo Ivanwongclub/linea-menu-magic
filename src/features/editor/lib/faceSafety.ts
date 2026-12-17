@@ -23,6 +23,19 @@ export function analyseFace(parts: BufferGeometry[], extent: number, exclusions:
       }
     }
   }
+  // Permit a shallow local ridge only where the surrounding surface stays
+  // continuous. Never interpolate across missing samples, seams or deep cuts.
+  function shallow(k:number,step:number){
+    const a=k-2*step,b=k+3*step;
+    if(a<0||b<0||a>=owner.length||b>=owner.length)return false;
+    let lo=Infinity,hi=-Infinity;
+    for(let t=-2;t<=3;t++){
+      const j=k+t*step;
+      if(owner[j]!==owner[k])return false;
+      lo=Math.min(lo,depth[j]);hi=Math.max(hi,depth[j]);
+    }
+    return hi-lo<=Math.min(2.5,scale*.16) && Math.abs(depth[b]-depth[a])<1;
+  }
   // Erode across boundaries, part seams, depth steps and steep slopes.
   // Distances use a conservative square neighbourhood in projected mm.
   const cells = new Uint16Array(N * N);
@@ -31,7 +44,7 @@ export function analyseFace(parts: BufferGeometry[], extent: number, exclusions:
     if (owner[k] < 0) continue;
     cells[k] = N;
     for (const j of [k - N, k + N, k - 1, k + 1]) {
-      if (owner[k] !== owner[j] || Math.abs(depth[k] - depth[j]) > 1) cells[k] = 0;
+      if (owner[k] !== owner[j] || (Math.abs(depth[k] - depth[j]) > 1 && !shallow(k,j-k))) cells[k] = 0;
     }
   }
   for (const d of [1, -1]) {
@@ -68,13 +81,13 @@ export function fitsFace(map: FaceMap, layer: Layer, font?: Font, margin = MIN_E
   return boxesFit(map, placementBoxes(layer, font), margin, target);
 }
 
-function boxesFit(map: FaceMap, boxes: ReturnType<typeof placementBoxes>, margin: number, target?: number) {
+function boxesFit(map: FaceMap, boxes: ReturnType<typeof placementBoxes>, margin: number, target?: number, dxMm=0, dyMm=0) {
   if (!boxes.length) return null;
   const { scale, cells, owner } = map;
   let part = target;
   for (const box of boxes) {
     const c = Math.cos(box.angle), s = Math.sin(box.angle);
-    const x = mid + box.x * scale, y = mid + box.y * scale;
+    const x = mid + (box.x+dxMm) * scale, y = mid + (box.y+dyMm) * scale;
     const w = box.w * scale / 2, h = box.h * scale / 2;
     const dx = Math.abs(c)*w + Math.abs(s)*h, dy = Math.abs(s)*w + Math.abs(c)*h;
     if (!(x >= dx && y >= dy && x + dx < N && y + dy < N)) return false;
@@ -115,12 +128,13 @@ export function suggestCentre(map: FaceMap, layer: Layer, font?: Font, margin = 
 
 // Explicit Find fit only. Test native font outlines, not proxy canvas text.
 // Preserve size first, then try smaller settings down to the released floor.
-export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, margin: number, minimum: number, target?: number) {
+export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, margin: number, minimum: number, target?: number, smart=false) {
   const size = layer.kind === "logo" ? layer.content.width_mm : layer.style.text_size_mm;
   const floor = layer.kind === "logo" ? Math.min(size,Math.max(.1,map.size/map.scale*.025)) : minimum;
   if (!(size>0) || (layer.kind==="text" && (!font || !layer.content.value.trim()))) return null;
   const positions = [];
-  for (let y=2;y<N;y+=5) for(let x=2;x<N;x+=5) {
+  const stride=smart?3:5;
+  for (let y=2;y<N;y+=stride) for(let x=2;x<N;x+=stride) {
     const k=y*N+x;
     if (map.cells[k] > margin*map.scale && (target===undefined || map.owner[k]===target))
       positions.push({x:(x-mid)/map.scale,y:(y-mid)/map.scale, score:map.cells[k]-.16*Math.hypot(x-mid,y-mid)});
@@ -134,13 +148,22 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
       : {...layer,content:{...layer.content,width_mm:n}};
     const radius=N/map.scale*.34;
     const paths:Layer["placement"][]=[{...layer.placement,edge:undefined}];
+    if(smart && scaled.kind==="text"){
+      const edge=fitEdge(map,scaled,font,margin,target);
+      if(edge)return edge;
+    }
     if(layer.kind==="text") {
-      for (const rotation_deg of [0,45,-45,90])
+      for (const rotation_deg of (smart?[0,45,-45,90,15,-15,30,-30,60,-60,75,-75]:[0,45,-45,90]))
         paths.push({...layer.placement,edge:undefined,layout:"straight",rotation_deg});
+      for(const radius_mm of (smart?[radius,N/map.scale*.42,N/map.scale*.23]:[radius]))
       for(const arc_position_deg of [0,180,90,270])
         paths.push({...layer.placement,edge:undefined,layout:"circle",arc_position_deg,radius_mm:radius,direction:arc_position_deg===180?"ccw":"cw"});
     }
     for(const placement of paths) {
+      if(smart && scaled.kind==="text" && placement.layout==="circle"){
+        const glyphs=layoutText(font!.data as unknown as TypefaceMetrics,{...scaled,placement});
+        if(glyphs.reduce((l,g)=>l+g.advanceMm,0)+Math.max(0,glyphs.length-1)*scaled.style.letter_spacing_mm>Math.PI*placement.radius_mm)continue;
+      }
       const candidate={...scaled,placement:{...placement,centre_mm:{x:0,y:0}}};
       const boxes=placementBoxes(candidate,font);
       if(!boxes.length) continue;
@@ -148,7 +171,7 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
       const cy=boxes.reduce((s,b)=>s+b.y,0)/boxes.length;
       for (const {x,y} of positions) {
         const dx=x-cx,dy=y-cy;
-        if (boxesFit(map,boxes.map(b=>({...b,x:b.x+dx,y:b.y+dy})),margin,target))
+        if (boxesFit(map,boxes,margin,target,dx,dy))
           return {...candidate,placement:{...placement,centre_mm:{x:dx,y:dy}}};
       }
     }
