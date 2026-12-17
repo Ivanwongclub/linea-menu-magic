@@ -4,7 +4,7 @@
 
 ## 一、建議決策
 
-客戶保留 AWS 操作權。我方交付經審核的 GitHub 版本、資料移交清單及驗收程序。客戶 IT 透過現有流水線或 AWS CodePipeline 在自己的帳戶執行。首次搬遷及舊檔銷毀分開審批。日後一般上載由 CMS 處理，無須改程式或重新部署。
+客戶保留 AWS 操作權。我方交付經審核的 GitHub 版本、資料移交清單及驗收程序。客戶 IT 沿用手動部署，可透過現有 SSH 登入自己的 AWS 主機執行。首次搬遷及舊檔銷毀分開審批。日後一般上載由 CMS 處理，無須改程式或重新部署。
 
 | 路徑 | 交付方式 | 客戶控制點 |
 | --- | --- | --- |
@@ -17,7 +17,7 @@
 
 可直接填寫以下清單。只需提供架構、負責人及非敏感設定。請勿傳送密碼、私鑰、永久金鑰或含機密的設定檔。
 
-- [ ] **部署來源**　正式 repo、分支、現有 CI/CD 名稱及觸發條件。現時推送 main 會否直接上線？能否由客戶審核 PR 或匯入指定提交？誰批准發版？
+- [ ] **部署來源**　正式 repo、分支、現有手動部署步驟、主機專案目錄及發布指令。能否由客戶審核 PR 或匯入指定提交？誰批准發版？
 - [ ] **主機**　AWS 區域、測試及正式網址、EC2／ECS／其他平台、容器架構、反向代理、CDN、可用空間及網絡限制。能否運行持續工作的私有容器？
 - [ ] **資料庫與登入**　現有 PostgreSQL、Supabase Auth、PostgREST、Storage 版本及託管方式、已套用遷移清單。誰可建立受限角色及 RLS 政策？可否提供脫敏測試環境和最近還原演練結果？
 - [ ] **原檔接收**　由 IT 提供私人入口、短效上載連結或由 IT 主動接收？請確認容量、加密、每檔限制、校驗方式、移交期限、備份及保留政策。簽名連結只經雙方指定的安全渠道傳送。
@@ -27,11 +27,20 @@
 
 ## 三、GitHub 如何部署至 AWS
 
-**現況**　基線沒有 GitHub Actions workflow。[現行部署說明](README.md) 的 make update-frontend 只更新前端。外部流水線仍可能存在，須由 IT 確認。未確認觸發規則前不以推送測試正式環境。
+**現況**　客戶未有 CI/CD，無須啟用 GitHub Actions。現有 make update-frontend 只更新前端。make deploy 包含映像清理及網址改寫，不應直接用於客戶環境。
 
-1. **首選由 AWS 拉取**　沿用客戶現有 CI/CD。若沒有，IT 可建立 [AWS CodePipeline GitHub 連線](https://docs.aws.amazon.com/codepipeline/latest/userguide/connections-github.html)，由有權的 GitHub 管理員授權指定 repo。若外部 repo 不適合直接連接，先由客戶將核准提交匯入自有 repo。只接受指定來源，核對完整提交雜湊，禁止未審 PR 取得正式權限。
-2. **可選 GitHub Actions**　IT 設定 [GitHub OIDC 與 AWS IAM](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)，按實際 claims 限定 audience、repo、受保護環境及分支。正式環境須審批。工作只可啟動指定部署，移交原檔、資料庫管理及永久刪除使用不同身分。不要向外部開發者提供 AWS 管理員帳戶。
-3. **不允許連線時**　IT 於內部拉取核准提交或校驗交付包，按相同步驟手動執行。若只有靜態網頁託管，須先另備 API、資料庫、私人儲存及背景服務。
+1. **只讀檢查**　客戶 IT 在自己的電腦使用 [SSH 腳本](scripts/winc-ssh.sh)。請先獨立核實主機指紋，使用已配置的 SSH 別名、最小權限帳戶及實際目錄。預設只查看主機架構、工作目錄所在磁碟、Git 版本、Docker 及配置檔是否存在。這不能代替資料庫、私有儲存卷或網站檢查。
+2. **準備版本**　確認 Linux 主機有 Bash、Git、GNU coreutils 及可讀取客戶 origin 的本機授權。先在測試站使用客戶 main 的完整核准提交 SHA。腳本從伺服器上的 origin 取回指定提交，在家目錄的 .winc-releases 下建立獨立程式副本，排除正式環境設定及私鑰。核對其來源、內容、存取權和網站根目錄隔離。主機不能讀 Git 時，改由 IT 透過既有安全渠道接收已核准部署包。
+3. **正式執行**　IT 可沿用現有手動發布程序。另可由 IT 設置獨立的 /usr/local/libexec/winc-deploy 執行檔，依次接收 source 絕對路徑及 SHA。該檔由 IT 控制，須重新校驗版本及內容、確認目標環境、建立備份、處理下列建置與驗收、失敗時停止並回復。SSH 腳本不提權，缺少此檔時 deploy 會拒絕切換。不得將傳入目錄的程式直接以 root 執行。大型原檔搬遷及永久刪除必須另行批准。
+
+以下代號只供示例。先執行第一行；第二及第三行只供 IT 分階段使用。
+
+```bash
+bash winc-ssh.sh client-staging /srv/winc
+bash winc-ssh.sh client-staging /srv/winc stage "$APPROVED_SHA"
+bash winc-ssh.sh client-staging /srv/winc deploy "$APPROVED_SHA"
+```
+
 4. **一次建置，逐級發布**　執行 npm ci、TypeScript、單元測試及正式建置。分別產生前端和 worker 映像，記錄 digest、SQL 檔雜湊及展示包版本。測試環境通過後由 IT 批准同一組資產進入正式環境。建置不得讀取私人模型、正式資料庫憑證或舊樣辦。
 
 ### 上線前需要開發及配置的部分
