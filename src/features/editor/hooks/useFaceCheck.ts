@@ -1,4 +1,5 @@
-import { faces, type LayoutFace } from "../lib/layoutFaces";
+import {trialFit} from "../lib/layoutTrials";
+import { fitFaces, type LayoutFace } from "../lib/layoutFaces";
 import { operation, restrictFace, type Rules } from "../lib/processingRules";
 import { buttonKeepOuts, type placementFixture } from "../lib/placementFixtures";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
@@ -69,7 +70,7 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
     const part=(layer:Layer)=>target??layer.placement.targetPart;
     const masks = new Map<string,ReturnType<typeof analyseFace>>();
     const permitted=(l:Layer)=>!l.placement.face||l.placement.face==="front"||
-      (multiFace && !fixture && faces.includes(l.placement.face) && l.kind==="text" &&
+      (multiFace && !fixture && fitFaces.includes(l.placement.face) && l.kind==="text" &&
        l.placement.surfaceFit && l.placement.conform && layerRelief(l).type==="emboss");
     const face = (layer:Layer) => {
       const raised=layer.kind==="text" && layer.placement.surfaceFit && layer.placement.conform && layerRelief(layer).type==="emboss";
@@ -89,25 +90,16 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
     useEditorStore.setState({ faceCheck,
       guide:layer=>({map:face(layer),margin:rules?.margin??.5,target:part(layer),boxes:placementBoxes(layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined)}),
       traceEdge:layer=>layer.kind==="text"&&!tooSmall(layer)?(fitEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer)) ?? fitSideEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer))):null,
-      // A size hint never mutates a product or loosens an authored mask.
-      sizeHint:layer=>{
-        if(!multiFace||!permitted(layer)||layer.kind!=="text"||fixture)return;
-        const map=getMap(layer.placement.face);
-        const minimum=rules?.minText??1;
-        const probe={...layer,style:{...layer.style,text_size_mm:minimum}};
-        for(const factor of [1.16,1.32,1.5,2]){
-          const size=Math.ceil(extent*factor);
-          if(size>500)return;
-          const enlarged=clearance({...map,scale:map.scale*extent/size},true);
-          if(fitLayer(enlarged,probe,fonts[layer.content.font.key],rules?.margin??.5,minimum,part(layer),true))return size;
-        }
+      trialFit:(layer,size)=>{
+        if(!multiFace || fixture || !permitted(layer) || layer.kind!=="text")return null;
+        return trialFit(getMap(layer.placement.face),layer,fonts[layer.content.font.key],rules,extent,size,part(layer));
       },
       fitArtwork: (layer,smart,choices) =>
       fitLayer(face(layer),layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined,rules?.margin??.5,rules?.minText??1,part(layer),smart,choices),
       suggestPlacement: layer => tooSmall(layer)?null:
       suggestCentre(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, part(layer)) });
     return () => {
-      if (useEditorStore.getState().faceCheck === faceCheck) useEditorStore.setState({ faceCheck: null, guide:null,sizeHint:null,traceEdge:null,fitArtwork:null, suggestPlacement: null, faceBlocked: false });
+      if (useEditorStore.getState().faceCheck === faceCheck) useEditorStore.setState({ faceCheck: null, guide:null,trialFit:null,traceEdge:null,fitArtwork:null, suggestPlacement: null, faceBlocked: false });
     };
   }, [analysis, fonts, rules,multiFace,fixture,extent]);
   return analysis?.getMap;

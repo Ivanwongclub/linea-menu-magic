@@ -555,7 +555,8 @@ export function EditorViewport({
   // Anchor the tray opposite the actual glyphs in the front view.
   const textBounds = selectedLayer?.placement.surfaceFit ? textReport?.layerBoxes.get(selectedLayer.id) : undefined;
   const handleDepth=selectedLayer?.placement.face && selectedLayer.placement.face!=="front" && textBounds
-    ? Math.max(...[textBounds.min,textBounds.max].map(v=>toFace(v.clone(),selectedLayer.placement.face).z))
+    ? Math.max(...cornersOf({minX:textBounds.min.x,maxX:textBounds.max.x,minY:textBounds.min.y,maxY:textBounds.max.y,
+      minZ:textBounds.min.z,maxZ:textBounds.max.z}).map(v=>toFace(v,selectedLayer.placement.face).z))
     : faceZ;
   const trayAbove = display && textBounds && textBounds.min.y + textBounds.max.y < 0;
   const selectedRelief = textReport?.reliefs.find((r) => r.layerId === selectedLayerId) ?? null;

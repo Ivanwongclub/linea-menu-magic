@@ -1,4 +1,4 @@
-import {toModel,faceAngle,type LayoutFace} from "../../lib/layoutFaces";
+import {toModel,faceAngle,facePitch,type LayoutFace} from "../../lib/layoutFaces";
 import { drape, surfaceZ } from "../../lib/surfaceText";
 import type { FaceMap } from "../../lib/faceSafety";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -688,6 +688,7 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
         holder.quaternion.copy(spin);
         if(layer.placement.face && layer.placement.surfaceFit){
           toModel(holder.position,layer.placement.face);
+          holder.rotateOnWorldAxis(new THREE.Vector3(1,0,0),facePitch(layer.placement.face));
           holder.rotateOnWorldAxis(new THREE.Vector3(0,1,0),faceAngle(layer.placement.face));
         }
         holder.userData = { layerId: layer.id, index: placed.index, char, conformed };

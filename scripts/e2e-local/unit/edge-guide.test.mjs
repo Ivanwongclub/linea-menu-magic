@@ -210,3 +210,49 @@ test("recommendations balance legibility and letter height without changing text
   assert.deepEqual(rankLayouts(list).map(l=>l.style.text_size_mm),[2,1,1.1]);
   assert.ok(list.every(l=>l.content.value==="WINC"));
 });
+
+import {trialFit,trialOrder} from "../../../src/features/editor/lib/layoutTrials.ts";
+import {slopes} from "../../../src/features/editor/lib/layoutFaces.ts";
+
+test("trial search finishes the current size before proposing a resize",()=>{
+  const trials=Array.from(trialOrder(24,"left","WINC"));
+  assert.deepEqual(trials[0],{size:24,face:"left",twoRows:false});
+  const larger=trials.findIndex(t=>t.size>24);
+  assert.equal(larger,16);
+  assert.equal(trials[larger].size,25);
+  assert.ok(trials.slice(larger).every(t=>t.size>24));
+  assert.equal([...trialOrder(24,"front"," ")].length,0);
+  assert.ok([...trialOrder(499,"front","W")].every(t=>!t.twoRows && t.size<=500));
+});
+
+test("sloped frames preserve handedness, depth and original vertices",()=>{
+  const g=new PlaneGeometry(14,10).translate(0,0,2);
+  const snapshot=g.attributes.position.array.slice();
+  for(const side of slopes){
+    const normal=toModel(new Vector3(0,0,1),side);
+    const right=toModel(new Vector3(1,0,0),side);
+    const up=toModel(new Vector3(0,1,0),side);
+    assert.ok(right.cross(up).distanceTo(normal)<1e-7);
+    assert.ok(toFace(normal.clone(),side).distanceTo(new Vector3(0,0,1))<1e-7);
+    const map=analyseFace([g],24,[],undefined,side);
+    assert.ok(Math.abs(surfaceZ(map,0,0,-100)-2/normal.z)<.01);
+  }
+  assert.deepEqual(g.attributes.position.array,snapshot);
+});
+
+test("size proposals preserve owners, process rules and the original recipe",()=>{
+  const map=analyseFace([new PlaneGeometry(4,2)],24);
+  const l=newTextLayer("trial",24,"WINC");
+  const before=JSON.stringify(l);
+  const rules={...template("full"),minText:1};
+  const fit=trialFit(map,l,font,rules,24,48,0);
+  assert.ok(fit);
+  assert.equal(fit.style.text_size_mm,1);
+  assert.ok(fitsFace(analyseFace([new PlaneGeometry(8,4)],48),fit,font,.5,0));
+  assert.equal(trialFit(map,l,font,rules,24,48,1),null);
+  assert.equal(trialFit(map,l,font,{...rules,margin:2},24,48,0),null);
+  assert.equal(trialFit(map,l,font,{...rules,minText:5},24,48,0),null);
+  assert.equal(trialFit(map,l,font,{...rules,areas:[]},24,48,0),null);
+  assert.equal(trialFit(map,l,font,rules,24,501,0),null);
+  assert.equal(JSON.stringify(l),before);
+});

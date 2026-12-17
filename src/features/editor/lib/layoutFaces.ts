@@ -2,17 +2,29 @@ import {Vector3} from "three";
 import type {Layer} from "./recipe.ts";
 
 export const faces=["front","back","left","right"] as const;
-export type LayoutFace=typeof faces[number];
+export const slopes=["upperRight","upperLeft","lowerRight","lowerLeft"] as const;
+export const fitFaces=[...faces,...slopes];
+export type LayoutFace=typeof fitFaces[number];
+const tilt=5*Math.PI/180;
+const across=new Vector3(1,0,0);
+export function facePitch(face?:LayoutFace){
+  return face==="upperRight"||face==="upperLeft" ? -tilt :
+    face==="lowerRight"||face==="lowerLeft" ? tilt : 0;
+}
 const up=new Vector3(0,1,0);
 
 export function faceAngle(face?:LayoutFace) {
+  if(face==="upperLeft"||face==="lowerLeft")return -tilt;
+  if(face==="upperRight"||face==="lowerRight")return tilt;
   return face==="back"?Math.PI:face==="right"?Math.PI/2:face==="left"?-Math.PI/2:0;
 }
 export function toModel(v:Vector3,face?:LayoutFace){
+  if(facePitch(face))v.applyAxisAngle(across,facePitch(face));
   return v.applyAxisAngle(up,faceAngle(face));
 }
 export function toFace(v:Vector3,face?:LayoutFace){
-  return v.applyAxisAngle(up,-faceAngle(face));
+  v.applyAxisAngle(up,-faceAngle(face));
+  return facePitch(face)?v.applyAxisAngle(across,-facePitch(face)):v;
 }
 
 // Prefer larger letters, then a baseline closer to horizontal. Keep the

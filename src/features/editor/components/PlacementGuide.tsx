@@ -1,3 +1,4 @@
+import { trialOrder } from "../lib/layoutTrials";
 import { Vector3 } from "three";
 import { faces, rankLayouts, toFace, type LayoutFace } from "../lib/layoutFaces";
 import { lineBreak } from "../lib/textLayout";
@@ -24,13 +25,52 @@ export function PlacementGuide({layer,en,groups,front,eye,multiFace}:{multiFace:
   },[layer]);
   useEffect(()=>{choose(layer.placement.targetPart)},[layer.placement.targetPart]);
   const [view,setView]=useState<LayoutFace>(layer.placement.face??"front");
-  const [hint,setHint]=useState<number>();
+  const extent=useEditorStore(s=>s.modelSizeMm);
+  const [hint,setHint]=useState<{size:number;fit:Layer}>();
+  const [progress,setProgress]=useState("");
+  const generation=useRef(0);
+  const pending=useRef<{size:number;fit:Layer;before:typeof guide;source:Layer}|null>(null);
+  const labels={
+    upperRight:en?"Front ↗ 5°":"正面 ↗ 5°",upperLeft:en?"Front ↖ 5°":"正面 ↖ 5°",
+    lowerRight:en?"Front ↘ 5°":"正面 ↘ 5°",lowerLeft:en?"Front ↙ 5°":"正面 ↙ 5°",
+    front:en?"Front":"正面",back:en?"Back":"背面",left:en?"Left":"左側",right:en?"Right":"右側"};
+  const stop=()=>{generation.current++;setProgress("");};
+  useEffect(()=>{
+    setProgress("");setHint(undefined);
+    return ()=>{generation.current++;};
+  },[guide,layer,choice,view,extent]);
   const directional=multiFace && layer.kind==="text" && layerRelief(layer).type==="emboss";
   useEffect(()=>{setView(layer.placement.face??"front");setHint(undefined)},[layer]);
   const face=directional?view:"front";
   const preview=face!==(layer.placement.face??"front");
   const candidate={...layer,placement:{...layer.placement,targetPart:choice,face,
     ...(directional?{surfaceFit:true,conform:true}:{})}};
+  const trialCanvas=useRef<HTMLCanvasElement>(null);
+  useEffect(()=>{
+    if(!guide || !hint || !extent || !trialCanvas.current)return;
+    const {map,boxes}=guide(hint.fit);
+    const ctx=trialCanvas.current.getContext("2d")!;
+    const n=map.size,mid=(n-1)/2,scale=map.scale*extent/hint.size;
+    trialCanvas.current.width=trialCanvas.current.height=n;
+    const image=ctx.createImageData(n,n);
+    map.owner.forEach((part,k)=>{
+      if(part>=0)image.data.set([148,121,102,255],4*((n-1-Math.floor(k/n))*n+k%n));
+    });
+    ctx.putImageData(image,0,0);
+    ctx.fillStyle="#093d38";
+    ctx.strokeStyle="white";
+    ctx.lineWidth=3;
+    for(const b of boxes){
+      ctx.save();
+      ctx.translate(mid+b.x*scale,mid-b.y*scale);
+      ctx.rotate(-b.angle);
+      ctx.beginPath();
+      ctx.rect(-b.w*scale/2,-b.h*scale/2,b.w*scale,b.h*scale);
+      ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+    }
+  },[hint,guide,extent,compact]);
   const [silhouette,setSilhouette]=useState("");
   const canvas=useRef<HTMLCanvasElement>(null);
   const data=(open||options.length)?guide?.(candidate):undefined;
@@ -63,11 +103,26 @@ export function PlacementGuide({layer,en,groups,front,eye,multiFace}:{multiFace:
     return ()=>clearInterval(timer);
   },[layer,guide,eye]);
   useEffect(()=>{setOptions([]);setResult("")},[guide]);
+  // The simulation is advisory. Validate again on the newly rendered model
+  // before applying the lettering. Ignore edits or undo during a size switch.
+  useEffect(()=>{
+    const job=pending.current;
+    if(!job || !guide || job.before===guide || !extent)return;
+    if(job.source!==layer || !directional){pending.current=null;return;}
+    if(Math.abs(job.size-extent)>.001)return;
+    pending.current=null;
+    const store=useEditorStore.getState();
+    const fit=store.faceCheck?.(job.fit)===true ? job.fit : store.fitArtwork?.(job.fit,true);
+    if(fit && store.faceCheck?.(fit)===true){
+      setOptions([fit]);
+      apply(fit,0);
+    }else setResult(en?"No fit at this size":"此尺寸未能排入");
+  },[guide,extent,layer,directional]);
   if(!guide)return null;
   const apply=(fit:Layer|undefined,index:number)=>{
     const store=useEditorStore.getState();
     if(!fit||fit.kind!=="text"||store.faceCheck?.(fit)!==true){
-      setResult(en?"No fit · try another part or shorter text":"未能排入 · 請換部件或縮短文字");
+      setResult(en?"No fit on this face":"此面未能排入");
       return;
     }
     store.beginDrag();
@@ -79,15 +134,51 @@ export function PlacementGuide({layer,en,groups,front,eye,multiFace}:{multiFace:
     requestAnimationFrame(()=>front(fit.placement.face??"front"));
     toggle(false);
   };
-  const smart=(twoRows=false)=>{
+  const explore=async()=>{
+    if(!directional || !extent || layer.kind!=="text")return;
+    const ticket=++generation.current;
+    const store=useEditorStore.getState();
+    setOptions([]);setHint(undefined);setResult("");toggle(false);
+    let last=-Infinity;
+    for(const step of trialOrder(extent,face,layer.content.value)){
+      if(performance.now()-last>28){
+        setProgress(labels[step.face]+" · "+step.size+" mm");
+        await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+        last=performance.now();
+      }
+      if(ticket!==generation.current || useEditorStore.getState().guide!==guide)return;
+      const request:Layer={...candidate,placement:{...candidate.placement,face:step.face,
+        layout:"straight",twoRows:step.twoRows||undefined,edge:undefined}};
+      const fit=step.size===extent ? store.fitArtwork?.(request,true) : store.trialFit?.(request,step.size);
+      if(!fit)continue;
+      setProgress("");
+      setHint({size:step.size,fit});
+      return;
+    }
+    setProgress("");
+    setResult(en?"No fit found · check the part or text":"未找到方案 · 請檢查部件或文字");
+  };
+  const accept=()=>{
+    if(!hint || !extent || !directional)return;
+    const store=useEditorStore.getState();
+    if(store.guide!==guide || !store.recipe.layers.includes(layer))return;
     setHint(undefined);
+    if(hint.size===extent){setOptions([hint.fit]);apply(hint.fit,0);return;}
+    store.setSizeVariantId(String(hint.size),hint.size/extent);
+    const source=useEditorStore.getState().recipe.layers.find(l=>l.id===layer.id);
+    if(source)pending.current={...hint,source,before:guide};
+  };
+  const smart=(twoRows=false)=>{
+    stop();
+    setHint(undefined);
+    const ticket=generation.current;
     setBusy(true);
     setResult("");
     setOptions([]);
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
       setBusy(false);
       const store=useEditorStore.getState();
-      if(store.guide!==guide || !store.recipe.layers.includes(layer))return;
+      if(ticket!==generation.current || store.guide!==guide || !store.recipe.layers.includes(layer))return;
       const choices:Layer[]=[];
       const request:Layer={...candidate,placement:{...candidate.placement,surfaceFit:true,conform:true,
         twoRows:twoRows||undefined,edge:undefined,
@@ -97,12 +188,12 @@ export function PlacementGuide({layer,en,groups,front,eye,multiFace}:{multiFace:
       apply(choices[0],0);
       if(!choices.length){
         toggle(false);
-        if(directional && !twoRows && request.kind==="text" && request.content.value.trim())
-          setHint(store.sizeHint?.(request));
+        if(directional && request.kind==="text" && request.content.value.trim())void explore();
       }
     }));
   };
   const change=(reset:boolean)=>{
+    stop();setHint(undefined);
     const store=useEditorStore.getState();
     let next=reset?{...layer,placement:{...layer.placement,edge:undefined}}:store.traceEdge?.(candidate);
     if(reset&&next&&store.faceCheck?.(next)===false){
@@ -130,11 +221,11 @@ export function PlacementGuide({layer,en,groups,front,eye,multiFace}:{multiFace:
     {groups.length>0&&<button type="button" onClick={()=>collapse(true)}
       aria-label={en?"Collapse layout":"收起排版"} className="float-right ml-1 rounded border px-2 py-1">−</button>}
     {directional && <div className="mb-2 flex w-fit gap-0.5 rounded-lg bg-slate-100 p-1" aria-label={en?"Text face":"排字面"}>
-      {faces.map((side,i)=><button key={side} type="button" data-testid={"face-"+side}
+      {faces.map(side=><button key={side} type="button" data-testid={"face-"+side}
         aria-pressed={face===side} disabled={busy}
         className="rounded-md px-2.5 py-1 text-slate-600 aria-pressed:bg-white aria-pressed:font-semibold aria-pressed:text-teal-800 aria-pressed:shadow-sm"
         onClick={()=>{setView(side);setOptions([]);setResult("");setHint(undefined);front(side);toggle(false)}}>
-        {(en?["Front","Back","Left","Right"]:["正面","背面","左側","右側"])[i]}</button>)}
+        {labels[side]}</button>)}
     </div>}
     {data&&<div hidden={!open} className="relative mx-auto mb-2 w-36 rounded-lg bg-slate-100">
       <canvas className="w-full" ref={canvas} width={n} height={n}/>
@@ -157,8 +248,30 @@ export function PlacementGuide({layer,en,groups,front,eye,multiFace}:{multiFace:
         {en?"2 rows":"雙行"}</button>}
     </div>}
     {(preview||choice!==layer.placement.targetPart)&&!result&&<div>{en?"Preview · apply with Smart Layout":"預覽中 · 按 Smart Layout 套用"}</div>}
-    {hint&&<p data-testid="size-hint" className="rounded bg-amber-50 px-2 py-1 text-amber-900">
-      {en?"Try a larger model":"試排尺寸建議"} · {hint} mm {en?"(preview only)":"（僅供預覽）"}</p>}
+    {directional && <div className="mb-1">
+      {!faces.some(f=>f===face)&&<span className="font-semibold">{labels[face]}</span>}
+      {progress ? <button type="button" onClick={stop} className="flex w-full items-center justify-between rounded-lg bg-slate-100 px-2 py-2">
+        <span role="status">{en?"Searching":"搜尋中"} · {progress}</span><span>{en?"Stop":"停止"} ×</span>
+      </button> : hint && extent ? <div data-testid="size-hint" className="rounded-lg border border-teal-200 bg-teal-50 p-2">
+        <div className="mb-1 flex items-center gap-2">
+          <canvas ref={trialCanvas} role="img" aria-label={en?"Proposed lettering position":"建議排字位置"}
+            className="size-16 rounded bg-white"/>
+          <div className="grow">
+        <div className="flex items-center justify-between gap-2 font-semibold text-teal-950">
+          <span>{labels[hint.fit.placement.face??"front"]} · {description(hint.fit)}</span>
+          <button type="button" aria-label={en?"Dismiss":"關閉"} onClick={()=>setHint(undefined)}>×</button>
+        </div>
+        <p className="my-1 text-slate-600">{hint.size===extent?(en?"Current size":"原尺寸"):
+          (en?"Rescale design":"整體縮放")+" · "+Number(extent.toFixed(2))+" → "}{hint.size===extent?" · ":""}{hint.size} mm</p>
+          </div>
+        </div>
+        <button type="button" data-testid="apply-trial" onClick={accept} className="w-full rounded-md bg-teal-800 py-1.5 font-medium text-white">
+          {hint.size===extent?(en?"Apply layout":"套用排版"):(en?"Try size & fit text":"試用尺寸並排字")}
+        </button>
+      </div> : <button type="button" data-testid="find-fit" disabled={busy||!letters.join("").trim()} onClick={explore}
+        className="w-full rounded-md bg-slate-100 py-1.5 font-medium text-teal-900">
+        {en?"Find a fit · all faces":"搜尋各面排字方案"}</button>}
+    </div>}
     {options.length>0&&<div className="flex gap-1 overflow-x-auto py-1">
       {options.map((o,i)=>{
         if(o.kind!=="text")return null;
