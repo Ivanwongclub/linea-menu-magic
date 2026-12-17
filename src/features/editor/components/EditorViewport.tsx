@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+import { loading, subscribeLoad } from "../lib/artworkLoading";
 import { PlacementGuide } from "./PlacementGuide";
 import { scaleContour, crossesPlane } from "../lib/zones";
 import { zoneTextPreview } from "../lib/recipe";
@@ -88,12 +90,16 @@ interface EditorViewportProps {
   modelChoice: ReturnType<typeof useModelChoice>;
 }
 
-function ViewportFallback() {
-  return (
-    <div className="absolute inset-0 flex items-center justify-center">
-      <div className="w-16 h-16 bg-foreground/[0.06] border border-foreground/10 animate-pulse" />
+function ViewportFallback({url}:{url?:string|null}) {
+  const en=useI18n().language==="en";
+  const progress=useSyncExternalStore(subscribeLoad,()=>loading(url?.slice(8)??""));
+  return <div role="status" data-testid="artwork-loading" className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
+    <div className="flex items-center gap-3 rounded-xl bg-slate-900/90 px-5 py-3 text-sm text-white shadow-lg">
+      <span className="size-4 rounded-full border-2 border-white/40 border-t-white animate-spin"/>
+      {progress===1?(en?"Preparing surfaces…":"正在處理表面…"):(en?"Loading artwork…":"正在載入模型…")}
+      {!!progress && progress<1 && <span className="tabular-nums">{Math.floor(progress*100)}%</span>}
     </div>
-  );
+  </div>;
 }
 
 class ViewportBoundary extends Component<{ modelUrl?: string | null; children: ReactNode; fallback: ReactNode; onFailure: () => void }, { failed: boolean }> {
@@ -104,7 +110,7 @@ class ViewportBoundary extends Component<{ modelUrl?: string | null; children: R
   }
   componentDidCatch() { this.props.onFailure(); }
   render() {
-    return this.state.failed ? this.props.fallback : <Suspense fallback={<ViewportFallback />}>{this.props.children}</Suspense>;
+    return this.state.failed ? this.props.fallback : <Suspense fallback={<ViewportFallback url={this.props.modelUrl} />}>{this.props.children}</Suspense>;
   }
 }
 
@@ -653,13 +659,14 @@ export function EditorViewport({
     setLocalModel(null);
   }, [invalidateLocalImport, setLocalModel]);
 
-  const onZoomToFit = useCallback(() => {
+  const frameModel = useCallback((front=false) => {
     const controls = controlsRef.current;
     const bounds = partsReport?.bounds;
     if (!controls || !bounds) return;
     const camera = controls.object as PerspectiveCamera;
     const centre = centreOf(bounds);
     const direction = camera.position.clone().sub(controls.target).normalize();
+    if(front){direction.set(0,0,1);setAutoRotate(false);}
     const distance = fitDistance(camera, centre, cornersOf(bounds), direction, diagonalOf(bounds) * 2);
     controls.target.copy(centre);
     camera.position.copy(centre).addScaledVector(direction, distance);
@@ -667,6 +674,9 @@ export function EditorViewport({
     camera.updateProjectionMatrix();
     controls.update();
   }, [partsReport]);
+
+  const frontView=useCallback(()=>frameModel(true),[frameModel]);
+  const eye=useCallback(()=>controlsRef.current?.object.position,[]);
 
   // Reset local readbacks before committing a different model. A passive effect
   // here could erase the new child's layout reports after they have arrived.
@@ -686,7 +696,7 @@ export function EditorViewport({
       ruler={ruler}
       onRulerToggle={onRulerToggle}
       onResetView={onResetView}
-      onZoomToFit={onZoomToFit}
+      onZoomToFit={()=>frameModel()}
       canFit={!!url && partsReport != null}
       onOpenFile={openLocalFile}
       showEditingGuides={showEditingGuides}
@@ -904,7 +914,7 @@ export function EditorViewport({
       )}
       {!calibration && !alternate && !!partsReport?.groups.length && (
         <div className="absolute bottom-3 left-16 z-20 max-w-[70%] text-xs">
-          {!unchecked && (selectedLayer || outside.length>0) && <PlacementGuide key={(selectedLayer??outside[0]).id} layer={selectedLayer??outside[0]} groups={display?partsReport.groups:[]} en={en}/>}
+          {!unchecked && (selectedLayer || outside.length>0) && <PlacementGuide front={frontView} eye={eye} key={(selectedLayer??outside[0]).id} layer={selectedLayer??outside[0]} groups={display?partsReport.groups:[]} en={en}/>}
           {unchecked && <p role="status" className="bg-amber-100 p-2">{en?"Checking regions · export unavailable":"未能核實加工區 · 暫停匯出"}</p>}
           {prototype && <p className="bg-amber-100 p-2 text-amber-950">{partsReport.fixture === "button"
             ? (en ? "24 mm prototype · simulated holes" : "24 mm 原型 · 模擬孔位")

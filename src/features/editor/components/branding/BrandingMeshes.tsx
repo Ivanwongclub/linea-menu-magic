@@ -1,3 +1,5 @@
+import { drape, surfaceZ } from "../../lib/surfaceText";
+import type { FaceMap } from "../../lib/faceSafety";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -102,6 +104,7 @@ export interface TextSceneReport {
 }
 
 interface BrandingMeshesProps {
+  surfaceMap?: FaceMap;
   layers: Layer[];
   /** The artwork behind each logo layer, by layer id (4k, 6a) — pending file or downloaded asset. */
   logoSources: Record<string, LogoSource>;
@@ -380,7 +383,7 @@ function reliefMaterials(): ReliefMaterials {
  * opening mask, a depth punch, and the recess's walls and floor as their own
  * meshes (R2). Geometry only for display — never part of the measured model.
  */
-export function BrandingMeshes({ layers, logoSources, model, faceZ, material, layerMaterials, baseColourHex, baseGradient, gradientBounds, paintGroups, groupPaints, groupBounds, partGradientBounds, onGroupReady, onReport }: BrandingMeshesProps) {
+export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, material, layerMaterials, baseColourHex, baseGradient, gradientBounds, paintGroups, groupPaints, groupBounds, partGradientBounds, onGroupReady, onReport }: BrandingMeshesProps) {
   const [fonts, setFonts] = useState<Record<string, Font>>({});
   /** Bumped when a raster artwork finishes decoding, so the layout runs again. */
   const [textureVersion, setTextureVersion] = useState(0);
@@ -664,7 +667,13 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
         spin.setFromAxisAngle(Z, placed.rotationZ);
         let z = faceZ;
         let conformed = false;
-        if (layer.placement.conform) {
+        if(surfaceMap && layer.placement.surfaceFit && layer.placement.conform && relief.type==="emboss"){
+          z=surfaceZ(surfaceMap,placed.x,placed.y,faceZ);
+          const mesh=holder.children[0] as THREE.Mesh;
+          mesh.geometry=drape(surfaceMap,mesh.geometry,placed.x,placed.y,z,placed.rotationZ,relief.depth_mm);
+          built.push(mesh.geometry);
+          conformed=true;
+        } else if (layer.placement.conform) {
           // conform (E1 §6 R2): cast along −normal of the face from above the
           // part, land on the surface and turn the mesh's +Z to the hit
           // normal. x and y stay the layout's exactly; the orientation is a
@@ -751,7 +760,7 @@ export function BrandingMeshes({ layers, logoSources, model, faceZ, material, la
       for (const raster of tintedRasters) raster.dispose();
       for (const material of faded) material.dispose();
     };
-  }, [group, layers, logoSources, model, fonts, faceZ, material, layerMaterials, baseColourHex, baseGradient, gradientBounds, paintGroups, groupPaints, groupBounds, partGradientBounds, materials, textureVersion, onGroupReady, onReport]);
+  }, [surfaceMap, group, layers, logoSources, model, fonts, faceZ, material, layerMaterials, baseColourHex, baseGradient, gradientBounds, paintGroups, groupPaints, groupBounds, partGradientBounds, materials, textureVersion, onGroupReady, onReport]);
 
   // Screen x of each glyph centre, in canvas CSS px, kept on the canvas
   // element whenever the camera or the layout changes — the e2e reading-

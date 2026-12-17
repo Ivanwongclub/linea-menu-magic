@@ -38,10 +38,10 @@ export function displayProduct(model: DisplayModel, size: number): EditorProduct
   };
 }
 
-export async function displayGroup(key: string, signal = new AbortController().signal, angle = ARTWORK_ANGLE) {
+export async function displayGroup(key: string, signal = new AbortController().signal, angle = ARTWORK_ANGLE, progress:(n:number)=>void=()=>{}) {
   const model = (await displayList(signal)).find(item => item.key === key);
   if (!model) throw Error("Artwork unavailable");
-  const parts = await loadDisplay(model,signal,()=>{});
+  const parts = await loadDisplay(model,signal,progress);
   try {
     const group = displayLayers(parts,model.layers,model.points);
     await shadeArtwork(group,angle,signal);

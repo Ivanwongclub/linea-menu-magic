@@ -88,7 +88,7 @@ function SelectedAppearance({ selection, originalHex, sourceAppearance, active }
     state.setPaintZone(null);
     state.select(null);
   };
-  if (part && inspection && !expanded) return (
+  if (((part && inspection) || layer?.placement.surfaceFit) && !expanded) return (
     <div className="absolute right-3 top-3 z-20 hidden items-center gap-2 rounded border bg-background px-3 py-2 text-xs shadow-sm lg:flex">
       <button type="button" className="flex items-center gap-2" data-testid="expand-appearance" onClick={()=>setExpanded(true)}>
         <Palette size={15}/><span className="max-w-28 truncate">{name}</span>{t("editor.quickAppearance.title")}

@@ -23,6 +23,30 @@ export function analyseFace(parts: BufferGeometry[], extent: number, exclusions:
       }
     }
   }
+  return clearance({owner,depth,scale},false);
+}
+
+type Projection = {owner:Int32Array;depth:Float32Array;scale:number};
+
+// Only the conforming raised-text renderer can bridge fine surface texture.
+// A step must return to its starting height on the same continuous part.
+export function clearance({owner,depth,scale}:Projection, curved:boolean) {
+  function rib(k:number, step:number){
+    const limit = Math.min(.30*scale,5);
+    if(Math.abs(depth[k]-depth[k+step])>limit)return false;
+    for(const dir of [1,-1]){
+      const start = dir===1?k:k+step;
+      let lo=depth[start],hi=lo;
+      for(let i=1;i<=12;i++){
+        const j=start+i*step*dir;
+        if(owner[j]!==owner[k] || (Math.abs(step)===1 && Math.abs(j%N-start%N)>12))break;
+        lo=Math.min(lo,depth[j]);hi=Math.max(hi,depth[j]);
+        if(hi-lo>limit)break;
+        if(i>=2 && Math.abs(depth[j]-depth[start])<Math.min(1.65,.85*Math.abs(depth[k]-depth[k+step])))return true;
+      }
+    }
+    return false;
+  }
   // Permit a shallow local ridge only where the surrounding surface stays
   // continuous. Never interpolate across missing samples, seams or deep cuts.
   function shallow(k:number,step:number){
@@ -44,7 +68,7 @@ export function analyseFace(parts: BufferGeometry[], extent: number, exclusions:
     if (owner[k] < 0) continue;
     cells[k] = N;
     for (const j of [k - N, k + N, k - 1, k + 1]) {
-      if (owner[k] !== owner[j] || (Math.abs(depth[k] - depth[j]) > 1 && !shallow(k,j-k))) cells[k] = 0;
+      if (owner[k] !== owner[j] || (Math.abs(depth[k] - depth[j]) > 1 && !shallow(k,j-k) && !(curved && rib(k,j-k)))) cells[k] = 0;
     }
   }
   for (const d of [1, -1]) {
@@ -91,6 +115,8 @@ function boxesFit(map: FaceMap, boxes: ReturnType<typeof placementBoxes>, margin
     const w = box.w * scale / 2, h = box.h * scale / 2;
     const dx = Math.abs(c)*w + Math.abs(s)*h, dy = Math.abs(s)*w + Math.abs(c)*h;
     if (!(x >= dx && y >= dy && x + dx < N && y + dy < N)) return false;
+    const centre=Math.round(y)*N+Math.round(x);
+    if(!(cells[centre]>margin*scale) || (part!==undefined && owner[centre]!==part))return false;
     for (let j = Math.floor(y-dy); j <= Math.ceil(y+dy); j++) {
       for (let i = Math.floor(x-dx); i <= Math.ceil(x+dx); i++) {
         if (Math.abs((i-x)*c+(j-y)*s) > w+.71 || Math.abs((j-y)*c-(i-x)*s) > h+.71) continue;
@@ -128,10 +154,19 @@ export function suggestCentre(map: FaceMap, layer: Layer, font?: Font, margin = 
 
 // Explicit Find fit only. Test native font outlines, not proxy canvas text.
 // Preserve size first, then try smaller settings down to the released floor.
-export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, margin: number, minimum: number, target?: number, smart=false) {
+export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, margin: number, minimum: number, target?: number, smart=false, choices?:Layer[]):Layer|null {
   const size = layer.kind === "logo" ? layer.content.width_mm : layer.style.text_size_mm;
   const floor = layer.kind === "logo" ? Math.min(size,Math.max(.1,map.size/map.scale*.025)) : minimum;
   if (!(size>0) || (layer.kind==="text" && (!font || !layer.content.value.trim()))) return null;
+  const offer=(fit:Layer)=>{
+    if(!choices)return true;
+    const a=fit.placement;
+    if(!choices.some(({placement:b})=>a.layout===b.layout && !!a.edge===!!b.edge &&
+        Math.abs(a.rotation_deg-b.rotation_deg)<15 &&
+        Math.hypot(a.centre_mm.x-b.centre_mm.x,a.centre_mm.y-b.centre_mm.y)<size))
+      choices.push(fit);
+    return choices.length>=3;
+  };
   const positions = [];
   const stride=smart?3:5;
   for (let y=2;y<N;y+=stride) for(let x=2;x<N;x+=stride) {
@@ -150,14 +185,14 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
     const paths:Layer["placement"][]=[{...layer.placement,edge:undefined}];
     if(smart && scaled.kind==="text"){
       const edge=fitEdge(map,scaled,font,margin,target);
-      if(edge)return edge;
+      if(edge && offer(edge))return choices?.[0]??edge;
     }
     if(layer.kind==="text") {
       for (const rotation_deg of (smart?[0,45,-45,90,15,-15,30,-30,60,-60,75,-75]:[0,45,-45,90]))
         paths.push({...layer.placement,edge:undefined,layout:"straight",rotation_deg});
       for(const radius_mm of (smart?[radius,N/map.scale*.42,N/map.scale*.23]:[radius]))
       for(const arc_position_deg of [0,180,90,270])
-        paths.push({...layer.placement,edge:undefined,layout:"circle",arc_position_deg,radius_mm:radius,direction:arc_position_deg===180?"ccw":"cw"});
+        paths.push({...layer.placement,edge:undefined,layout:"circle",arc_position_deg,radius_mm,direction:arc_position_deg===180?"ccw":"cw"});
     }
     for(const placement of paths) {
       if(smart && scaled.kind==="text" && placement.layout==="circle"){
@@ -171,13 +206,16 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
       const cy=boxes.reduce((s,b)=>s+b.y,0)/boxes.length;
       for (const {x,y} of positions) {
         const dx=x-cx,dy=y-cy;
-        if (boxesFit(map,boxes,margin,target,dx,dy))
-          return {...candidate,placement:{...placement,centre_mm:{x:dx,y:dy}}};
+        if (boxesFit(map,boxes,margin,target,dx,dy)){
+          const fit={...candidate,placement:{...placement,centre_mm:{x:dx,y:dy}}};
+          if(offer(fit))return choices?.[0]??fit;
+          if(choices?.length===2)break;
+        }
       }
     }
     if (n===floor) break;
   }
-  return null;
+  return choices?.[0]??null;
 }
 
 // Trace continuous upper/lower silhouettes on an eroded mask. Each candidate

@@ -67,3 +67,47 @@ test("shallow ridges retain clearance while deep grooves and through holes remai
   assert.equal(clearance(1),0);
   assert.equal(analyseFace([new RingGeometry(5,10,60)],24).cells[192*384+192],0);
 });
+
+import {clearance} from "../../../src/features/editor/lib/faceSafety.ts";
+import {drape,obscured,surfaceZ} from "../../../src/features/editor/lib/surfaceText.ts";
+
+test("surface fit allows shallow returning ribs, rejects steps, seams and holes",()=>{
+  const view=analyseFace([new PlaneGeometry(24,24)],24);
+  const k=192*384+192;
+  for(let y=0;y<384;y++)view.depth[y*384+192]+=3;
+  assert.ok(clearance(view,true).cells[k]>12);
+  assert.equal(clearance(view,false).cells[k],0);
+  view.owner[k]=1;
+  assert.equal(clearance(view,true).cells[k],0);
+  view.owner[k]=-1;
+  assert.equal(clearance(view,true).cells[k],0);
+  view.owner[k]=0;
+  for(let y=0;y<384;y++)for(let x=193;x<384;x++)view.depth[y*384+x]+=3;
+  assert.equal(clearance(view,true).cells[k],0);
+  view.depth[k]+=12;
+  assert.equal(clearance(view,true).cells[k],0);
+});
+test("draping samples the front surface without modifying cached glyphs",()=>{
+  const m=analyseFace([new PlaneGeometry(24,24).rotateY(.3)],24);
+  const original=new PlaneGeometry(1,1);
+  const g=drape(m,original,0,0,0,0,.3);
+  assert.ok(g.boundingBox.max.z>.1 && g.boundingBox.min.z<-.1);
+  assert.ok(Math.abs(surfaceZ(m,0,0,10))<.001);
+  assert.equal(original.attributes.position.getZ(0),0);
+  assert.equal(obscured(m,0,0,.3,{x:0,y:0,z:25}),false);
+  assert.equal(obscured(m,0,0,.3,{x:0,y:0,z:-25}),true);
+  for(let j=0;j<384;j++)m.depth[j*384+200]+=40;
+  assert.equal(obscured(m,0,0,.3,{x:20,y:0,z:25}),true);
+});
+test("multiple suggestions respect the same target, minimum and CMS mask",()=>{
+  const map=restrictFace(analyseFace([new PlaneGeometry(24,24)],24),template("full"),"engrave");
+  const text=newTextLayer("multi",24,"WINC");
+  text.placement.surfaceFit=true;
+  const choices=[];
+  assert.equal(fitLayer(map,text,font,.5,1,0,true,choices),choices[0]);
+  assert.equal(choices.length,3);
+  for(const c of choices){
+    assert.ok(c.style.text_size_mm>=1 && c.placement.surfaceFit);
+    assert.equal(fitsFace(map,c,font,.5,0),true);
+  }
+});

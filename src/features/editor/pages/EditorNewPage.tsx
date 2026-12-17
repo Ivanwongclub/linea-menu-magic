@@ -189,6 +189,10 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
     );
   }
 
+  if(isLoading && artwork) return <div role="status" className="flex flex-1 items-center justify-center gap-2 text-sm">
+    <span className="size-4 animate-spin rounded-full border-2 border-teal-800 border-t-transparent"/>
+    {language==="en"?"Loading artwork…":"正在載入模型…"}
+  </div>;
   if (isLoading) {
     return <LoadingShell />;
   }

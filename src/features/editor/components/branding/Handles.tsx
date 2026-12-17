@@ -205,7 +205,7 @@ export function HandlesOverlay({
   return (
     <svg
       ref={(el) => (elements.current.root = el)}
-      className="pointer-events-none absolute inset-0 h-full w-full"
+      className={cn("pointer-events-none absolute inset-0 h-full w-full",layer.placement.surfaceFit && !pressed && "opacity-0 hover:opacity-100 focus-within:opacity-100")}
       style={{ visibility: "hidden" }}
       data-testid="layer-handles"
       data-layer-id={layer.id}

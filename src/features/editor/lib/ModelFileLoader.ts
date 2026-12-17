@@ -1,3 +1,4 @@
+import { reportLoad } from "./artworkLoading";
 import { FileLoader, Group, Loader, Mesh, MeshPhongMaterial, SkinnedMesh, type LoadingManager, type Material } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -145,7 +146,9 @@ export class ModelFileLoader extends Loader<Group> {
     onError?: (err: unknown) => void,
   ) {
     if (url.startsWith("display:")) {
-      void import("./displayProduct").then(m => m.displayGroup(url.slice(8))).then(onLoad,onError);
+      const key=url.slice(8);
+      reportLoad(key,0);
+      void import("./displayProduct").then(m => m.displayGroup(key,undefined,undefined,n=>reportLoad(key,n))).then(onLoad,onError).finally(()=>reportLoad(key));
       return;
     }
     if (import.meta.env?.DEV && localProductModelRequestUrl(url, import.meta.env.VITE_SUPABASE_URL) !== url) {

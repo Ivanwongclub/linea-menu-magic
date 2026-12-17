@@ -22,6 +22,7 @@ export type TextDirection = "cw" | "ccw";
 export interface LayerPlacement {
   layout: TextLayout;
   targetPart?: number;
+  surfaceFit?: boolean;
   edge?: {x:number;y:number;angle:number}[];
   centre_mm: { x: number; y: number };
   /** Straight only. */

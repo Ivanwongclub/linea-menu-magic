@@ -1,26 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { Layer } from "../lib/recipe";
+import { obscured } from "../lib/surfaceText";
+import { layerRelief, type Layer } from "../lib/recipe";
 import { useEditorStore } from "../store/useEditorStore";
 
-export function PlacementGuide({layer,en,groups}:{layer:Layer;en:boolean;groups:{name:string;visible:boolean}[]}) {
+export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:()=>{x:number;y:number;z:number}|undefined;layer:Layer;en:boolean;groups:{name:string;visible:boolean}[]}) {
   const guide=useEditorStore(s=>s.guide);
   const blocked=useEditorStore(s=>s.faceBlocked);
   const [open,toggle]=useState(false);
   const [choice,choose]=useState(layer.placement.targetPart);
   const [result,setResult]=useState("");
+  const [options,setOptions]=useState<Layer[]>([]);
+  const [active,setActive]=useState(0);
+  const [warning,warn]=useState(false);
+  const [busy,setBusy]=useState(false);
   const previous=useRef(layer);
   useEffect(()=>{
-    if(previous.current!==layer)setResult("");
+    if(previous.current!==layer){setResult("");setOptions([]);}
     previous.current=layer;
   },[layer]);
   useEffect(()=>{choose(layer.placement.targetPart)},[layer.placement.targetPart]);
   const candidate={...layer,placement:{...layer.placement,targetPart:choice}};
+  const [silhouette,setSilhouette]=useState("");
   const canvas=useRef<HTMLCanvasElement>(null);
-  const data=(open||blocked)?guide?.(candidate):undefined;
+  const data=(open||blocked||options.length)?guide?.(candidate):undefined;
   const map=data?.map,margin=data?.margin,target=data?.target;
   useEffect(()=>{
-    if(!(open||blocked)||!map||!canvas.current)return;
+    if(!map||!canvas.current)return;
     const ctx=canvas.current.getContext("2d")!;
     const n=map.size,image=ctx.createImageData(n,n);
     map.cells.forEach((value,i)=>{
@@ -29,12 +35,26 @@ export function PlacementGuide({layer,en,groups}:{layer:Layer;en:boolean;groups:
       image.data.set(safe?[38,147,127,255]:[200,109,68,255],4*((n-1-Math.floor(i/n))*n+i%n));
     });
     ctx.putImageData(image,0,0);
+    setSilhouette(canvas.current.toDataURL());
   },[map,margin,target,open,blocked]);
+  useEffect(()=>{
+    if(!layer.placement.surfaceFit || !guide || layer.kind!=="text") {warn(false);return;}
+    const {map,boxes}=guide(layer);
+    const relief=layerRelief(layer);
+    const check=()=>{
+      const pos=eye();
+      if(!pos)return;
+      warn(boxes.some(b=>[-.35,0,.35].some(t=>obscured(map,b.x+t*b.w*Math.cos(b.angle),
+        b.y+t*b.w*Math.sin(b.angle),relief.type==="emboss"?relief.depth_mm:.02,pos))));
+    };
+    check();
+    const timer=setInterval(check,250);
+    return ()=>clearInterval(timer);
+  },[layer,guide,eye]);
+  useEffect(()=>{setOptions([]);setResult("")},[guide]);
   if(!guide)return null;
-  const smart=()=>{
+  const apply=(fit:Layer|undefined,index:number)=>{
     const store=useEditorStore.getState();
-    toggle(true);
-    const fit=store.fitArtwork?.(candidate,true);
     if(!fit||fit.kind!=="text"||store.faceCheck?.(fit)!==true){
       setResult(en?"No fit · try another part or shorter text":"未能排入 · 請換部件或縮短文字");
       return;
@@ -44,6 +64,25 @@ export function PlacementGuide({layer,en,groups}:{layer:Layer;en:boolean;groups:
     store.endDrag();
     previous.current=useEditorStore.getState().recipe.layers.find(l=>l.id===layer.id)??layer;
     setResult("✓");
+    setActive(index);
+    requestAnimationFrame(front);
+    toggle(false);
+  };
+  const smart=()=>{
+    setBusy(true);
+    setResult("");
+    setOptions([]);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      setBusy(false);
+      const store=useEditorStore.getState();
+      if(store.guide!==guide || !store.recipe.layers.includes(layer))return;
+      const choices:Layer[]=[];
+      const request={...candidate,placement:{...candidate.placement,surfaceFit:true,conform:true}};
+      store.fitArtwork?.(request,true,choices);
+      setOptions(choices);
+      apply(choices[0],0);
+      if(!choices.length)toggle(true);
+    }));
   };
   const change=(reset:boolean)=>{
     const store=useEditorStore.getState();
@@ -63,24 +102,44 @@ export function PlacementGuide({layer,en,groups}:{layer:Layer;en:boolean;groups:
     toggle(true);
   };
   const n=map?.size,s=map?.scale;
-  return <div className="mb-2 w-fit rounded-xl border bg-white p-2 text-slate-900 shadow-md">
-    {data&&<div className="relative mx-auto mb-2 w-36 rounded-lg bg-slate-100">
+  return <div className="mb-2 w-fit max-w-full rounded-xl border bg-white p-2 text-slate-900 shadow-md">
+    {data&&<div hidden={!open&&!blocked} className="relative mx-auto mb-2 w-36 rounded-lg bg-slate-100">
       <canvas className="w-full" ref={canvas} width={n} height={n}/>
       <svg className="absolute inset-0" viewBox={`0 0 ${n} ${n}`}>
         {data.boxes.map((b,i)=><rect key={i} transform={`translate(${n/2+b.x*s} ${n/2-b.y*s}) rotate(${-b.angle*180/Math.PI})`}
           x={-b.w*s/2} y={-b.h*s/2} width={b.w*s} height={b.h*s} fill="white" stroke="#17333a" strokeWidth="2"/>)}
       </svg>
-      <div className="py-1 text-center text-[11px]"><span className="text-teal-800">{en?"Front · usable":"正面 · 可用"}</span>　<span className="text-orange-800">{en?"Avoid":"避開"}</span></div>
+      <div className="py-1 text-center text-[11px]"><span className="text-teal-800"><i className="inline-block size-2 rounded-full bg-[#26937f]"/> {en?"Try here":"可試排"}</span>　<span className="text-orange-800"><i className="inline-block size-2 rounded-full bg-[#c86d44]"/> {en?"Avoid":"避開"}</span></div>
     </div>}
     {groups.length>0&&layer.kind==="text"&&<div className="flex flex-wrap gap-1 mb-1">
       <select aria-label={en?"Layout part":"排字部件"} className="max-w-36 rounded border bg-white" value={choice??""}
-        onChange={e=>{choose(e.target.value===""?undefined:Number(e.target.value));toggle(true);setResult("")}}>
+        onChange={e=>{choose(e.target.value===""?undefined:Number(e.target.value));toggle(true);setResult("");setOptions([])}}>
         <option value="">{en?"Auto · visible parts":"自動 · 可見部件"}</option>
         {groups.map((g,i)=><option key={i} value={i} disabled={!g.visible}>#{i+1} {g.name}</option>)}
       </select>
-      <button data-testid="smart-layout" onClick={smart} className="rounded-md bg-teal-800 px-2 py-1 text-white">Smart Layout</button>
+      <button data-testid="smart-layout" disabled={busy} onClick={smart} className="rounded-md bg-teal-800 px-2 py-1 text-white">{busy?(en?"Finding layouts…":"排版中…"):"Smart Layout"}</button>
     </div>}
     {choice!==layer.placement.targetPart&&!result&&<div>{en?"Preview · apply with Smart Layout":"預覽中 · 按 Smart Layout 套用"}</div>}
+    {options.length>0&&<div className="flex gap-1 overflow-x-auto py-1">
+      {options.map((o,i)=>{
+        if(o.kind!=="text")return null;
+        const {map,boxes}=guide(o),n=map.size;
+        const chars=Array.from(o.content.value).filter(c=>c.trim());
+        return <button key={i} data-testid="layout-option" aria-pressed={i===active}
+          onClick={()=>apply(o,i)} className="rounded-lg border p-1 text-[11px] aria-pressed:border-teal-700 aria-pressed:bg-teal-50">
+          <svg width="80" height="54" viewBox={`0 0 ${n} ${n}`} aria-hidden>
+            <image href={silhouette||undefined} width={n} height={n} opacity=".6"/>
+            {boxes.map((b,j)=><text key={j} transform={`translate(${n/2+b.x*map.scale} ${n/2-b.y*map.scale}) rotate(${-b.angle*180/Math.PI})`}
+              textAnchor="middle" dominantBaseline="central" fontSize={b.h*map.scale*1.35} fontWeight="bold" textLength={b.w*map.scale} lengthAdjust="spacingAndGlyphs">{chars[j]}</text>)}
+          </svg>
+          {o.placement.edge?(en?"Edge":"沿邊"):o.placement.layout==="circle"?(en?"Arc":"圓弧"):o.placement.rotation_deg+"°"} · {o.style.text_size_mm.toFixed(2)}
+        </button>
+      })}
+    </div>}
+    {layer.placement.surfaceFit&&<div className="flex items-center gap-2">
+      <button className="rounded border px-2 py-1" onClick={front}>{en?"Front view":"正面檢視"}</button>
+      {warning&&<span role="status" className="text-amber-800">{en?"Check angle or obstruction":"角度過斜或文字可能被遮擋"}</span>}
+    </div>}
     {result&&<div role="status" data-testid="layout-result" className="py-1">{result==="✓"&&layer.kind==="text"
       ? "✓ "+(layer.placement.edge?(en?"Edge":"沿邊"):layer.placement.layout==="circle"?(en?"Arc":"圓弧"):layer.placement.rotation_deg+"°")+" · "+layer.style.text_size_mm.toFixed(2)+" mm"
       : result}</div>}
