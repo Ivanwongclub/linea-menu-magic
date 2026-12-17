@@ -1,3 +1,4 @@
+import { displayChunk } from "./displayChunk";
 import { exampleGeometry } from "./artworkExamples";
 import * as T from "three";
 import { decoratedFaceRotation } from "./prepareModel";
@@ -24,12 +25,7 @@ export async function loadDisplay(model:DisplayModel,signal:AbortSignal,progress
   const mat=new T.MeshBasicMaterial();
   try{
     for(const hash of model.chunks){
-      if(!/^[0-9a-f]{64}$/.test(hash))throw Error("Invalid chunk");
-      const res=await fetch("/display/"+hash+".gz",{signal});
-      if(!res.ok)throw Error("Missing geometry");
-      const bytes=await res.arrayBuffer();
-      const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
-      if(Array.from(digest,n=>n.toString(16).padStart(2,"0")).join("")!==hash)throw Error("Checksum");
+      const bytes=await displayChunk(hash,signal);
       const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
       const data=new Float32Array(await new Response(stream).arrayBuffer());
       signal.throwIfAborted();

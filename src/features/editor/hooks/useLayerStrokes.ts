@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
-import { loadBundledFont } from "../lib/fonts";
+import { loadBundledFont, useFontRetry } from "../lib/fonts";
 import { glyphOutlines } from "../lib/glyphOutlines";
 import { logoOutlines, parseLogoSvg, type LogoArtwork } from "../lib/logoGeometry";
 import { isLogoLayer, isTextLayer, type Layer } from "../lib/recipe";
@@ -50,6 +50,7 @@ export interface LayerMeasurement {
 
 export function useLayerStrokes(layers: Layer[], logoSources: Record<string, LogoSource>): Record<string, LayerMeasurement> {
   const [fonts, setFonts] = useState<Record<string, Font>>({});
+  const fontRetry = useFontRetry();
   const fontKeys = useMemo(() => [...new Set(layers.filter(isTextLayer).map((l) => l.content.font.key))].sort().join("|"), [layers]);
 
   useEffect(() => {
@@ -65,7 +66,7 @@ export function useLayerStrokes(layers: Layer[], logoSources: Record<string, Log
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fontKeys]);
+  }, [fontKeys, fontRetry]);
 
   return useMemo(() => {
     const out: Record<string, LayerMeasurement> = {};

@@ -5,7 +5,7 @@ import { buttonKeepOuts, type placementFixture } from "../lib/placementFixtures"
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { BufferGeometry, Matrix4, Mesh, type Object3D } from "three";
 import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
-import { loadBundledFont } from "../lib/fonts";
+import { loadBundledFont, retryFonts } from "../lib/fonts";
 import { clearance, analyseFace, fitEdge, fitSideEdge, placementBoxes, fitLayer, fitsFace, suggestCentre, type FaceCheck } from "../lib/faceSafety";
 import { useEditorStore } from "../store/useEditorStore";
 import { layerRelief, type Layer } from "../lib/recipe";
@@ -55,15 +55,27 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
   useEffect(()=>()=>analysis?.parts.forEach(g=>g.dispose()),[analysis]);
   const keys = [...new Set(layers.flatMap(l => l.kind === "text" ? [l.content.font.key] : []))].sort().join("|");
   const [fonts, setFonts] = useState<Record<string, Font>>({});
+  const [failed, setFailed] = useState<string[]>([]);
   useEffect(() => {
+    if (!active || !keys) return;
     let stale = false;
-    if (active && keys) for (const key of keys.split("|")) {
-      loadBundledFont(key).then(font => {
-        if (!stale) setFonts(old => ({ ...old, [key]: font }));
-      }, () => undefined);
-    }
+    const missing = keys.split("|").filter(key => !fonts[key] && !failed.includes(key));
+    if (!missing.length) return;
+    // Publish the font metrics together. Replacing the guide between frames
+    // cancels an in-progress search, even if the last font is unrelated.
+    void Promise.allSettled(missing.map(loadBundledFont)).then(results => {
+      if (stale) return;
+      const loaded: Record<string, Font> = {};
+      const rejected: string[] = [];
+      results.forEach((result, i) => {
+        if (result.status === "fulfilled") loaded[missing[i]] = result.value;
+        else rejected.push(missing[i]);
+      });
+      if (Object.keys(loaded).length) setFonts(old => ({ ...old, ...loaded }));
+      if (rejected.length) setFailed(old => [...old, ...rejected]);
+    });
     return () => { stale = true; };
-  }, [keys, active]);
+  }, [keys, active, fonts, failed]);
   useLayoutEffect(() => {
     if (!analysis) return;
     const { getMap, target } = analysis;
@@ -88,6 +100,7 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
     const tooSmall=(layer:Layer)=>layer.kind==="text"&&layer.style.text_size_mm<(rules?.minText??0);
     const faceCheck: FaceCheck = layer => !!permitted(layer)&&!tooSmall(layer)&&fitsFace(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, part(layer));
     useEditorStore.setState({ faceCheck,
+      layoutFonts: { ready: Object.keys(fonts), failed, retry: () => { setFailed([]); retryFonts(); } },
       guide:layer=>({map:face(layer),margin:rules?.margin??.5,target:part(layer),boxes:placementBoxes(layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined)}),
       traceEdge:layer=>layer.kind==="text"&&!tooSmall(layer)?(fitEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer)) ?? fitSideEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer))):null,
       trialFit:(layer,size)=>{
@@ -99,8 +112,8 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
       suggestPlacement: layer => tooSmall(layer)?null:
       suggestCentre(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, part(layer)) });
     return () => {
-      if (useEditorStore.getState().faceCheck === faceCheck) useEditorStore.setState({ faceCheck: null, guide:null,trialFit:null,traceEdge:null,fitArtwork:null, suggestPlacement: null, faceBlocked: false });
+      if (useEditorStore.getState().faceCheck === faceCheck) useEditorStore.setState({ faceCheck: null, layoutFonts:null, guide:null,trialFit:null,traceEdge:null,fitArtwork:null, suggestPlacement: null, faceBlocked: false });
     };
-  }, [analysis, fonts, rules,multiFace,fixture,extent]);
+  }, [analysis, fonts, failed, rules,multiFace,fixture,extent]);
   return analysis?.getMap;
 }

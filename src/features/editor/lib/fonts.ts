@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { Font, FontLoader } from "three/examples/jsm/loaders/FontLoader.js";
 
 /**
@@ -17,14 +18,33 @@ export function loadBundledFont(key: string): Promise<Font> {
   const known = BUNDLED_FONTS.some((f) => f.key === key) ? key : BUNDLED_FONTS[0].key;
   let pending = cache.get(known);
   if (!pending) {
-    pending = fetch(`${import.meta.env.BASE_URL}fonts/${known}.typeface.json`)
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), 20000);
+    pending = fetch(`${import.meta.env.BASE_URL}fonts/${known}.typeface.json`, { signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw new Error(`font ${known}: ${r.status}`);
         return r.json();
       })
-      .then((json) => new FontLoader().parse(json));
+      .then((json) => new FontLoader().parse(json))
+      .finally(() => clearTimeout(deadline));
     pending.catch(() => cache.delete(known));
     cache.set(known, pending);
   }
   return pending;
+}
+
+// Font loading is shared by the layout solver, stroke checks and 3D meshes.
+// A manual retry must wake all three, including consumers that saw a rejection.
+let revision = 0;
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+export function useFontRetry() {
+  return useSyncExternalStore(subscribe, () => revision);
+}
+export function retryFonts() {
+  revision++;
+  listeners.forEach(listener => listener());
 }

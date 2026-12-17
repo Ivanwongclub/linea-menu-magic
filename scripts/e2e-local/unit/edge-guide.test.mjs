@@ -256,3 +256,18 @@ test("size proposals preserve owners, process rules and the original recipe",()=
   assert.equal(trialFit(map,l,font,rules,24,501,0),null);
   assert.equal(JSON.stringify(l),before);
 });
+
+import {gentleEdge} from "../../../src/features/editor/lib/faceSafety.ts";
+test("grade local turns and cumulative bends independently of the overall slope",()=>{
+  const edge=(...degrees)=>degrees.map(d=>({angle:d*Math.PI/180}));
+  assert.ok(gentleEdge(edge(-80,-75,-80,-85)));
+  assert.ok(!gentleEdge(edge(0,0,-27,-52)));
+  assert.ok(!gentleEdge(edge(0,18,36,54,72)));
+});
+
+import {separatedLetters} from "../../../src/features/editor/lib/faceSafety.ts";
+test("edge readability includes the inside corners of rotated glyph boxes",()=>{
+  const box={x:0,y:0,w:1,h:2,angle:0};
+  assert.ok(separatedLetters([box,{...box,x:1.2}]));
+  assert.ok(!separatedLetters([box,{...box,x:1.2,angle:-Math.PI/8}]));
+});

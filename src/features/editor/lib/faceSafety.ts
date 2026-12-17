@@ -233,9 +233,11 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
     }
     const radius=N/map.scale*.34;
     const paths:Layer["placement"][]=[{...layer.placement,edge:undefined}];
+    let sharp: Layer | null = null;
     if(smart && !stacked && scaled.kind==="text"){
       const edge=fitEdge(map,scaled,font,margin,target);
-      if(edge && offer(edge))return choices?.[0]??edge;
+      if(edge && edge.placement.edge && !gentleEdge(edge.placement.edge))sharp=edge;
+      else if(edge && offer(edge))return choices?.[0]??edge;
     }
     if(layer.kind==="text") {
       for (const rotation_deg of (smart?[0,45,-45,90,15,-15,30,-30,60,-60,75,-75]:[0,45,-45,90]))
@@ -263,6 +265,8 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
         }
       }
     }
+    // Retain a verified tight contour only when no gentler path fits at this size.
+    if(sharp && !choices?.length && offer(sharp))return sharp;
     if(n===floor && smart && !stacked && scaled.kind==="text" && !choices?.length){
       const vertical=fitSideEdge(map,scaled,font,margin,target);
       if(vertical && offer(vertical))return vertical;
@@ -294,6 +298,31 @@ export function fitSideEdge(map:FaceMap,layer:Layer,font:Font|undefined,margin:n
   return fitsFace(map,result,font,margin,target)?result:null;
 }
 
+// Radians. Limit both an abrupt turn between neighbours and accumulated
+// bends across the word. Angles here are tangents in the local edge frame.
+export function gentleEdge(points: readonly {angle:number}[]) {
+  let bend=0;
+  for(let i=1;i<points.length;i++){
+    const delta=Math.abs(points[i].angle-points[i-1].angle);
+    bend+=delta;
+    if(delta>Math.PI/10 || bend>Math.PI/4)return false;
+  }
+  return true;
+}
+
+// Project neighbouring rotated outlines onto the axis joining their centres.
+// Keeping a positive gap avoids crowded inner corners on a tight baseline.
+export function separatedLetters(boxes: ReturnType<typeof placementBoxes>) {
+  for(let i=1;i<boxes.length;i++){
+    const a=boxes[i-1], b=boxes[i];
+    const dx=b.x-a.x, dy=b.y-a.y, axis=Math.atan2(dy,dx);
+    const radius=(box:typeof a)=>
+      (Math.abs(Math.cos(box.angle-axis))*box.w+Math.abs(Math.sin(box.angle-axis))*box.h)/2;
+    if(Math.hypot(dx,dy)<radius(a)+radius(b)+.015*Math.min(a.h,b.h))return false;
+  }
+  return true;
+}
+
 // Trace continuous upper/lower silhouettes on an eroded mask. Each candidate
 // belongs to one part. Never connect spans across empty columns or sharp steps.
 export function fitEdge(map:FaceMap,layer:Layer,font:Font|undefined,margin:number,target?:number){
@@ -306,6 +335,7 @@ export function fitEdge(map:FaceMap,layer:Layer,font:Font|undefined,margin:numbe
   const height=layer.style.text_size_mm;
   const width=glyphs.reduce((sum,g)=>sum+g.advanceMm,0)+(glyphs.length-1)*layer.style.letter_spacing_mm;
   if(!(width>0)||layer.style.letter_spacing_mm<0)return null;
+  let fallback:Layer|null=null;
   type Sample={x:number;y:number;part:number};
   for(const inset of [.65,.73,.81,.9,1,1.25])for(const sign of [1,-1]){
     const runs:Sample[][]=[];
@@ -345,9 +375,39 @@ export function fitEdge(map:FaceMap,layer:Layer,font:Font|undefined,margin:numbe
         });
         if(edge.some((p,i)=>i&&Math.abs(p.angle-edge[i-1].angle)>.65))continue;
         const candidate={...flat,placement:{...placement,centre_mm:centre,edge}};
-        if(fitsFace(map,candidate,font,margin,line[0].part))return candidate;
+        if(!fitsFace(map,candidate,font,margin,line[0].part))continue;
+        if(separatedLetters(placementBoxes(candidate,font))){
+          if(gentleEdge(edge))return candidate;
+          fallback??=candidate;
+        }
+        // Rebuild from the middle at the original advance plus a small gap.
+        // Merely flattening the coordinates compresses the final letters.
+        const first=edge[0], last=edge[edge.length-1];
+        const angle=Math.atan2(last.y-first.y,last.x-first.x);
+        for(const weight of [.5,.75,.9]){
+          const arc=edge.map(point=>({...point,angle:point.angle+weight*(angle-point.angle)}));
+          if(!gentleEdge(arc))continue;
+          const pivot=Math.floor(arc.length/2);
+          for(const dir of [-1,1]){
+            for(let i=pivot+dir;i>=0 && i<arc.length;i+=dir){
+              const prev=arc[i-dir], tangent=(prev.angle+arc[i].angle)/2;
+              const distance=glyphs[i].x-glyphs[i-dir].x+dir*height*.06;
+              arc[i].x=prev.x+Math.cos(tangent)*distance;
+              arc[i].y=prev.y+Math.sin(tangent)*distance;
+            }
+          }
+          const softer={...candidate,placement:{...candidate.placement,edge:arc}};
+          const boxes=placementBoxes(softer,font);
+          if(!separatedLetters(boxes))continue;
+          // Shift only within half a letter height of the sampled contour.
+          for(const step of [0,-.25,.25,-.5,.5]){
+            const dx=step*height;
+            if(boxesFit(map,boxes,margin,line[0].part,dx,0))
+              return {...softer,placement:{...softer.placement,centre_mm:{x:centre.x+dx,y:centre.y}}};
+          }
+        }
       }
     }
   }
-  return null;
+  return fallback;
 }

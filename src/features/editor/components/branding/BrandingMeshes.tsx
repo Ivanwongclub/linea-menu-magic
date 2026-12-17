@@ -6,7 +6,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
 import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
-import { loadBundledFont } from "../../lib/fonts";
+import { loadBundledFont, useFontRetry } from "../../lib/fonts";
 import { glyphChar, layoutText, type TypefaceMetrics } from "../../lib/textLayout";
 import { isLogoLayer, isTextLayer, layerAppearance, layerOpacity, layerRelief, logoHeightMm, type Layer, type LayerAppearance, type LayerRelief } from "../../lib/recipe";
 import { logoOutlines, parseLogoSvg, type LogoArtwork } from "../../lib/logoGeometry";
@@ -402,6 +402,7 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
   const materials: ReliefMaterials = useMemo(() => reliefMaterials(), [material]);
   useEffect(() => () => materials.dispose(), [materials]);
 
+  const fontRetry = useFontRetry();
   const fontKeys = useMemo(() => [...new Set(layers.filter(isTextLayer).map((l) => l.content.font.key))].sort().join("|"), [layers]);
 
   useEffect(() => {
@@ -417,7 +418,7 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fontKeys]);
+  }, [fontKeys, fontRetry]);
 
   useLayoutEffect(() => {
     group.clear();

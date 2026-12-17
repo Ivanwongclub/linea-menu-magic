@@ -10,6 +10,7 @@ import { useEditorStore } from "../store/useEditorStore";
 
 export function PlacementGuide({layer,en,groups,front,eye,multiFace}:{multiFace:boolean;front:(view:LayoutFace)=>void;eye:()=>{x:number;y:number;z:number}|undefined;layer:Layer;en:boolean;groups:{name:string;visible:boolean}[]}) {
   const guide=useEditorStore(s=>s.guide);
+  const layoutFonts=useEditorStore(s=>s.layoutFonts);
   const [compact,collapse]=useState(false);
   const [open,toggle]=useState(false);
   const [choice,choose]=useState(layer.placement.targetPart);
@@ -119,6 +120,13 @@ export function PlacementGuide({layer,en,groups,front,eye,multiFace}:{multiFace:
     }else setResult(en?"No fit at this size":"此尺寸未能排入");
   },[guide,extent,layer,directional]);
   if(!guide)return null;
+  if(layer.kind==="text" && (!extent || !layoutFonts?.ready.includes(layer.content.font.key))){
+    const failed=layoutFonts?.failed.includes(layer.content.font.key);
+    return <div data-testid="layout-preparing" role="status" className="rounded-lg border bg-white p-3 text-teal-900 shadow-sm">
+      {failed ? <button type="button" onClick={layoutFonts.retry}>{en?"Font unavailable · Retry":"字體未能載入 · 重試"}</button>
+        : en?"Preparing lettering…":"正在準備排字…"}
+    </div>;
+  }
   const apply=(fit:Layer|undefined,index:number)=>{
     const store=useEditorStore.getState();
     if(!fit||fit.kind!=="text"||store.faceCheck?.(fit)!==true){
