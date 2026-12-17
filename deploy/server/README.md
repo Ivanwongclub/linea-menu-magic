@@ -18,8 +18,8 @@ bash deploy.sh
 | 2 | `bash prepare-site.sh worker` | 只在沒有 Worker 及憑證的相容 HS256 站點，由獲授權 IT 核對站名後執行。憑證限 converter，一年到期 |
 | 3 | `bash migrate-artwork.sh` | 首次輸入經獨立渠道核實的 SHA-256 和短效私人 HTTPS 連結，工具會隱藏連結並拒絕重導。若已有伺服器端檔案，改用 `bash migrate-artwork.sh stage --file /private/transfer.tar` |
 | 4 | `bash deploy.sh` | 套用 SQL、切換服務、公開已核准的展示幾何。若舊產品仍上架，維持維護模式直至驗收 |
-| 5 | `bash prepare-site.sh operator` | 只在未有私人圖鑑操作員時，輸入已獲批准的現有 CMS 圖鑑編輯員 UUID。此步授予私人存取，工具不自行選人 |
-| 6 | `bash migrate-artwork.sh apply` | 核對私人資料，新增缺少物件、讀回及比對內容，匯入圖鑑及 68 筆歷史記錄，不重排轉檔工作。遇到不同圖鑑、零位或多位操作員時停止並由 IT 核對 |
+| 5 | `bash prepare-site.sh operator` | 只在未有 3D 素材庫操作員時，輸入已獲批准的現有 CMS 編輯員 UUID。此步授予私人存取，工具不自行選人 |
+| 6 | `bash migrate-artwork.sh apply` | 核對私人資料，新增缺少物件、讀回及比對內容，匯入 3D 素材庫及 68 筆歷史記錄，不重排轉檔工作。遇到不同素材庫、零位或多位操作員時停止並由 IT 核對 |
 | 7 | `bash cleanup-legacy.sh` | 預設只盤點，查看站點 .winc-release/legacy.json。人工驗收設計可重開、權限及公開圖鑑，才解除維護 |
 
 以後程式更新只執行 `bash deploy.sh`。自動偵測使用 Compose 標籤及現有前端公開網址。若資料庫只有部分新表，或九張新表已存在但無完整遷移記錄，先停下交由 DBA 覆核。指定 WINC_SITE 或 deploy.local.json 會優先於自動偵測，detect 本身始終檢查執行中的環境。
@@ -27,7 +27,7 @@ bash deploy.sh
 ### 私人移交及重試
 
 - 來源管理員在已核准的 wincyc1 使用 `bash migrate-artwork.sh rehearse` 試跑。正式交付才用 `bash migrate-artwork.sh export`，於 .winc-release/transfer.tar 產生未加密的敏感檔案。只可存於加密私人磁碟及已核准的私人傳輸服務。手動發出短效下載連結，另行交付校驗值。勿放入 Git、網站目錄或日誌。收妥後撤銷連結，按保留政策處理傳輸副本。
-- 此版本限指定的 78 份相異模型、私人圖鑑、68 筆無產品連結的 intake 及 228 個展示分塊。沒有搬遷來源用戶、客戶設計、原始供應商 ZIP、獨立附件或將來新增的 CMS 版本。保留工廠完整交付包。如有其他資料需另行核對。
+- 此版本限指定的 78 份相異模型、3D 素材庫、68 筆無產品連結的 intake 及 228 個展示分塊。沒有搬遷來源用戶、客戶設計、原始供應商 ZIP、獨立附件或將來新增的 CMS 版本。保留工廠完整交付包。如有其他資料需另行核對。
 - 預留至少 10 GiB 暫存空間及額外建置空間。永久保護及備份目標 .winc-release/artwork。10 份獨立原檔留在 originals，只有 display 進入前端。私有目錄不能映射為公開網站或交給一般用戶。重試使用 `bash migrate-artwork.sh verify` 核對已接收的整包，再重跑 apply。若中斷，已成功加入的私人物件會保留，不會覆蓋其他模型。
 - 清理只處理 MO01–09、MO12–14、SEED-BTN-001 名下符合指定路徑的 product-models 及 product-assets。先以 `bash cleanup-legacy.sh rehearse` 測試。經批准後可用 `bash cleanup-legacy.sh unlist` 隱藏未受保護產品。再盤點一次。已連結檔、受保護款式及其他位置交由 [遷移計劃](../artwork-cutover.md) 獨立處理。
 - 僅在備份已驗證、停止全部寫入、排除外部引用及取得清單批准後，才可執行 `bash cleanup-legacy.sh purge`。依提示輸入操作名稱及審批雜湊。每次刪除前重查引用、物件版本與內容。失敗時停止並重新盤點，已完成的刪除不會回滾。工具不清理 S3 歷史版本、CDN、其他站點、備份或本機硬碟。

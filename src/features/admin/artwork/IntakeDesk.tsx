@@ -61,7 +61,7 @@ export default function IntakeDesk({onComplete,products,target,sample,close,en}:
     }finally{run(false);if(send)onComplete?.();}
   }
   return <div className="intake" id="private-intake">
-    <div className="in-bar"><div><small>WINC  /  ARTWORK VAULT</small><h1>{t("私人原檔上載","Private artwork")}</h1></div>
+    <div className="in-bar"><div><small>WINC  /  PRIVATE UPLOAD</small><h1>{t("上載私人原檔","Upload private originals")}</h1></div>
       {close&&<button onClick={close} disabled={busy}>← {t("返回產品","Products")}</button>}</div>
     <div className="in-banner"><strong>{sample?t("離線示範 · 不會傳送檔案","Offline demo · no transfer"):target?t("私人上載完成後可關閉頁面，系統會繼續分析","After upload, analysis continues in the background"):t("只限本機檢查 · 未核實私人權限","Local checks only · access unverified")}</strong>
     <p>{t("原檔與公開產品分開。未配對的 SKU 只建立私人待審紀錄，唔會發布。","Originals remain separate from public products. Unknown SKUs stay in private review.")}</p></div>

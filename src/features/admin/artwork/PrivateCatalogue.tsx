@@ -73,14 +73,14 @@ export default function PrivateCatalogue({en}:{en:boolean}) {
           }});
           setCards(checked);
         }
-        else setMessage(t("暫無圖鑑","No catalogue yet"));
+        else setMessage(t("3D 素材庫暫無素材","The 3D Artwork Library is empty."));
       }
     }catch{
-      setMessage(t("無法讀取，請檢查圖鑑格式、大小及權限。","Check the catalogue format, size and permissions."));
+      setMessage(t("無法讀取 3D 素材庫，請檢查檔案格式、大小及存取權限。","Cannot load the 3D Artwork Library. Check file format, size and access."));
     }finally{setBusy(false);}
   }
   async function save(){
-    if(!confirm(t("將分類、來源檔名及縮圖存入私人 CMS，成為最新圖鑑？","Save categories, source names and thumbnails as the latest private catalogue?")))return;
+    if(!confirm(t("將分類、來源檔名及縮圖儲存為 3D 素材庫的最新版本？只有獲授權的同事可以查看。","Save categories, source filenames and thumbnails to the 3D Artwork Library? Only authorised staff can view them.")))return;
     setBusy(true);
     try {
       const hash=await digest(new TextEncoder().encode(JSON.stringify(cards)).buffer);
@@ -93,17 +93,17 @@ export default function PrivateCatalogue({en}:{en:boolean}) {
     }finally{setBusy(false);}
   }
   return <details>
-    <summary>{t("配件分類圖鑑 · 按工廠篩選","Hardware catalogue · filter by factory")}</summary>
+    <summary>{t("3D 素材庫 · 按工廠篩選","3D Artwork Library · Filter by factory")}</summary>
     <div className="in-bar">
-      <button disabled={busy} onClick={()=>read()}>{t("讀取最新圖鑑","Load latest")}</button>
-      <label>{t("預覽 JSON 圖鑑","Preview catalogue JSON")}
+      <button disabled={busy} onClick={()=>read()}>{t("載入最新素材","Load latest artwork")}</button>
+      <label>{t("預覽素材庫 JSON","Preview library JSON")}
         <input type="file" accept=".json" disabled={busy} onChange={e=>{
           const file=e.target.files?.[0];
           e.target.value="";
           if(file)void read(file);
         }}/>
       </label>
-      {draft&&<button disabled={busy} onClick={save}>{t("儲存私人圖鑑","Save private catalogue")}</button>}
+      {draft&&<button disabled={busy} onClick={save}>{t("儲存 3D 素材庫","Save 3D Artwork Library")}</button>}
     </div>
     <p role="status">{busy?"…":message}</p>
     {studio?<ArtworkStudio cards={cards} en={en} {...studio}/>:!!cards.length&&<Catalogue cards={cards} en={en}/>}

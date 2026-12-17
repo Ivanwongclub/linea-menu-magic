@@ -36,8 +36,8 @@ export default function Catalogue({cards,en=false,action}:{cards:Card[];en?:bool
       <option value="">{label}</option>{unique(values).map(s=><option key={s}>{s}</option>)}
     </select>;
   return <section className="art-index">
-    <small>WINC　 /　 PRIVATE COLLECTION</small>
-    <h2>{t("配件分類圖鑑","Hardware catalogue")}</h2>
+    <small>WINC　 /　 STAFF ONLY</small>
+    <h2>{t("3D 素材庫","3D Artwork Library")}</h2>
     <p>{cards.reduce((n,c)=>n+c.paths.length,0)} {t("個來源檔","source files")}　·　{cards.length} {t("份不同內容","unique files")}　·　{t("按外形初分，展開可核對來源。左右為同件兩面，比例各自調整。","Provisional shapes. Expand for sources. Two views per file, not to scale.")}</p>
     <nav>{["",...groups].map(g=><button key={g} aria-pressed={group===g} onClick={()=>{setGroup(g);setFactory("");}}>
       {g?(en?g.slice(g.indexOf(" ")+1):g.split(" ")[0]):t("全部","All")}　{cards.filter(c=>!g||g===c.category).length}</button>)}</nav>

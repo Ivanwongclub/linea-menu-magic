@@ -63,7 +63,7 @@ export default function ArtworkStudio({cards,initial,source,en}:{
       setEdit(result);setProduct(null);
       say(create?t("已建立非公開草稿","Private draft created"):t("分類及表面處理已儲存","Classification and finish saved"));
     }catch(e){
-      say((e as {code?:string})?.code==="23505"?t("貨號或紀錄重複，請核對並重新載入。","Duplicate SKU or review. Check and reload."):t("未儲存，請重新載入圖鑑並核對權限。","Not saved. Reload the catalogue and check access."));
+      say((e as {code?:string})?.code==="23505"?t("貨號或紀錄重複，請核對並重新載入。","Duplicate SKU or review. Check and reload."):t("未儲存，請重新載入 3D 素材庫並核對權限。","Not saved. Reload the 3D Artwork Library and check access."));
     }finally{setBusy(false);}
   }
   const linked=edit?.product_id||source.models.get(edit?.sha??"");
@@ -92,7 +92,7 @@ export default function ArtworkStudio({cards,initial,source,en}:{
               <select value={edit.finish} onChange={e=>{say("");setEdit({...edit,finish:e.target.value});}}>
                 {finishNames.map((name,i)=><option key={name} value={name}>{String(i+1).padStart(2,"0")}　{name.slice(5).replace(/-/g," ")}</option>)}
               </select></label>}
-            <label>{t("圖鑑分類","Catalogue group")}
+            <label>{t("素材分類","Artwork category")}
               <select value={edit.category} onChange={e=>{say("");setEdit({...edit,category:e.target.value});}}>
                 {groups.map(g=><option key={g}>{g}</option>)}
               </select></label>
@@ -111,7 +111,7 @@ export default function ArtworkStudio({cards,initial,source,en}:{
                 <button className="aw-primary" disabled={!ready||!product.name.trim()||!product.code.trim()||!product.categoryId}>{t("建立非公開草稿","Create private draft")}</button>
               </form>)}
             <p role="status">{busy?"…":notice}</p>
-            <p>{source.demo?t("離線示範，只保留至重新整理。","Offline demo. Changes reset on refresh."):t("原檔、工廠及預覽設定只留在私人圖鑑。","Original, supplier and preview settings stay private.")}</p>
+            <p>{source.demo?t("離線示範，只保留至重新整理。","Offline demo. Changes reset on refresh."):t("3D 素材庫的原檔、工廠資料及預覽設定僅限獲授權的同事查看。","Only authorised staff can view originals, supplier details and preview settings in the 3D Artwork Library.")}</p>
           </fieldset>
         </div>
       </>}
