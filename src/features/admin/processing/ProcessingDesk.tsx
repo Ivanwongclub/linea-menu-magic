@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { disposePreviewScene } from "../../editor/lib/localModelPreview";
-import { rulesSchema, restrictFace, template, type Area, type Operation, type Rules } from "../../editor/lib/processingRules";
+import { recommendTemplate, rulesSchema, restrictFace, template, type Area, type Operation, type Rules } from "../../editor/lib/processingRules";
 import { analyseProduct, current, hasSpace, reviewIssues, type Adapter, type Analysis, type Item, type Records } from "./catalogue";
 import "./desk.css";
 
@@ -9,7 +9,7 @@ function fingerprint(rules?:Rules){
   const parsed=rulesSchema.safeParse(rules);
   return parsed.success?JSON.stringify(parsed.data):null;
 }
-type Kind = Parameters<typeof template>[0];
+type Kind = "auto" | Parameters<typeof template>[0];
 
 async function read(item:Item, adapter:Adapter, signal:AbortSignal) {
   if(adapter.analyse)return adapter.analyse(item,signal);
@@ -29,7 +29,7 @@ export default function ProcessingDesk({items,adapter,initial,en,close}:Props) {
   const [filter,filterBy] = useState("all");
   const [term,search] = useState("");
   const [page,go] = useState(0);
-  const [kind,choose] = useState<Kind>("full");
+  const [kind,choose] = useState<Kind>("auto");
   const job = useRef<AbortController>();
   useEffect(()=>()=>job.current?.abort(),[]);
   const issues = useMemo(()=>reviewIssues(items),[items]);
@@ -68,7 +68,7 @@ export default function ProcessingDesk({items,adapter,initial,en,close}:Props) {
         try {
           const data = await read(item,adapter,controller.signal);
           if(controller.signal.aborted) break;
-          const rules = template(kind);
+          const rules = template(kind==="auto"?recommendTemplate(data.map):kind);
           if(!hasSpace(data,rules)) throw Error("empty");
           await save(item,rules,"draft");
           ok++;
@@ -97,7 +97,7 @@ export default function ProcessingDesk({items,adapter,initial,en,close}:Props) {
       <input disabled={busy} type="search" placeholder={t("搜尋貨號、名稱、類別","SKU, name, category")} value={term} onChange={e=>{search(e.target.value);go(0);}}/>
       <button disabled={busy} onClick={()=>select(filtered.filter(eligible).map(i=>i.id))}>{t("全選可處理項目","Select eligible")}</button>
       <select disabled={busy} value={kind} onChange={e=>choose(e.target.value as Kind)}>
-        <option value="full">{t("跟隨模型輪廓","Full surface")}</option><option value="centre">{t("中央橢圓","Ellipse")}</option><option value="band">{t("中間橫帶","Band")}</option>
+        <option value="auto">{t("自動配對輪廓、橢圓或橫帶","Match by geometry")}</option><option value="full">{t("跟隨模型輪廓","Full surface")}</option><option value="centre">{t("中央橢圓","Ellipse")}</option><option value="band">{t("中間橫帶","Band")}</option>
       </select>
       {busy?<button onClick={()=>job.current?.abort()}>{t("停止","Stop")}</button>:<button className="pd-main" disabled={!targets.length} onClick={batch}>{t("批量建立草稿","Create drafts")} ({targets.length})</button>}
     </div>
@@ -163,8 +163,17 @@ function RegionEditor({item,row,adapter,back,save,t}:{item:Item;row:Records[stri
     const b=e.currentTarget.getBoundingClientRect();
     return [(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height].map(v=>Math.min(1,Math.max(0,v)));
   };
-  const ready=!!draft&&!!fingerprint(rules)&&fingerprint(draft.rules)===fingerprint(rules);
-  const dirty=fingerprint(rules)!==fingerprint(draft?.rules??live?.rules??template("full"));
+  const [vertices,draw]=useState<[number,number][]>([]);
+  const closeShape=()=>{
+    const xs=vertices.map(p=>p[0]),ys=vertices.map(p=>p[1]);
+    const x=Math.min(...xs),y=Math.min(...ys);
+    const area:Area={x,y,w:Math.max(...xs)-x,h:Math.max(...ys)-y,shape:"polygon",points:vertices,mode,engrave:true,print:true,logo:true};
+    const next={...rules,areas:[...rules.areas,area]};
+    if(!rulesSchema.safeParse(next).success)return say(t("請檢查交叉線、重疊點或區域設定","Check crossings, duplicate points or settings"));
+    pick(rules.areas.length);change(next);draw([]);
+  };
+  const ready=!vertices.length&&!!draft&&!!fingerprint(rules)&&fingerprint(draft.rules)===fingerprint(rules);
+  const dirty=!!vertices.length||fingerprint(rules)!==fingerprint(draft?.rules??live?.rules??template("full"));
   async function commit(stage:"draft"|"live"){
     if(stage==="live"&&!confirm(t("確認已核對型號、比例及加工區？","Release reviewed regions for ")+item.code+"?"))return;
     if(!rulesSchema.safeParse(rules).success){
@@ -179,13 +188,17 @@ function RegionEditor({item,row,adapter,back,save,t}:{item:Item;row:Records[stri
   return <>
     <div className="pd-tools"><button disabled={busy} onClick={()=>{if(!dirty||confirm(t("放棄未儲存變更？","Discard unsaved changes?")))back();}}>← {t("返回列表","Products")}</button>
       {item.code} {item.artwork&&!rules.sizeMm?t("試排比例","Preview scale"):extent?.toFixed(2)+" mm"} · {t("正面","Front")} · {t("發布版本","Release")} {live?.revision??"—"}
-      <button disabled={busy||!data} onClick={()=>commit("draft")}>{t("儲存草稿","Save draft")}</button>
+      <button disabled={busy||!data||!!vertices.length} onClick={()=>commit("draft")}>{t("儲存草稿","Save draft")}</button>
       <button className="pd-main" disabled={busy||!data||!ready||!!(item.artwork&&(!rules.sizeMm||!rules.minText))} onClick={()=>commit("live")}>{t("確認發布","Release")}</button>
     </div>
     {!data?<p>{failed?t("模型載入失敗","Load failed"):"…"}</p>:<div className="pd-panel">
       <div className="pd-stage"><div className="pd-frame">
         <canvas ref={canvas} width={384} height={384}/>
-        <svg viewBox="0 0 1 1" onPointerDown={e=>{if(busy||rules.areas.length>=64)return;origin.current=point(e);e.currentTarget.setPointerCapture(e.pointerId);}}
+        <svg viewBox="0 0 1 1" onPointerDown={e=>{if(busy||rules.areas.length>=64)return;if(shape==="polygon"){
+              if(vertices.length<64)draw([...vertices,point(e) as [number,number]]);
+              return;
+            }
+            origin.current=point(e);e.currentTarget.setPointerCapture(e.pointerId);}}
           onPointerMove={e=>{if(!origin.current)return;const [x,y]=origin.current,[u,v]=point(e);
             mark({x:Math.min(x,u),y:Math.min(y,v),w:Math.abs(x-u),h:Math.abs(y-v),mode,shape,engrave:true,print:true,logo:true});}}
           onPointerCancel={()=>{origin.current=undefined;mark(undefined);}}
@@ -193,8 +206,11 @@ function RegionEditor({item,row,adapter,back,save,t}:{item:Item;row:Records[stri
           {[...rules.areas,ghost].map((r,i)=>{
             if(!r)return null;
             const attrs={fill:r.mode==="deny"?"#da533f66":"none",stroke:r.mode==="deny"?"#d44832":"#155c50",strokeWidth:i===idx?.006:.003};
+            if(r.shape==="polygon")return <polygon key={i} points={r.points?.join(" ")} {...attrs}/>;
             return r.shape==="rect"?<rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} {...attrs}/>:<ellipse key={i} cx={r.x+r.w/2} cy={r.y+r.h/2} rx={r.w/2} ry={r.h/2} {...attrs}/>;
           })}
+          <polyline points={vertices.join(" ")} fill="none" stroke="#f29121" strokeWidth=".006"/>
+          {vertices.map(([x,y],i)=><circle key={i} cx={x} cy={y} r=".009" fill="#f29121"/>)}
         </svg>
       </div><p>{t("綠色可加工  /  紅色禁區  /  米色保留","Green allowed · Red excluded · Beige protected")}</p></div>
       <fieldset disabled={busy}>
@@ -213,10 +229,14 @@ function RegionEditor({item,row,adapter,back,save,t}:{item:Item;row:Records[stri
         <label>{t("安全距離","Margin")} {rules.margin} mm</label>
         <input type="range" min=".5" max="4" step=".1" value={rules.margin} onChange={e=>change({...rules,margin:+e.target.value})}/>
         <b>02 {t("在模型上拖畫","Drag on the model")}</b>
-        <div className="pd-tools">{(["rect","ellipse"] as const).map(s=><button key={s} aria-pressed={shape===s} onClick={()=>tool(s)}>{s==="rect"?t("矩形","Box"):t("橢圓","Oval")}</button>)}
+        <div className="pd-tools">{(["rect","ellipse","polygon"] as const).map(s=><button key={s} aria-pressed={shape===s} onClick={()=>{tool(s);draw([]);}}>{s==="polygon"?t("自由輪廓","Polygon"):s==="rect"?t("矩形","Box"):t("橢圓","Oval")}</button>)}
         {(["allow","deny"] as const).map(s=><button key={s} aria-pressed={mode===s} onClick={()=>paint(s)}>{s==="allow"?t("允許","Allow"):t("禁止","Deny")}</button>)}</div>
+        {shape==="polygon"&&<div className="pd-tools">{t("按順序點選","Tap vertices")} · {vertices.length}/64
+          <button disabled={!vertices.length} onClick={()=>draw(vertices.slice(0,-1))}>{t("退一步","Undo")}</button>
+          <button disabled={vertices.length<3} onClick={closeShape}>{t("閉合輪廓","Close shape")}</button>
+        </div>}
         <b>03 {t("區域與權限","Areas & permissions")}</b>
-        <select value={idx} onChange={e=>pick(+e.target.value)}>{rules.areas.map((r,i)=><option key={i} value={i}>#{i+1} {r.mode==="deny"?t("禁止加工","Excluded"):t("可加工","Allowed")} · {r.shape==="rect"?t("矩形","Box"):t("橢圓","Oval")}</option>)}</select>
+        <select value={idx} onChange={e=>pick(+e.target.value)}>{rules.areas.map((r,i)=><option key={i} value={i}>#{i+1} {r.mode==="deny"?t("禁止加工","Excluded"):t("可加工","Allowed")} · {r.shape==="polygon"?t("自由輪廓","Polygon"):r.shape==="rect"?t("矩形","Box"):t("橢圓","Oval")}</option>)}</select>
         {a?.mode==="allow"&&<div className="pd-tools">{(["engrave","print","logo"] as const).map((k,i)=><label key={k}><input type="checkbox" checked={a[k]} onChange={()=>patch({[k]:!a[k]})}/> {[t("刻字","Engrave"),t("印刷","Print"),"Logo"][i]}</label>)}</div>}
         <div className="pd-tools"><button disabled={!a} onClick={()=>{change({...rules,areas:rules.areas.filter((_,i)=>i!==idx)});pick(0);}}>{t("刪除區域","Delete area")}</button>
         <button disabled={!live} onClick={()=>{change(live!.rules);pick(0);}}>{t("載入已發布版","Load release")}</button></div>

@@ -21,6 +21,7 @@ export type TextDirection = "cw" | "ccw";
 /** One placement shape for every layer kind; a logo uses `centre_mm`, `rotation_deg` and `conform` only. */
 export interface LayerPlacement {
   layout: TextLayout;
+  edge?: {x:number;y:number;angle:number}[];
   centre_mm: { x: number; y: number };
   /** Straight only. */
   rotation_deg: number;
@@ -603,7 +604,9 @@ export function applyLayerPatch<T extends Layer>(layer: T, patch: LayerPatch): T
     ...(patch.opacity !== undefined ? { opacity: layerOpacity({ opacity: patch.opacity }) } : {}),
     content: { ...layer.content, ...patch.content },
     style: { ...layer.style, ...patch.style },
-    placement: { ...layer.placement, ...patch.placement },
+    placement: { ...layer.placement,
+      ...(layer.placement.edge && (patch.style || patch.content || patch.placement?.layout) ? {edge:undefined} : {}),
+      ...patch.placement },
     ...(patch.relief || patch.appearance ? { relief, appearance } : {}),
     ...(layer.provenance ? { provenance: markEdited(layer, patch) } : {}),
   } as T;
@@ -619,6 +622,7 @@ export function scaleLayers(layers: Layer[], ratio: number): Layer[] {
   const placement = (layer: Layer): LayerPlacement => ({
     ...layer.placement,
     centre_mm: { x: layer.placement.centre_mm.x * ratio, y: layer.placement.centre_mm.y * ratio },
+    ...(layer.placement.edge?{edge:layer.placement.edge.map(p=>({...p,x:p.x*ratio,y:p.y*ratio}))}:{}),
     radius_mm: layer.placement.radius_mm * ratio,
     baseline_offset_mm: layer.placement.baseline_offset_mm * ratio,
   });

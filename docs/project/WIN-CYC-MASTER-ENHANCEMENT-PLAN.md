@@ -5475,3 +5475,13 @@ Generate offline demo with `node scripts/e2e-local/calibrate/artwork/regions.mjs
 - [ ] Test cold and warm sessions in a production-equivalent environment with 10, 30, 50 and 100 concurrent designers. Include simultaneous opens, model switches, finish changes, editing, saving and exports. Target 50 users, with 100 as a peak test. Proposed targets are API p95 below 500 ms, errors below 1% and no sustained memory growth across 30 model switches.
 - [ ] Verify all 78 artworks and ten finishes retain full geometry, engraving, grooves, selectable layers and export fidelity. No mesh simplification.
 - [ ] Before launch, record the tested commit, environment, before/after load times, FPS, memory, traffic, server utilization, latency, errors and release decision. Flag unmet targets for review.
+
+## 27. Client questions to collect at final review
+
+Deferred by owner. Continue P1/P2/P3/P5 with simulated examples. Before production sign-off, request and verify the following for P4/P6, then run section 26 last. Never treat preview settings or generated drafts as factory approval.
+
+- [ ] Actual four-hole button, rectangular plate and irregular pull models or catalogue IDs.
+- [ ] Dimensioned drawings and units for each size variant.
+- [ ] Minimum letter heights and stroke widths by process.
+- [ ] Separate text and logo clearances from edges and holes.
+- [ ] Approved faces, components and no-process areas.

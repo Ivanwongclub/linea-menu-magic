@@ -133,12 +133,12 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
       ? {...layer,style:{...layer.style,text_size_mm:n}}
       : {...layer,content:{...layer.content,width_mm:n}};
     const radius=N/map.scale*.34;
-    const paths=[layer.placement];
+    const paths:Layer["placement"][]=[{...layer.placement,edge:undefined}];
     if(layer.kind==="text") {
       for (const rotation_deg of [0,45,-45,90])
-        paths.push({...layer.placement,layout:"straight",rotation_deg});
+        paths.push({...layer.placement,edge:undefined,layout:"straight",rotation_deg});
       for(const arc_position_deg of [0,180,90,270])
-        paths.push({...layer.placement,layout:"circle",arc_position_deg,radius_mm:radius,direction:arc_position_deg===180?"ccw":"cw"});
+        paths.push({...layer.placement,edge:undefined,layout:"circle",arc_position_deg,radius_mm:radius,direction:arc_position_deg===180?"ccw":"cw"});
     }
     for(const placement of paths) {
       const candidate={...scaled,placement:{...placement,centre_mm:{x:0,y:0}}};
@@ -153,6 +153,64 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
       }
     }
     if (n===floor) break;
+  }
+  return null;
+}
+
+// Trace continuous upper/lower silhouettes on an eroded mask. Each candidate
+// belongs to one part. Never connect spans across empty columns or sharp steps.
+export function fitEdge(map:FaceMap,layer:Layer,font:Font|undefined,margin:number,target?:number){
+  if(!font||layer.kind!=="text"||!layer.content.value.trim())return null;
+  const placement={...layer.placement,layout:"straight" as const,rotation_deg:0,
+    baseline_offset_mm:0,centre_mm:{x:0,y:0},edge:undefined};
+  const flat={...layer,placement};
+  const glyphs=layoutText(font.data as unknown as TypefaceMetrics,flat);
+  const {scale,cells,owner}=map;
+  const height=layer.style.text_size_mm;
+  const width=glyphs.reduce((sum,g)=>sum+g.advanceMm,0)+(glyphs.length-1)*layer.style.letter_spacing_mm;
+  if(!(width>0)||layer.style.letter_spacing_mm<0)return null;
+  type Sample={x:number;y:number;part:number};
+  for(const inset of [.65,.73,.81,.9,1,1.25])for(const sign of [1,-1]){
+    const runs:Sample[][]=[];
+    let run:Sample[]=[];
+    for(let x=0;x<N;x++){
+      for(let j=0;j<N;j++){
+        const y=sign===1?N-1-j:j,k=y*N+x;
+        if(cells[k]<=(margin+height*inset)*scale||target!==undefined&&owner[k]!==target)continue;
+        const last=run[run.length-1];
+        if(!last||last.x+1!==x||last.part!==owner[k]||Math.abs(last.y-y)>4){
+          run=[];runs.push(run);
+        }
+        run.push({x,y,part:owner[k]});break;
+      }
+    }
+    for(const line of runs.sort((a,b)=>b.length-a.length)){
+      if(line.length<3)continue;
+      const smooth=line.map(({x},i)=>{
+        const window=line.slice(Math.max(0,i-5),i+6);
+        return {x:(x-mid)/scale,y:(window.reduce((sum,p)=>sum+p.y,0)/window.length-mid)/scale};
+      });
+      let length=0;
+      const dist=smooth.map((p,i)=>i?length+=Math.hypot(p.x-smooth[i-1].x,p.y-smooth[i-1].y):0);
+      if(length<width)continue;
+      function at(d:number){
+        const i=dist.findIndex(v=>v>=d);
+        if(i<=0)return smooth[i===0?0:smooth.length-1];
+        const f=(d-dist[i-1])/(dist[i]-dist[i-1]);
+        return {x:smooth[i-1].x+f*(smooth[i].x-smooth[i-1].x),y:smooth[i-1].y+f*(smooth[i].y-smooth[i-1].y)};
+      }
+      for(const fraction of [.5,.25,.75,0,1]){
+        const start=(length-width)*fraction+width/2;
+        const centre=at(start);
+        const edge=glyphs.map(g=>{
+          const d=start+g.x,p=at(d),a=at(d-g.advanceMm/2),b=at(d+g.advanceMm/2);
+          return {x:p.x-centre.x,y:p.y-centre.y,angle:Math.atan2(b.y-a.y,b.x-a.x)};
+        });
+        if(edge.some((p,i)=>i&&Math.abs(p.angle-edge[i-1].angle)>.65))continue;
+        const candidate={...flat,placement:{...placement,centre_mm:centre,edge}};
+        if(fitsFace(map,candidate,font,margin,line[0].part))return candidate;
+      }
+    }
   }
   return null;
 }

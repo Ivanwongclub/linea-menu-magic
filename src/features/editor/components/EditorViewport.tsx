@@ -1,3 +1,4 @@
+import { PlacementGuide } from "./PlacementGuide";
 import { scaleContour, crossesPlane } from "../lib/zones";
 import { zoneTextPreview } from "../lib/recipe";
 import { useQuery as useRegionQuery } from "@tanstack/react-query";
@@ -903,6 +904,7 @@ export function EditorViewport({
       )}
       {!calibration && !alternate && !!partsReport?.groups.length && (
         <div className="absolute bottom-3 left-16 z-20 max-w-[70%] text-xs">
+          {!unchecked && (selectedLayer || outside.length>0) && <PlacementGuide layer={selectedLayer??outside[0]} en={en}/>}
           {unchecked && <p role="status" className="bg-amber-100 p-2">{en?"Checking regions · export unavailable":"未能核實加工區 · 暫停匯出"}</p>}
           {prototype && <p className="bg-amber-100 p-2 text-amber-950">{partsReport.fixture === "button"
             ? (en ? "24 mm prototype · simulated holes" : "24 mm 原型 · 模擬孔位")

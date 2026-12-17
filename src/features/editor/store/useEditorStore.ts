@@ -154,6 +154,8 @@ interface EditorState {
    * E2 U10 because the manufacturing strip left the viewport column for the
    * bottom of the workspace and still needs the edge-margin reference.
    */
+  guide: ((layer:Layer)=>{map:import("../lib/faceSafety").FaceMap;margin:number;target?:number;boxes:ReturnType<typeof import("../lib/faceSafety").placementBoxes>}) | null;
+  traceEdge: ((layer:Layer)=>Layer|null) | null;
   fitArtwork: ((layer: Layer) => Layer | null) | null;
   suggestPlacement: ((layer: Layer) => { x: number; y: number } | null) | null;
   faceCheck: FaceCheck | null;
@@ -415,7 +417,7 @@ function releaseMaterialOverride(materials: ModelMaterialOverride | null) {
 }
 const resetModelState = {
   modelFrame: null,
-  fitArtwork: null,
+  guide:null, traceEdge:null, fitArtwork: null,
   suggestPlacement: null,
   faceCheck: null,
   faceBlocked: false,
@@ -507,7 +509,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   dragging: false,
   flushSeq: 0,
   modelFrame: null,
-  fitArtwork: null,
+  guide:null, traceEdge:null, fitArtwork: null,
   suggestPlacement: null,
   faceCheck: null,
   faceBlocked: false,

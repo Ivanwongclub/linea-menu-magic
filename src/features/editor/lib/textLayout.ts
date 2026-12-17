@@ -121,14 +121,15 @@ export function layoutText(font: TypefaceMetrics, layer: TextLayer): PlacedGlyph
     const cos = Math.cos(theta);
     const sin = Math.sin(theta);
     return chars.map((char, i) => {
-      const lx = along[i] - total / 2;
-      const ly = p.baseline_offset_mm;
+      const point = p.edge?.length === chars.length ? p.edge[i] : undefined;
+      const lx = point?.x ?? (along[i] - total / 2);
+      const ly = (point?.y ?? 0) + p.baseline_offset_mm;
       return {
         index: i,
         char,
         x: p.centre_mm.x + lx * cos - ly * sin,
         y: p.centre_mm.y + lx * sin + ly * cos,
-        rotationZ: theta,
+        rotationZ: theta + (point?.angle ?? 0),
         angleDeg: null,
         radiusMm: null,
         advanceMm: mm[i],

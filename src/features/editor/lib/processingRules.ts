@@ -5,10 +5,40 @@ import { layerRelief, type Layer } from "./recipe.ts";
 const fraction = z.number().finite().min(0).max(1);
 const area = z.object({
   x: fraction, y: fraction, w: fraction.positive(), h: fraction.positive(),
-  shape: z.enum(["rect","ellipse"]),
+  shape: z.enum(["rect","ellipse","polygon"]),
+  points:z.array(z.array(fraction).length(2).transform(v=>v as [number,number])).min(3).max(64).optional(),
   mode: z.enum(["allow","deny"]),
   engrave: z.boolean(), print: z.boolean(), logo: z.boolean(),
-}).refine(a => a.x+a.w <= 1.00001 && a.y+a.h <= 1.00001);
+}).refine(a => a.x+a.w <= 1.00001 && a.y+a.h <= 1.00001 &&
+  (a.shape!=="polygon" || (!!a.points && a.points.every(([x,y])=>x>=a.x && y>=a.y && x<=a.x+a.w+1e-8 && y<=a.y+a.h+1e-8)
+    && simplePolygon(a.points))));
+
+type Vertex=[number,number];
+function simplePolygon(p:Vertex[]) {
+  const turn=([x,y]:Vertex,[u,v]:Vertex,[a,b]:Vertex)=>(u-x)*(b-y)-(v-y)*(a-x);
+  let area=0;
+  for(let i=0;i<p.length;i++){
+    const a=p[i],b=p[(i+1)%p.length];
+    area+=a[0]*b[1]-a[1]*b[0];
+    if(Math.hypot(a[0]-b[0],a[1]-b[1])<.001)return false;
+    for(let j=i+2;j<p.length;j++){
+      if(!i&&j===p.length-1)continue;
+      const c=p[j],d=p[(j+1)%p.length];
+      if([0,1].some(k=>Math.max(a[k],b[k])<Math.min(c[k],d[k])||Math.min(a[k],b[k])>Math.max(c[k],d[k])))continue;
+      if(turn(a,b,c)*turn(a,b,d)<=0&&turn(c,d,a)*turn(c,d,b)<=0)return false;
+    }
+  }
+  return Math.abs(area)>.0001;
+}
+
+function inside(points:Vertex[],x:number,y:number){
+  let hit=false;
+  for(let i=0,j=points.length-1;i<points.length;j=i++){
+    const [a,b]=points[i],[c,d]=points[j];
+    if((b>y)!==(d>y)&&x<a+(y-b)*(c-a)/(d-b))hit=!hit;
+  }
+  return hit;
+}
 export const rulesSchema = z.object({
   version: z.literal(1),
   margin: z.number().min(0.5).max(20),
@@ -47,6 +77,7 @@ export function restrictFace(map: FaceMap, rules: Rules, op: Operation): FaceMap
       const dy = ((row+.5)/n-a.y)/a.h*2-1;
       for (let col = Math.floor(n*a.x); col < Math.min(n,Math.ceil(n*(a.x+a.w))); col++) {
         const dx = ((col+.5)/n-a.x)/a.w*2-1;
+        if(a.shape==="polygon" && !inside(a.points!, (col+.5)/n,(row+.5)/n))continue;
         if (a.shape === "ellipse" ? dx*dx+dy*dy>1 : Math.max(Math.abs(dx),Math.abs(dy))>1) continue;
         const k = (n-1-row)*n+col;
         if (a.mode === "deny") cells[k] = 65535;
@@ -61,4 +92,25 @@ export function restrictFace(map: FaceMap, rules: Rules, op: Operation): FaceMap
     if (cells[k]) cells[k] = Math.min(cells[k],1+Math.min(cells[k-d],cells[k-n*d],cells[k-n*d-d],cells[k-n*d+d]));
   }
   return { ...map, cells };
+}
+
+// Generate an editable draft only. Compare the centre strip and oval against
+// the actual usable face, leaving perforated and irregular shapes unrestricted.
+export function recommendTemplate(map:FaceMap) {
+  const n=map.size;
+  let left=n, right=0, top=n, bottom=0, count=0, central=0;
+  map.cells.forEach((v,k)=>{
+    if(v<=map.scale*.5)return;
+    const x=k%n,y=Math.floor(k/n);
+    left=Math.min(left,x);right=Math.max(right,x);
+    top=Math.min(top,y);bottom=Math.max(bottom,y);count++;
+    if(Math.abs(x-n/2)<n*.08&&Math.abs(y-n/2)<n*.08)central++;
+  });
+  if(!count)throw Error("empty");
+  const w=right-left+1,h=bottom-top+1;
+  if(central<n*n*.02)return "full";
+  const fill=count/(w*h);
+  if(w>h*1.6 && fill>.88)return "band";
+  if(fill>.7&&fill<.84&&w/h>.65&&w/h<1.5)return "centre";
+  return "full";
 }
