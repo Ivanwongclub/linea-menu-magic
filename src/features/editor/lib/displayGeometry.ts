@@ -4,19 +4,27 @@ import * as T from "three";
 import { decoratedFaceRotation } from "./prepareModel";
 
 export type DisplayModel={
-  id:string;key:string;category:string;kind:"obj"|"stl"|"glb";missing:number;
+  cards?:string[];id:string;key:string;category:string;kind:"obj"|"stl"|"glb";missing:number;
   layers:number[];parents:number[];points:number[];chunks:string[];faces:number;
 };
 
 export async function catalogue(signal:AbortSignal):Promise<DisplayModel[]>{
   const response=await fetch("/display/index.json",{signal});
   if(!response.ok)throw Error("Catalogue");
-  return response.json();
+  const base:DisplayModel[]=await response.json();
+  const {supabase}=await import("@/integrations/supabase/client");
+  const {data,error}=await supabase.rpc("editor_surfaces").abortSignal(signal);
+  signal.throwIfAborted();
+  if(error || !Array.isArray(data)) return base;
+  const additions=data as unknown as DisplayModel[];
+  const {registerCards}=await import("./surfaceAssets");
+  registerCards(additions);
+  return base.concat(additions);
 }
 
 // Each record holds three original vertices and either a facet normal or
 // three vertex normals. There are no source file headers or material paths.
-export async function loadDisplay(model:DisplayModel,signal:AbortSignal,progress:(n:number)=>void){
+export async function loadDisplay(model:DisplayModel,signal:AbortSignal,progress:(n:number)=>void, source?: (hash:string,signal:AbortSignal)=>Promise<Response>){
   const example=exampleGeometry(model);
   if(example)return [example];
   const group=new T.Group();
@@ -24,8 +32,9 @@ export async function loadDisplay(model:DisplayModel,signal:AbortSignal,progress
   let count=0;
   const mat=new T.MeshBasicMaterial();
   try{
+    const read=source ?? (model.cards ? (await import("./surfaceAssets")).surfaceResponse : undefined);
     for(const hash of model.chunks){
-      const bytes=await displayChunk(hash,signal);
+      const bytes=await displayChunk(hash,signal,45000,read);
       const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
       const data=new Float32Array(await new Response(stream).arrayBuffer());
       signal.throwIfAborted();

@@ -1,6 +1,6 @@
 // Keep one chunk in flight. A stalled body, not just the initial response,
 // must be covered by the deadline. Only verified bytes reach the decoder.
-export async function displayChunk(hash: string, signal: AbortSignal, timeoutMs = 45000) {
+export async function displayChunk(hash: string, signal: AbortSignal, timeoutMs = 45000, download?: (hash:string,signal:AbortSignal)=>Promise<Response>) {
   if (!/^[0-9a-f]{64}$/.test(hash)) throw Error("Invalid chunk");
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
@@ -10,7 +10,7 @@ export async function displayChunk(hash: string, signal: AbortSignal, timeoutMs 
     const timer = setTimeout(abort, timeoutMs);
     let retryable = true;
     try {
-      const res = await fetch("/display/" + hash + ".gz", {
+      const res = download ? await download(hash,request.signal) : await fetch("/display/" + hash + ".gz", {
         signal: request.signal, cache: attempt ? "reload" : "default",
       });
       if (!res.ok) {

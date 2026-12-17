@@ -1,29 +1,12 @@
 import {viewer} from "../../editor/lib/artworkViewer";
 import {useEffect,useRef,useState} from "react";
 import * as T from "three";
-import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { parseObjSurfaceParts } from "../../editor/lib/objSurfaceParts";
 import { decoratedFaceRotation } from "../../editor/lib/prepareModel";
-import {digest,LIMIT} from "./intake";
 import type { Card } from "./Catalogue";
+import {parseSurface} from "./conversion";
 
 async function geometry(card:Card, buffer:ArrayBuffer) {
-  if(buffer.byteLength!==card.bytes || buffer.byteLength>LIMIT || await digest(buffer)!==card.sha) throw Error("SHA-256");
-  const path=card.paths[0].toLowerCase();
-  let root:T.Object3D;
-  if(path.endsWith(".stl")){
-    if(buffer.byteLength>=84 && (buffer.byteLength-84)%50===0 &&
-       new DataView(buffer).getUint32(80,true)!==(buffer.byteLength-84)/50)throw Error("STL");
-    root=new T.Mesh(new STLLoader().parse(buffer));
-  }else if(path.endsWith(".obj"))root=parseObjSurfaceParts(new TextDecoder().decode(buffer));
-  else if(path.endsWith(".glb")){
-    const manager=new T.LoadingManager().setURLModifier(url=>{
-      if(!/^(blob:|data:)/.test(url))throw Error("External asset");
-      return url;
-    });
-    root=(await new GLTFLoader(manager).parseAsync(buffer,"")).scene;
-  }else throw Error("Format");
+  const root=await parseSurface(card,buffer);
   const group=new T.Group();
   group.add(root);
   group.quaternion.copy(decoratedFaceRotation(root));

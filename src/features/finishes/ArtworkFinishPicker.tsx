@@ -1,3 +1,4 @@
+import { SurfaceImage } from "@/features/editor/components/SurfaceImage";
 import { useState } from "react";
 import { Check, Search } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -46,7 +47,7 @@ export function ArtworkFinishPicker({ finishes, selectedId, onSelect, artworkId 
               className="group relative flex flex-col items-center justify-between border border-border bg-[#f8f8f6] px-2 pb-3 pt-2 text-center transition-colors hover:border-stone-500 focus-visible:outline-offset-[-4px] aria-pressed:border-foreground aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-foreground">
               <span className="absolute left-3 top-3 text-[11px] tabular-nums tracking-widest text-stone-600">{f.cyc_code}</span>
               {active && <span className="absolute right-2 top-2 grid h-5 w-5 place-items-center rounded-full bg-foreground text-background"><Check size={13} /></span>}
-              {artworkId && !sample ? <img className="h-28 w-28 object-contain md:h-36 md:w-36" alt="" src={`/artwork-cards/${artworkId}-${f.cyc_code}.webp?v=c`}/> :
+              {artworkId && !sample ? <SurfaceImage id={artworkId} code={f.cyc_code} className="h-28 w-28 object-contain md:h-36 md:w-36" /> :
               <FinishSwatch finish={f} className="h-24 w-24 shrink-0 drop-shadow-md transition-transform motion-safe:group-hover:scale-105 md:h-[clamp(86px,11vh,140px)] md:w-[clamp(86px,11vh,140px)]" />}
               <span className="mt-1 text-xs font-medium tracking-wide text-stone-900">{finishMarketingName(f,language)}</span>
               {language !== "en" && <span className="mt-1 text-[10px] tracking-wide text-stone-500">{f.marketing_name}</span>}

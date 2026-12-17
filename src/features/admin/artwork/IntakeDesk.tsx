@@ -4,9 +4,9 @@ import "./intake.css";
 
 type State="waiting"|"ready"|"blocked"|"duplicate"|"done"|"sending"|"failed";
 type Row={job:Job;sku:string;state:State;bytes:number;count:number;detail:string;hash?:string;sent:number};
-type Props={products:{item_code:string|null;id:string}[];target?:UploadTarget;sample?:()=>File[];close?:()=>void;en?:boolean};
+type Props={onComplete?:()=>void;products:{item_code:string|null;id:string}[];target?:UploadTarget;sample?:()=>File[];close?:()=>void;en?:boolean};
 const mb=(n:number)=>n<1048576?Math.ceil(n/1024)+" KB":(n/1048576).toFixed(1)+" MiB";
-export default function IntakeDesk({products,target,sample,close,en}:Props){
+export default function IntakeDesk({onComplete,products,target,sample,close,en}:Props){
   const t=(zh:string,english:string)=>en?english:zh;
   const [rows,setRows]=useState<Row[]>([]);
   const [busy,run]=useState(false);
@@ -58,9 +58,9 @@ export default function IntakeDesk({products,target,sample,close,en}:Props){
         await new Promise(resolve=>setTimeout(resolve,0));
       }
       say(stop.current?t("已暫停，可繼續。","Paused. Resume when ready."):t("處理完成，請核對各項狀態。","Finished. Check each row."));
-    }finally{run(false);}
+    }finally{run(false);if(send)onComplete?.();}
   }
-  return <div className="intake">
+  return <div className="intake" id="private-intake">
     <div className="in-bar"><div><small>WINC  /  ARTWORK VAULT</small><h1>{t("私人原檔上載","Private artwork")}</h1></div>
       {close&&<button onClick={close} disabled={busy}>← {t("返回產品","Products")}</button>}</div>
     <div className="in-banner"><strong>{sample?t("離線示範 · 不會傳送檔案","Offline demo · no transfer"):target?t("私人儲存區 · 已授權","Private vault · authorised"):t("只限本機檢查 · 未核實私人權限","Local checks only · access unverified")}</strong>

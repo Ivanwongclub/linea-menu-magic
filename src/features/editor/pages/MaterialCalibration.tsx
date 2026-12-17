@@ -1,3 +1,4 @@
+import { SurfaceImage } from "@/features/editor/components/SurfaceImage";
 import { useQuery } from "@tanstack/react-query";
 import { catalogue } from "../lib/displayGeometry";
 import { displayProduct } from "../lib/displayProduct";
@@ -572,9 +573,7 @@ export default function MaterialCalibration() {
           {matches.map(f =>
             <button key={f.id} type="button" data-testid="calibration-finish" data-code={f.id}
               aria-pressed={f.id === selectedCode} className={f.id === selectedCode ? "fl-active" : ""} onClick={() => selectPreset(f.id)}>
-              <img alt="" className="fl-swatch" src={selectedProduct && artwork && shape==="product"
-                ? `/artwork-cards/${selectedProduct.item_code.slice(1)}-${sampleNumber(f.id)}.webp?v=c`
-                : `/finish-previews/${sampleNumber(f.id)}.webp?v=c`} />
+              <SurfaceImage className="fl-swatch" id={selectedProduct && artwork && shape==="product" ? selectedProduct.item_code.slice(1) : ""} code={sampleNumber(f.id)} />
               <span title={f.hex}><strong>{f.name}</strong>{reviewPack[f.id] && <small>Loaded</small>}</span>
               {f.id === selectedCode && <Check size={15} aria-hidden="true" />}
             </button>)}
@@ -676,7 +675,7 @@ export default function MaterialCalibration() {
           {matchingProducts.filter(item=>item.id.startsWith("display:")).map(item=>
             <button key={item.id} type="button" aria-pressed={item.id===selectedProduct?.id}
               aria-label={item.name} title={item.name} onClick={()=>setSelectedProductId(item.id)}>
-              <img loading="lazy" alt="" src={`/artwork-cards/${item.item_code.slice(1)}-${previewNumber}.webp?v=c`} />
+              <SurfaceImage id={item.item_code.slice(1)} code={previewNumber} />
               {item.item_code}
             </button>)}
         </div>}

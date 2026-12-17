@@ -1,0 +1,14 @@
+.releases .in-stats button{flex:1;text-align:left;padding:16px;min-width:110px}
+.releases .in-stats strong{font-size:26px;display:block}
+.releases .in-stats [aria-pressed=true]{background:#165a4a;color:white}
+.releases .in-bar h2{font-weight:700;font-size:20px}
+.releases .in-bar>button:last-child{margin-left:auto}
+.release-row{display:grid;grid-template-columns:22px 2fr 1.4fr 1fr auto auto;align-items:center;gap:12px;border-bottom:1px solid #d9dfd8;padding:14px 0;overflow-wrap:anywhere}
+.releases input[type=checkbox]{width:17px;height:17px;accent-color:#165a4a}
+.release-row span{color:#165a4a;font-size:14px;font-weight:600}
+.releases .aw-dialog label,.releases .aw-dialog select{display:block;width:100%;margin:12px 0}
+.releases .aw-dialog select{border:1px solid #ccd7cc;border-radius:8px;padding:10px}
+.releases .aw-dialog{margin:auto;color:#203932}
+.releases .aw-dialog .in-primary{margin-top:16px;width:100%}
+.releases [role=alert]{color:#922d18}
+@media(max-width:690px){.release-row{grid-template-columns:22px 1fr 1fr}.releases{padding:12px}.release-row span{grid-column:2}}

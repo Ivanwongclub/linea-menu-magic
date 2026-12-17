@@ -149,6 +149,15 @@ export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[]){
       });
       resize();
     },
+    snapshot(){
+      render();
+      const image=document.createElement("canvas");
+      image.width=image.height=256;
+      const scale=256/Math.max(canvas.width,canvas.height);
+      const w=canvas.width*scale,h=canvas.height*scale;
+      image.getContext("2d")!.drawImage(canvas,(256-w)/2,(256-h)/2,w,h);
+      return new Promise<Blob>((resolve,reject)=>image.toBlob(b=>b?resolve(b):reject(Error("Thumbnail")),"image/webp",.9));
+    },
     reset:()=>controls.reset(),
     dispose(){
       observer.disconnect();controls.dispose();material?.dispose();relief.texture.dispose();

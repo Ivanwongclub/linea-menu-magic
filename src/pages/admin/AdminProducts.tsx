@@ -292,7 +292,7 @@ export default function AdminProducts() {
           </p>
         </div>
         <Button size="sm" className="ml-auto" onClick={()=>setIntake(true)}>
-          {language==="en"?"Private artwork":language==="zh-Hans"?"私人原档上载":"私人原檔上載"}
+          {language==="en"?"Artwork centre":language==="zh-Hans"?"模型处理中心":"模型處理中心"}
         </Button>
         <Button size="sm" variant="outline" onClick={()=>setProcessing(true)}>
           {language==="en"?"Processing regions":language==="zh-Hans"?"加工区域管理":"加工區域管理"}

@@ -1673,6 +1673,12 @@ export type Database = {
         Update: never
         Relationships: []
       }
+      artwork_releases: {
+        Row: { fingerprint:string; serial_no:number; model_key:string; layers:number[]; chunks:string[]; category:string; cards:string[]; stage:"review"|"approved"|"live"; revision:number; changed_by:string; changed_at:string }
+        Insert: { fingerprint:string; layers:number[]; chunks:string[] }
+        Update: never
+        Relationships: []
+      }
       artwork_intakes: {
         Row: { fingerprint:string; sku:string; product_id:string|null; files:Json; created_at:string; created_by:string }
         Insert: { fingerprint:string; sku:string; product_id:string|null; files:Json }
@@ -2071,6 +2077,8 @@ export type Database = {
         Args: { p_sha:string; p_category:string; p_subtype:string; p_finish:string; p_revision:number; p_name:string|null; p_code:string|null; p_category_id:string|null }
         Returns: Database["public"]["Tables"]["artwork_reviews"]["Row"]
       }
+      editor_surfaces: { Args: Record<never,never>; Returns:Json }
+      release_artwork: { Args:{ids:string[];versions:number[];action:string;label?:string;pictures?:string[]}; Returns:undefined }
       artwork_access: { Args: Record<never,never>; Returns:boolean }
       finish_derive: {
         Args: { p: Database["public"]["Tables"]["finishes"]["Row"] }
