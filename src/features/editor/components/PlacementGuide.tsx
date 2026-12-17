@@ -1,3 +1,4 @@
+import { lineBreak } from "../lib/textLayout";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { obscured } from "../lib/surfaceText";
@@ -69,7 +70,7 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
     requestAnimationFrame(front);
     toggle(false);
   };
-  const smart=()=>{
+  const smart=(twoRows=false)=>{
     setBusy(true);
     setResult("");
     setOptions([]);
@@ -78,7 +79,9 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
       const store=useEditorStore.getState();
       if(store.guide!==guide || !store.recipe.layers.includes(layer))return;
       const choices:Layer[]=[];
-      const request={...candidate,placement:{...candidate.placement,surfaceFit:true,conform:true}};
+      const request:Layer={...candidate,placement:{...candidate.placement,surfaceFit:true,conform:true,
+        twoRows:twoRows||undefined,edge:undefined,
+        layout:twoRows?"straight":candidate.placement.layout}};
       store.fitArtwork?.(request,true,choices);
       setOptions(choices);
       apply(choices[0],0);
@@ -103,6 +106,10 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
     toggle(true);
   };
   const n=map?.size,s=map?.scale;
+  const letters=layer.kind==="text"?Array.from(layer.content.value):[];
+  const split=lineBreak(letters);
+  const description=(o:Layer)=>o.placement.twoRows?(en?"2 rows":"雙行")+" "+o.placement.rotation_deg+"°":
+    o.placement.edge?(en?"Edge":"沿邊"):o.placement.layout==="circle"?(en?"Arc":"圓弧"):o.placement.rotation_deg+"°";
   if(compact && layer.placement.surfaceFit && !blocked)return <button type="button" onClick={()=>collapse(false)}
     className="rounded-lg border bg-white px-3 py-2 text-teal-900 shadow-sm">Smart Layout ＋</button>;
   return <div className="mb-2 w-fit max-w-full rounded-xl border bg-white p-2 text-slate-900 shadow-md">
@@ -122,7 +129,11 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
         <option value="">{en?"Auto · visible parts":"自動 · 可見部件"}</option>
         {groups.map((g,i)=><option key={i} value={i} disabled={!g.visible}>#{i+1} {g.name}</option>)}
       </select>
-      <button data-testid="smart-layout" disabled={busy} onClick={smart} className="rounded-md bg-teal-800 px-2 py-1 text-white">{busy?(en?"Finding layouts…":"排版中…"):"Smart Layout"}</button>
+      <button data-testid="smart-layout" disabled={busy} onClick={()=>smart()} className="rounded-md bg-teal-800 px-2 py-1 text-white">{busy?(en?"Finding layouts…":"排版中…"):"Smart Layout"}</button>
+      {split>0&&<button type="button" data-testid="two-row-layout" disabled={busy}
+        title={letters.slice(0,split).join("").trim()+" / "+letters.slice(split).join("").trim()}
+        onClick={()=>smart(true)} className="rounded-md border border-teal-700 px-2 py-1 text-teal-900">
+        {en?"2 rows":"雙行"}</button>}
     </div>}
     {choice!==layer.placement.targetPart&&!result&&<div>{en?"Preview · apply with Smart Layout":"預覽中 · 按 Smart Layout 套用"}</div>}
     {options.length>0&&<div className="flex gap-1 overflow-x-auto py-1">
@@ -137,7 +148,7 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
             {boxes.map((b,j)=><text key={j} transform={`translate(${n/2+b.x*map.scale} ${n/2-b.y*map.scale}) rotate(${-b.angle*180/Math.PI})`}
               textAnchor="middle" dominantBaseline="central" fontSize={b.h*map.scale*1.35} fontWeight="bold" textLength={b.w*map.scale} lengthAdjust="spacingAndGlyphs">{chars[j]}</text>)}
           </svg>
-          {o.placement.edge?(en?"Edge":"沿邊"):o.placement.layout==="circle"?(en?"Arc":"圓弧"):o.placement.rotation_deg+"°"} · {o.style.text_size_mm.toFixed(2)}
+          {description(o)} · {o.style.text_size_mm.toFixed(2)}
         </button>
       })}
     </div>}
@@ -146,7 +157,7 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
       {warning&&<span role="status" className="text-amber-800">{en?"Check angle or obstruction":"角度過斜或文字可能被遮擋"}</span>}
     </div>}
     {result&&<div role="status" data-testid="layout-result" className="py-1">{result==="✓"&&layer.kind==="text"
-      ? "✓ "+(layer.placement.edge?(en?"Edge":"沿邊"):layer.placement.layout==="circle"?(en?"Arc":"圓弧"):layer.placement.rotation_deg+"°")+" · "+layer.style.text_size_mm.toFixed(2)+" mm"
+      ? "✓ "+description(layer)+" · "+layer.style.text_size_mm.toFixed(2)+" mm"
       : result}</div>}
     <div className="flex flex-wrap gap-2">
       <button aria-pressed={open} className="rounded-md px-2 py-1 hover:bg-slate-100" onClick={()=>toggle(!open)}>{en?"Safe area":"安全範圍"} {open?"−":"+"}</button>

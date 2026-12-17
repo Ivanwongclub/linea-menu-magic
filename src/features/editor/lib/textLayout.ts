@@ -96,10 +96,28 @@ export function letterSpacingForSpan(font: TypefaceMetrics, layer: TextLayer, sp
  * straight layer off the circle radius it wasn't using.
  */
 export function straightReachMm(font: TypefaceMetrics, layer: TextLayer): number {
+  if(layer.placement.twoRows && layer.placement.layout==="straight"){
+    return layoutText(font,layer).reduce((reach,g)=>{
+      if(!g.char.trim())return reach;
+      const c=Math.cos(g.rotationZ),s=Math.sin(g.rotationZ);
+      return Math.max(reach,Math.hypot(Math.abs(g.x*c+g.y*s)+g.advanceMm/2,
+        Math.abs(g.y*c-g.x*s)+layer.style.text_size_mm/2));
+    },0);
+  }
   const { mm } = advances(font, layer.content.value, layer.style.text_size_mm);
   const half = totalLength(mm, layer.style.letter_spacing_mm) / 2;
   const centre = Math.hypot(layer.placement.centre_mm.x, layer.placement.centre_mm.y);
   return centre + Math.hypot(half, layer.style.text_size_mm / 2 + Math.abs(layer.placement.baseline_offset_mm));
+}
+
+export function lineBreak(chars: string[]): number {
+  const middle = Math.ceil(chars.length/2);
+  if (chars.length<2 || !chars[0].trim() || !chars[chars.length-1].trim()) return 0;
+  let at=0;
+  chars.forEach((c,i)=>{
+    if(c===" " && i>0 && i+1<chars.length && (!at || Math.abs(i+1-middle)<Math.abs(at-middle)))at=i+1;
+  });
+  return at || middle;
 }
 
 export function layoutText(font: TypefaceMetrics, layer: TextLayer): PlacedGlyph[] {
@@ -117,13 +135,21 @@ export function layoutText(font: TypefaceMetrics, layer: TextLayer): PlacedGlyph
   }
 
   if (p.layout === "straight") {
+    // Preserve glyph indices and the source string. Recompute line centres
+    // after font, tracking or size edits, preferring a word break.
+    const split = p.twoRows && !p.edge ? lineBreak(chars) : 0;
+    const topEnd = split ? along[split-1]+mm[split-1]/2 : 0;
+    const bottomStart = split ? along[split]-mm[split]/2 : 0;
+    const topWidth = chars[split-1]===" " && split>1 ? along[split-2]+mm[split-2]/2 : topEnd;
     const theta = -p.rotation_deg * DEG; // stored clockwise, three.js counter-clockwise
     const cos = Math.cos(theta);
     const sin = Math.sin(theta);
     return chars.map((char, i) => {
       const point = p.edge?.length === chars.length ? p.edge[i] : undefined;
-      const lx = point?.x ?? (along[i] - total / 2);
-      const ly = (point?.y ?? 0) + p.baseline_offset_mm;
+      const rowCentre = !split ? total/2 : i<split ? topWidth/2 : (bottomStart+total)/2;
+      const offset = split ? (i<split ? .76 : -.76)*layer.style.text_size_mm : 0;
+      const lx = point?.x ?? (along[i] - rowCentre);
+      const ly = (point?.y ?? offset) + p.baseline_offset_mm;
       return {
         index: i,
         char,

@@ -3,7 +3,7 @@ import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
 import { project, PROJECTION_SIZE as N } from "./materials/productRelief.ts";
 import { glyphOutlines } from "./glyphOutlines.ts";
 import { isLogoLayer, logoHeightMm, type Layer } from "./recipe.ts";
-import { layoutText, type TypefaceMetrics } from "./textLayout.ts";
+import { layoutText, lineBreak, type TypefaceMetrics } from "./textLayout.ts";
 import { MIN_EDGE_MARGIN_MM } from "./manufacturing.ts";
 
 export interface KeepOut { x: number; y: number; radius: number }
@@ -152,6 +152,43 @@ export function suggestCentre(map: FaceMap, layer: Layer, font?: Font, margin = 
   return null;
 }
 
+// Try narrow strips missed between the coarse grid points. Anchor the
+// broadest glyph on the strip, even when the word centre falls over a hole.
+// The square-distance estimate only prunes the search. Every solution must
+// pass the full rotated boxes test with the original margin and owner.
+function narrowFits(map: FaceMap, layer: Extract<Layer,{kind:"text"}>, font: Font,
+  margin:number, target:number|undefined, offer:(fit:Layer)=>boolean) {
+  const base={...layer.placement,edge:undefined,layout:"straight" as const,
+    rotation_deg:0,centre_mm:{x:0,y:0}};
+  const boxes=placementBoxes({...layer,placement:base},font);
+  if(!boxes.length)return null;
+  const width=(b:typeof boxes[number])=>Math.min(b.w,b.h);
+  const anchor=boxes.reduce((a,b)=>width(a)>=width(b)?a:b);
+  const {scale,cells,owner}=map;
+  const threshold=margin*scale+Math.floor(width(anchor)*scale/Math.sqrt(8));
+  const centres:number[]=[];
+  for(let k=0;k<cells.length;k++){
+    if(cells[k]>threshold && (target===undefined||owner[k]===target))centres.push(k);
+  }
+  if(!centres.length)return null;
+  centres.sort((a,b)=>cells[b]-cells[a]);
+  for(let i=0;i<=36;i++){
+    const rotation_deg=i%2 ? (i+1)*2.5 : -i*2.5;
+    const angle=-rotation_deg*Math.PI/180, c=Math.cos(angle), s=Math.sin(angle);
+    const rotated=boxes.map(b=>({...b,x:b.x*c-b.y*s,y:b.x*s+b.y*c,angle}));
+    // Check the two ends first to discard strips too short for the line.
+    if(rotated.length>2)rotated.splice(1,0,rotated.pop()!);
+    for(const k of centres){
+      const x=(k%N-mid)/scale-anchor.x*c+anchor.y*s;
+      const y=(Math.floor(k/N)-mid)/scale-anchor.x*s-anchor.y*c;
+      if(!boxesFit(map,rotated,margin,target,x,y))continue;
+      const fit={...layer,placement:{...base,rotation_deg,centre_mm:{x,y}}};
+      if(fitsFace(map,fit,font,margin,target) && offer(fit))return fit;
+    }
+  }
+  return null;
+}
+
 // Explicit Find fit only. Test native font outlines, not proxy canvas text.
 // Preserve size first, then try smaller settings down to the released floor.
 export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, margin: number, minimum: number, target?: number, smart=false, choices?:Layer[]):Layer|null {
@@ -167,6 +204,8 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
       choices.push(fit);
     return choices.length>=3;
   };
+  const stacked=layer.kind==="text" && layer.placement.twoRows && layer.placement.layout==="straight";
+  if(stacked && !lineBreak(Array.from(layer.content.value)))return null;
   const positions = [];
   const stride=smart?3:5;
   for (let y=2;y<N;y+=stride) for(let x=2;x<N;x+=stride) {
@@ -183,14 +222,14 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
       : {...layer,content:{...layer.content,width_mm:n}};
     const radius=N/map.scale*.34;
     const paths:Layer["placement"][]=[{...layer.placement,edge:undefined}];
-    if(smart && scaled.kind==="text"){
+    if(smart && !stacked && scaled.kind==="text"){
       const edge=fitEdge(map,scaled,font,margin,target);
       if(edge && offer(edge))return choices?.[0]??edge;
     }
     if(layer.kind==="text") {
       for (const rotation_deg of (smart?[0,45,-45,90,15,-15,30,-30,60,-60,75,-75]:[0,45,-45,90]))
         paths.push({...layer.placement,edge:undefined,layout:"straight",rotation_deg});
-      for(const radius_mm of (smart?[radius,N/map.scale*.42,N/map.scale*.23]:[radius]))
+      if(!stacked)for(const radius_mm of (smart?[radius,N/map.scale*.42,N/map.scale*.23]:[radius]))
       for(const arc_position_deg of [0,180,90,270])
         paths.push({...layer.placement,edge:undefined,layout:"circle",arc_position_deg,radius_mm,direction:arc_position_deg===180?"ccw":"cw"});
     }
@@ -213,7 +252,13 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
         }
       }
     }
-    if (n===floor) break;
+    if(n===floor){
+      if(smart && scaled.kind==="text" && font && !choices?.length){
+        const fine=narrowFits(map,scaled,font,margin,target,offer);
+        if(fine)return choices?.[0]??fine;
+      }
+      break;
+    }
   }
   return choices?.[0]??null;
 }
@@ -222,7 +267,7 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
 // belongs to one part. Never connect spans across empty columns or sharp steps.
 export function fitEdge(map:FaceMap,layer:Layer,font:Font|undefined,margin:number,target?:number){
   if(!font||layer.kind!=="text"||!layer.content.value.trim())return null;
-  const placement={...layer.placement,layout:"straight" as const,rotation_deg:0,
+  const placement={...layer.placement,twoRows:undefined,layout:"straight" as const,rotation_deg:0,
     baseline_offset_mm:0,centre_mm:{x:0,y:0},edge:undefined};
   const flat={...layer,placement};
   const glyphs=layoutText(font.data as unknown as TypefaceMetrics,flat);

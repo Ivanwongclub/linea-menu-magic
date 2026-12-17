@@ -23,6 +23,7 @@ export interface LayerPlacement {
   layout: TextLayout;
   targetPart?: number;
   surfaceFit?: boolean;
+  twoRows?: boolean;
   edge?: {x:number;y:number;angle:number}[];
   centre_mm: { x: number; y: number };
   /** Straight only. */
@@ -607,6 +608,7 @@ export function applyLayerPatch<T extends Layer>(layer: T, patch: LayerPatch): T
     content: { ...layer.content, ...patch.content },
     style: { ...layer.style, ...patch.style },
     placement: { ...layer.placement,
+      ...(patch.placement?.layout==="circle" || patch.placement?.edge ? {twoRows:undefined} : {}),
       ...(layer.placement.edge && (patch.style || patch.content || patch.placement?.layout) ? {edge:undefined} : {}),
       ...patch.placement },
     ...(patch.relief || patch.appearance ? { relief, appearance } : {}),

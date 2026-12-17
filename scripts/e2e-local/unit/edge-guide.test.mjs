@@ -111,3 +111,46 @@ test("multiple suggestions respect the same target, minimum and CMS mask",()=>{
     assert.equal(fitsFace(map,c,font,.5,0),true);
   }
 });
+
+import {layoutText} from "../../../src/features/editor/lib/textLayout.ts";
+
+test("two rows preserve the source, split at a space and scale with the recipe",()=>{
+  const text=newTextLayer("split",24,"WIN CY");
+  text.placement.twoRows=true;
+  const glyphs=layoutText(font.data,text);
+  assert.equal(glyphs.map(g=>g.char).join(""),text.content.value);
+  assert.ok(glyphs[2].y>glyphs[4].y);
+  assert.equal(glyphs[0].y,glyphs[2].y);
+  const bigger=scaleLayers([text],2)[0];
+  const scaled=layoutText(font.data,bigger);
+  assert.equal(scaled[1].y,2*glyphs[1].y);
+  assert.equal(scaled[4].x,2*glyphs[4].x);
+  assert.ok(!applyLayerPatch(text,{placement:{layout:"circle"}}).placement.twoRows);
+  assert.equal(normalizeRecipe(JSON.parse(JSON.stringify({...emptyRecipe(),layers:[text]}))).layers[0].placement.twoRows,true);
+});
+
+test("split layouts respect part ownership and never fall through to arcs or edge paths",()=>{
+  const m=analyseFace([new PlaneGeometry(7,7)],24);
+  const text=newTextLayer("split",24,"WINC");
+  text.placement.twoRows=true;
+  const choices=[];
+  const fit=fitLayer(m,text,font,.5,1,0,true,choices);
+  assert.ok(fit);
+  assert.ok(choices.every(c=>c.placement.layout==="straight"&&!c.placement.edge&&c.placement.twoRows&&fitsFace(m,c,font,.5,0)));
+  assert.equal(fitLayer(m,text,font,.5,1,2,true),null);
+  assert.equal(fitLayer(m,text,font,.5,4,0,true),null);
+  text.content.value="X";
+  assert.equal(fitLayer(m,text,font,.5,1,0,true),null);
+});
+
+test("fine angle search fits a diagonal strip without shrinking below the minimum",()=>{
+  const m=analyseFace([new PlaneGeometry(7,2.7).rotateZ(-35*Math.PI/180)],24);
+  const text=newTextLayer("strip",24,"WINC");
+  text.style.text_size_mm=1;
+  const fit=fitLayer(m,text,font,.5,1,0,true);
+  assert.ok(fit);
+  assert.equal(fit.placement.rotation_deg,35);
+  assert.equal(fit.style.text_size_mm,1);
+  assert.equal(fitsFace(m,fit,font,.5,0),true);
+  assert.equal(fitLayer(m,text,font,1,1,0,true),null);
+});
