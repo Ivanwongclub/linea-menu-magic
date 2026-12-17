@@ -181,7 +181,7 @@ export function variantRatio(product: EditorProduct, fromId: string | null, toId
 }
 
 export function useDisplayProduct(key: string | null) {
-  const list = useQuery({queryKey:["editor-display-list"], enabled:!!key, queryFn:({signal})=>displayList(signal)});
+  const list = useQuery({queryKey:["editor-display-list",key], gcTime:0, enabled:!!key, queryFn:({signal})=>displayList(signal,key??undefined)});
   const model = key ? list.data?.find(m=>m.key===key || m.id===key) : undefined;
   const settings = useQuery({
     queryKey:["display-rules",model?.key], staleTime:10_000, enabled:!!model?.chunks.length, retry:1,

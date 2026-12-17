@@ -8,18 +8,18 @@ export type DisplayModel={
   layers:number[];parents:number[];points:number[];chunks:string[];faces:number;
 };
 
-export async function catalogue(signal:AbortSignal):Promise<DisplayModel[]>{
+export async function catalogue(signal:AbortSignal, strict=false):Promise<DisplayModel[]>{
   const response=await fetch("/display/index.json",{signal});
   if(!response.ok)throw Error("Catalogue");
   const base:DisplayModel[]=await response.json();
   const {supabase}=await import("@/integrations/supabase/client");
   const {data,error}=await supabase.rpc("editor_surfaces").abortSignal(signal);
   signal.throwIfAborted();
-  if(error || !Array.isArray(data)) return base;
+  if(error || !Array.isArray(data)){if(strict)throw Error("Catalogue unavailable");return base;}
   const additions=data as unknown as DisplayModel[];
   const {registerCards}=await import("./surfaceAssets");
   registerCards(additions);
-  return base.concat(additions);
+  return additions.concat(base);
 }
 
 // Each record holds three original vertices and either a facet normal or

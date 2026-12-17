@@ -22,8 +22,14 @@ export const displayFinishes = Object.entries(profiles.finishes).map(([id,{recip
   process:null, surface:null, base_family:null, tone:null, effect:null, tint:null, coating:null, pattern:null,
 } as PickerFinish));
 
-export async function displayList(signal: AbortSignal) {
-  return [...await catalogue(signal), ...examples];
+export async function displayList(signal: AbortSignal,key?:string) {
+  const list=[...await catalogue(signal), ...examples];
+  if(key && /^[a-f0-9]{16}$/.test(key) && !list.some(m=>m.key===key)){
+    const {supabase}=await import("@/integrations/supabase/client");
+    const {data}=await supabase.rpc("saved_surface",{k:key}).abortSignal(signal);
+    if(data)list.push(data as unknown as DisplayModel);
+  }
+  return list;
 }
 
 export function displayProduct(model: DisplayModel, size: number): EditorProduct {
@@ -39,7 +45,7 @@ export function displayProduct(model: DisplayModel, size: number): EditorProduct
 }
 
 export async function displayGroup(key: string, signal = new AbortController().signal, angle = ARTWORK_ANGLE, progress:(n:number)=>void=()=>{}) {
-  const model = (await displayList(signal)).find(item => item.key === key);
+  const model = (await displayList(signal,key)).find(item => item.key === key);
   if (!model) throw Error("Artwork unavailable");
   const parts = await loadDisplay(model,signal,progress);
   try {

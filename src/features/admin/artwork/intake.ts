@@ -3,7 +3,7 @@ import { parseObjSurfaceParts } from "../../editor/lib/objSurfaceParts.ts";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 
 export const LIMIT = 100 * 1024 * 1024;
-export type Asset = { name:string; bytes:number; sha:string };
+export type Asset = { folder?:string; name:string; bytes:number; sha:string };
 export type Manifest = { sku:string; productId:string|null; files:Asset[]; fingerprint:string };
 export interface UploadTarget {
   exists:(hash:string)=>Promise<boolean>;
@@ -83,7 +83,7 @@ export async function inspect(job:Job, sku:string, productId:string|null) {
     if(!pos||pos.count<3||!pos.array.every(Number.isFinite))throw Error("STL");
   }else verifyGlb(await model.arrayBuffer());
   const assets:Asset[]=[];
-  for(const [name,file] of chosen) assets.push({name,bytes:file.size,sha:await digest(await file.arrayBuffer())});
+  for(const [name,file] of chosen) assets.push({...(file===model&&folder?{folder:folder.split("/").filter(Boolean).at(-1)}:{}),name,bytes:file.size,sha:await digest(await file.arrayBuffer())});
   const fingerprint=await digest(new TextEncoder().encode(JSON.stringify([sku.trim(),productId,assets])).buffer);
   return {manifest:{sku:sku.trim(),productId,files:assets,fingerprint},chosen};
 }

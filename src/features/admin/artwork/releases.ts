@@ -1,11 +1,11 @@
 import {supabase} from "@/integrations/supabase/client";
 import type {Database} from "@/integrations/supabase/types";
 import {digest,type Asset} from "./intake";
-import {parseSurface,convertSurface} from "./conversion";
+import type {analyseArtwork} from "./analysis";
 import {surfaceResponse} from "../../editor/lib/surfaceAssets";
 
 export type Release=Database["public"]["Tables"]["artwork_releases"]["Row"];
-export type Entry={sku:string;fingerprint:string;asset:Asset;release?:Release};
+export type Entry={sku:string;fingerprint:string;asset:Asset;release?:Release;job?:Omit<Database["public"]["Tables"]["artwork_jobs"]["Row"],"report"> & {report?:ReturnType<typeof analyseArtwork>}};
 export type Centre={
   list:()=>Promise<Entry[]>;
   analyse:(entry:Entry)=>Promise<void>;
@@ -36,26 +36,25 @@ export const centre:Centre={
       for(let i=0;i<data.length;i+=30){
         const items=data.slice(i,i+30);
         const releases=await supabase.from("artwork_releases").select("*").in("fingerprint",items.map(x=>x.fingerprint));
+        const jobs=await supabase.from("artwork_jobs").select("fingerprint,family,edition,state,report,note").in("fingerprint",items.map(x=>x.fingerprint));
+        if(jobs.error)throw jobs.error;
         if(releases.error)throw releases.error;
         for(const {sku,fingerprint,files} of items){
           const asset=(files as unknown as Asset[])[0];
           const originalKey=await digest(new TextEncoder().encode(asset.sha).buffer);
           const release=releases.data.find(r=>r.fingerprint===fingerprint);
-          if(!release && legacy.has(originalKey.slice(0,16)))continue;
-          rows.push({sku,fingerprint,asset,release});
+          const job=jobs.data.find(j=>j.fingerprint===fingerprint) as Entry["job"];
+          if(!job && !release && legacy.has(originalKey.slice(0,16)))continue;
+          rows.push({sku,fingerprint,asset,release,job});
         }
       }
       if(data.length<100)break;
     }
     return rows;
   },
-  async analyse({fingerprint,asset}){
-    const {data,error}=await supabase.storage.from("artwork-originals").download("sha256/"+asset.sha);
+  async analyse({fingerprint}){
+    const {error}=await supabase.rpc("retry_artwork",{item:fingerprint});
     if(error)throw error;
-    const root=await parseSurface({...asset,paths:[asset.name]},await data.arrayBuffer());
-    const result=await convertSurface(root,save);
-    const inserted=await supabase.from("artwork_releases").insert({fingerprint,...result});
-    if(inserted.error && inserted.error.code!=="23505")throw inserted.error;
   },
   async change(rows,action,label,pictures){
     const {error}=await supabase.rpc("release_artwork",{ids:rows.map(r=>r.fingerprint),versions:rows.map(r=>r.revision),action,label,pictures});

@@ -12,3 +12,5 @@
 .releases .aw-dialog .in-primary{margin-top:16px;width:100%}
 .releases [role=alert]{color:#922d18}
 @media(max-width:690px){.release-row{grid-template-columns:22px 1fr 1fr}.releases{padding:12px}.release-row span{grid-column:2}}
+
+.releases .trial{padding:12px;border-radius:10px;background:#edf5ef;color:#174b3d}.releases .in-stats{display:flex;flex-wrap:wrap;gap:6px}.release-row small{color:#557c72}

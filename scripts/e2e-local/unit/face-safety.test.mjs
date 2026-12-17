@@ -61,15 +61,15 @@ test("no fit for a blocked face, steep slope or oversize logo", () => {
 });
 
 import { placementFixture, buttonKeepOuts } from "../../../src/features/editor/lib/placementFixtures.ts";
-import { parseObjSurfaceParts } from "../../../src/features/editor/lib/objSurfaceParts.ts";
+import { examples,exampleGeometry } from "../../../src/features/editor/lib/artworkExamples.ts";
 
-test("prototype masks apply to audited geometry, not a shared filename", () => {
-  for (const [name, id] of [["button-4hole","button"],["metal-badge","plate"],["Polo_Button_10.8","polo"]]) {
-    const root = parseObjSurfaceParts(readFileSync(new URL("../fixtures/legacy-models/"+name+".obj",import.meta.url),"utf8"));
-    const parts = root.children.map(c=>c.geometry);
-    assert.equal(placementFixture(parts),id);
-    parts[0].translate(1,0,0);
-    assert.equal(placementFixture(parts),null);
+test("synthetic shapes never inherit masks from a retired factory model", () => {
+  for (const model of examples) {
+    const part=exampleGeometry(model);
+    part.name="button-4hole";
+    assert.equal(placementFixture([part]),null);
+    part.translate(1,0,0);
+    assert.equal(placementFixture([part]),null);
   }
   for (const size of [15,24,32]) {
     const map = analyseFace([new PlaneGeometry(size,size)],size,buttonKeepOuts(size));

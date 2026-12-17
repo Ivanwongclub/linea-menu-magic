@@ -39,17 +39,9 @@ export default function IntakeAdmin({products,close,en}:{products:AdminProductRo
     if(error)throw error;
     return data;
   },retry:false,gcTime:0});
-  const upload:UploadTarget={...target,async finish(manifest){
-    await target.finish(manifest);
-    try{
-      await centre.analyse({...manifest,asset:manifest.files[0]});
-    }catch{
-      throw Error(en?"Stored privately. Retry analysis above.":"原檔已入庫，請在上方重試分析。");
-    }
-  }};
   return <>
     {access.data===true&&<ReleaseCentre api={centre} en={en} refresh={refresh}/>}
-    <IntakeDesk onComplete={()=>update(n=>n+1)} products={products} close={close} en={en} target={access.data===true?upload:undefined}/>
+    <IntakeDesk onComplete={()=>update(n=>n+1)} products={products} close={close} en={en} target={access.data===true?target:undefined}/>
     {access.data===true&&<div className="intake"><PrivateCatalogue en={en}/></div>}
   </>;
 }

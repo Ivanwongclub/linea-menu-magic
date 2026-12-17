@@ -1,7 +1,10 @@
 // Shared fixtures and measurement for render calibration (Phases 3b–3d):
 // the flat disc model, the swatch-measurement CSV, a studio product set up
 // for the editor route, and pixel statistics on the rendered canvas.
-import { readFileSync } from "node:fs";
+import { Mesh,CylinderGeometry } from "three";
+import { OBJExporter } from "three/examples/jsm/exporters/OBJExporter.js";
+import { tmpdir } from "node:os";
+import { mkdtempSync,writeFileSync,rmSync,readFileSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { REPO_ROOT } from "./stack.mjs";
@@ -10,7 +13,11 @@ import { linearToLab, rgb255ToLinear } from "./colour.mjs";
 const require = createRequire(path.join(REPO_ROOT, "package.json"));
 export const sharp = require("sharp");
 
-export const POLO_OBJ = path.join(REPO_ROOT, "scripts/e2e-local/fixtures/Polo_Button_10.8.obj");
+// Ephemeral calibration target only. Never check a supplier model into Git.
+const fixtureDir=mkdtempSync(path.join(tmpdir(),"winc-disc-"));
+process.once("exit",()=>rmSync(fixtureDir,{recursive:true}));
+export const POLO_OBJ=path.join(fixtureDir,"disc.obj");
+writeFileSync(POLO_OBJ,new OBJExporter().parse(new Mesh(new CylinderGeometry(5.4,5.4,1,96).rotateX(Math.PI/2))));
 export const MEASUREMENTS_CSV = path.join(REPO_ROOT, "docs/3d-editor/wincyc-swatch-measurements.csv");
 
 /** Raw OBJ AABB summary for Node-only E2E staging (keeps Vite path aliases out of Node imports). */

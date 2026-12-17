@@ -1,3 +1,4 @@
+import {displayFinishes} from "../lib/displayProduct";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Box } from "lucide-react";
@@ -41,9 +42,13 @@ function defaultRecipe(product: EditorProduct): DraftRecipe {
 }
 
 /** The anonymous draft's recipe, with any id it never chose filled from the product's defaults. */
-function startingRecipe(product: EditorProduct): DraftRecipe {
+function startingRecipe(product: EditorProduct, code:string|null): DraftRecipe {
   const draft = readAnonymousDraft(product.slug)?.recipe;
   const defaults = defaultRecipe(product);
+  if(product.id.startsWith("display:")){
+    const finish=displayFinishes.find(f=>f.cyc_code===code);
+    if(finish)defaults.finish_id=finish.id;
+  }
   if (!draft) return defaults;
   return {
     ...draft,
@@ -73,6 +78,7 @@ function LoadingShell() {
 export function EditorNewPage({ productSlug, artwork = null }: { productSlug: string | null; artwork?:string|null }) {
   const navigate = useNavigate();
   const { t, language } = useI18n();
+  const finishCode=useSearchParams()[0].get("finish");
   const calibration = useSearchParams()[0].get("calibration") === "1";
   const { session, user, primaryBrand, membershipLoading, loading: authLoading } = useAuth();
   const { isStaff, loading: staffLoading } = useDesignerStaffStatus();
@@ -106,7 +112,7 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
     initializedFor.current = product.id;
     // The draft's files first: `initialize` keeps only those its layers use.
     setPendingLogos(readAnonymousDraft(product.slug)?.logos ?? {});
-    initialize(startingRecipe(product), `new:${product.slug}`);
+    initialize(startingRecipe(product,finishCode), `new:${product.slug}`);
   }, [product, initialize, setPendingLogos]);
 
   // Only once the store holds this product's recipe — never a previous page's.
@@ -124,7 +130,7 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
     createStarted.current = true;
     const brand_id = isStaff ? null : primaryBrand?.id ?? null;
     const claim = async () => {
-      const recipeToClaim = startingRecipe(product);
+      const recipeToClaim = startingRecipe(product,finishCode);
       // 4k R2: a logo the anonymous draft was holding is uploaded now, and
       // the layer that referenced nothing gets its `design_assets` id. Every
       // other field of the recipe is claimed verbatim (collision 23).

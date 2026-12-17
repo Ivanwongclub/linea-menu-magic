@@ -1,213 +1,65 @@
-import { useState, useMemo } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Search } from "lucide-react";
+import { ArrowUpRight, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import ProductCard from "@/components/products/ProductCard";
-import { useProducts } from "@/features/products/hooks/useProducts";
-import { useCatalogueTaxonomy } from "@/features/products/hooks/useCatalogueTaxonomy";
-import { localizedName } from "@/features/admin/lib/localize";
+import { catalogue } from "@/features/editor/lib/displayGeometry";
+import { SurfaceImage } from "@/features/editor/components/SurfaceImage";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useI18n } from "@/features/i18n/I18nProvider";
 
-const DesignerStudioTrimLibrary = () => {
-  const { t, language } = useI18n();
-  const { session, primaryBrand } = useAuth();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeFamily, setActiveFamily] = useState<string | null>(null);
-  const [activeBrandBadge, setActiveBrandBadge] = useState(false);
-  const brandCategorySlug = primaryBrand?.slug;
-  const showBrandBadge = Boolean(session && primaryBrand && brandCategorySlug);
-
-  const filters = useMemo(
-    () => ({
-      search: searchQuery || undefined,
-      family: activeBrandBadge ? undefined : activeFamily || undefined,
-      categories: activeBrandBadge && brandCategorySlug ? [brandCategorySlug] : undefined,
-      visibility: session ? ("brand" as const) : ("public" as const),
-    }),
-    [searchQuery, activeFamily, activeBrandBadge, brandCategorySlug, session],
-  );
-
-  const { products, loading } = useProducts(filters);
-
-  const { families } = useCatalogueTaxonomy();
-
-  // Family chips from the database taxonomy, in the interface language.
-  const familyChips = useMemo(
-    () =>
-      families.map((f) => ({
-        slug: f.slug,
-        name: localizedName(f, language),
-        count: f.categories.length,
-      })),
-    [families, language],
-  );
-
-  return (
-    <>
-      {/* Minimal header bar */}
-      <section className="py-12 px-6 lg:px-10 border-b border-border">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-foreground mb-1">
-              {t("studio.title")}
-            </h1>
-            <p className="text-sm text-foreground max-w-md">
-              {t("studio.subtitle")}
-            </p>
+export default function DesignerStudioTrimLibrary() {
+  const { language, t } = useI18n();
+  const { session } = useAuth();
+  const en = language === "en";
+  const [query, search] = useState("");
+  const [category, filter] = useState("");
+  const [finish, choose] = useState("07");
+  const list = useQuery({
+    queryKey: ["published-trims"],
+    queryFn: ({signal}) => catalogue(signal, true),
+    refetchOnMount: "always",
+  });
+  const models = list.data ?? [];
+  const visible = models.filter(m => (!category || m.category === category) &&
+    ("#" + m.id + " " + m.category).toLowerCase().includes(query.trim().toLowerCase()));
+  const categories = ["", ...new Set(models.map(m => m.category))];
+  const title = (s:string) => s ? en ? s.replace(/^\S+\s+/,"") : s.split(" ")[0] : en ? "All" : "全部";
+  return <section className="max-w-7xl mx-auto px-6 py-10 lg:px-10">
+    <div className="flex flex-wrap justify-between gap-5 items-center mb-8">
+      <div><p className="text-xs uppercase tracking-widest text-muted-foreground mb-2">{t("studio.title")}　/　3D</p>
+        <h1 className="text-3xl font-semibold">{en ? "Trim Library" : "3D 配件圖鑑"} <span className="text-base font-normal text-muted-foreground">{visible.length}</span></h1>
+      </div>
+      <Button asChild variant="outline"><Link to={session?"/designer-studio/workspace?tab=library":"/contact"}>{t(session?"studio.myWorkspace":"studio.requestAccess")}</Link></Button>
+    </div>
+    <div className="flex flex-wrap items-center gap-4 justify-between">
+      <label className="relative w-full sm:w-72"><Search className="absolute left-3 top-3 w-4 h-4"/>
+        <Input className="pl-9" placeholder={en?"Search number or category":"搜尋款號或分類"} value={query} onChange={e=>search(e.target.value)}/>
+      </label>
+      <div className="flex gap-2 items-center flex-wrap"><span className="text-xs">{en?"Finish":"表面處理"}</span>
+        {Array.from({length:10},(_,i)=>String(i+1).padStart(2,"0")).map(code=>
+          <button key={code} onClick={()=>choose(code)} aria-pressed={code===finish} className="rounded-full overflow-hidden ring-offset-2 aria-pressed:ring-2 ring-foreground">
+            <img className="w-7 h-7 object-cover" src={"/finish-previews/"+code+".webp?v=c"} alt={"Finish "+code}/>
+          </button>)}
+      </div>
+    </div>
+    <div className="flex flex-wrap gap-2 my-6">
+      {categories.map(c=><button key={c} aria-pressed={category===c} onClick={()=>filter(c)}
+        className="border py-2 px-3 text-xs hover:border-foreground aria-pressed:bg-foreground aria-pressed:text-background">{title(c)}</button>)}
+    </div>
+    {list.isLoading ? <p role="status">{en?"Loading…":"載入中…"}</p> : list.isError ?
+      <Button onClick={()=>list.refetch()}>{en?"Reload catalogue":"重新載入圖鑑"}</Button> : !visible.length ?
+      <p>{en?"No matching artwork":"找不到符合的模型"}</p> :
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+        {visible.map(m=><Link key={m.key} to={"/designer-studio/editor/new?artwork="+m.id+"&finish="+finish}
+          className="group border hover:border-foreground transition-colors">
+          <div className="aspect-square bg-[#f6f5f2] overflow-hidden">
+            <SurfaceImage id={m.id} code={finish} className="h-full w-full object-contain group-hover:scale-105 transition-transform"/>
           </div>
-          <div className="flex gap-3 shrink-0">
-            <Link to="/designer-studio/editor/new?artwork=030"><Button variant="outline">3D Artwork</Button></Link>
-            {session ? (
-              <Link to="/designer-studio/workspace?tab=library">
-                <Button size="sm" className="tracking-[0.05em] text-xs px-6 capitalize">
-                  {t("studio.myWorkspace")}
-                </Button>
-              </Link>
-            ) : (
-              <Link to="/contact">
-                <Button variant="outline" size="sm" className="tracking-[0.05em] text-xs px-6 capitalize">
-                  {t("studio.requestAccess")}
-                </Button>
-              </Link>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Product Library */}
-      <section className="py-12 px-6 lg:px-10">
-        <div className="max-w-7xl mx-auto">
-          {/* Search + family filters */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4 mb-8">
-            <div className="relative w-full sm:max-w-xs">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground/40" />
-              <Input
-                placeholder={t("studio.searchPlaceholder")}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9 h-9 text-sm"
-              />
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => {
-                  setActiveFamily(null);
-                  setActiveBrandBadge(false);
-                }}
-                className={`px-3 py-1.5 text-[11px] tracking-[0.03em] capitalize border transition-colors ${
-                  !activeFamily && !activeBrandBadge
-                    ? "bg-foreground text-background border-foreground"
-                    : "bg-transparent text-muted-foreground border-border hover:border-foreground/40"
-                }`}
-              >
-                {t("studio.all")}
-              </button>
-              {familyChips.map((f) => (
-                <button
-                  key={f.slug}
-                  onClick={() => {
-                    setActiveBrandBadge(false);
-                    setActiveFamily(f.slug === activeFamily ? null : f.slug);
-                  }}
-                  className={`px-3 py-1.5 text-[11px] tracking-[0.03em] capitalize border transition-colors ${
-                    activeFamily === f.slug
-                      ? "bg-foreground text-background border-foreground"
-                      : "bg-transparent text-muted-foreground border-border hover:border-foreground/40"
-                  }`}
-                >
-                  {f.name}
-                </button>
-              ))}
-              {showBrandBadge && (
-                <button
-                  onClick={() => {
-                    setActiveFamily(null);
-                    setActiveBrandBadge((prev) => !prev);
-                  }}
-                  className={`px-3 py-1.5 text-[11px] tracking-[0.03em] border transition-colors ${
-                    activeBrandBadge
-                      ? "bg-foreground text-background border-foreground"
-                      : "bg-transparent text-muted-foreground border-border hover:border-foreground/40"
-                  }`}
-                >
-                  {primaryBrand?.name ?? t("workspace.library.brandCatalogue")}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Grid */}
-          {loading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-              {Array.from({ length: 12 }).map((_, i) => (
-                <div key={i} className="aspect-square bg-secondary animate-pulse rounded-[var(--radius)]" />
-              ))}
-            </div>
-          ) : products.length === 0 ? (
-            <div className="text-center py-20 text-muted-foreground/50 text-sm">
-              {t("studio.empty")}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-              {products.map((product, i) => (
-                <Link key={product.id} to={`/designer-studio/products/${product.slug}`}>
-                  <ProductCard
-                    product={product}
-                    viewMode="grid"
-                    index={i}
-                  />
-                </Link>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Bottom CTA + Onboarding */}
-      {!session && (
-      <section className="py-20 px-6 lg:px-10 bg-foreground text-background">
-        <div className="max-w-4xl mx-auto text-center">
-          <h2 className="text-2xl font-semibold mb-4 tracking-tight">
-            {t("studio.readyTitle")}
-          </h2>
-          <p className="text-background/40 text-sm mb-10 max-w-md mx-auto leading-relaxed">
-            {t("studio.readyBody")}
-          </p>
-          <Link to="/contact">
-            <Button
-              variant="outline-inverse"
-              size="lg"
-              className="tracking-[0.05em] text-xs px-10 mb-16 capitalize"
-            >
-              {t("studio.requestAccessBtn")}
-            </Button>
-          </Link>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-12 text-left">
-            {[
-              { step: "01", title: t("studio.step1Title"), desc: t("studio.step1Desc") },
-              { step: "02", title: t("studio.step2Title"), desc: t("studio.step2Desc") },
-              { step: "03", title: t("studio.step3Title"), desc: t("studio.step3Desc") },
-            ].map((item) => (
-              <div key={item.step}>
-                <span className="text-3xl font-bold text-background/8 block mb-3 tracking-tight">
-                  {item.step}
-                </span>
-                <h3 className="text-background font-semibold mb-2 tracking-tight text-sm">
-                  {item.title}
-                </h3>
-                <p className="text-xs text-background/40 leading-[1.7]">{item.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-      )}
-    </>
-  );
-};
-
-export default DesignerStudioTrimLibrary;
+          <div className="flex items-center justify-between p-4"><div><span className="text-xs text-muted-foreground">{title(m.category)}</span>
+            <p className="font-semibold">#{m.id}</p></div><ArrowUpRight size={18}/></div>
+        </Link>)}
+      </div>}
+  </section>;
+}
