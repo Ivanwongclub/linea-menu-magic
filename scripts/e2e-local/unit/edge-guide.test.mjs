@@ -154,3 +154,59 @@ test("fine angle search fits a diagonal strip without shrinking below the minimu
   assert.equal(fitsFace(m,fit,font,.5,0),true);
   assert.equal(fitLayer(m,text,font,1,1,0,true),null);
 });
+
+import {BoxGeometry,Vector3} from "three";
+import {toFace,toModel,faces,rankLayouts} from "../../../src/features/editor/lib/layoutFaces.ts";
+import {fitSideEdge} from "../../../src/features/editor/lib/faceSafety.ts";
+
+test("orthogonal projection and placement agree without mirroring the artwork",()=>{
+  const mesh=new BoxGeometry(18,12,6);
+  const point=new Vector3(2,-1,3);
+  const source=mesh.attributes.position.array.slice();
+  for(const side of faces){
+    const world=toModel(point.clone(),side);
+    assert.ok(toFace(world,side).distanceTo(point)<1e-7);
+    const view=analyseFace([mesh],24,[],undefined,side);
+    const expected=side==="front"||side==="back"?3:9;
+    assert.ok(Math.abs(surfaceZ(view,0,0,-100)-expected)<.01);
+    assert.ok(toModel(new Vector3(1,0,0),side).cross(new Vector3(0,1,0))
+      .distanceTo(toModel(new Vector3(0,0,1),side))<1e-7);
+  }
+  assert.deepEqual(mesh.attributes.position.array,source);
+});
+
+test("rear and side projections keep the nearest source part and reject the hidden one",()=>{
+  const pieces=[new BoxGeometry(8,10,3).translate(0,0,2),new BoxGeometry(8,10,2).translate(0,0,-2)];
+  for(const [face,target] of [["front",0],["back",1]]){
+    const map=analyseFace(pieces,24,[],undefined,face);
+    const layer=newTextLayer(face,24,"WI");
+    layer.placement.face=face;
+    const fit=fitLayer(map,layer,font,.5,1,target,true);
+    assert.ok(fit);
+    assert.equal(fitsFace(map,fit,font,.5,1-target),false);
+    const saved=normalizeRecipe(JSON.parse(JSON.stringify({...emptyRecipe(),layers:[fit]})));
+    assert.equal(saved.layers[0].placement.face,face);
+  }
+});
+
+test("vertical band follows the long contour and refuses excluded parts",()=>{
+  const text=newTextLayer("strip",24,"WINC");
+  text.style.text_size_mm=1.3;
+  const m=analyseFace([new PlaneGeometry(4,18)],24);
+  const fit=fitSideEdge(m,text,font,.5,0);
+  assert.ok(fit);
+  assert.equal(fit.placement.rotation_deg,-90);
+  assert.ok(fitsFace(m,fit,font,.5,0));
+  assert.equal(fitSideEdge(m,text,font,.5,2),null);
+  assert.equal(fitSideEdge(m,text,font,3,0),null);
+});
+
+test("recommendations balance legibility and letter height without changing text",()=>{
+  const make=(size,angle)=>{
+    const l=newTextLayer("r",24,"WINC");
+    l.style.text_size_mm=size;l.placement.rotation_deg=angle;return l;
+  };
+  const list=[make(1.1,90),make(1.0,0),make(2.0,90)];
+  assert.deepEqual(rankLayouts(list).map(l=>l.style.text_size_mm),[2,1,1.1]);
+  assert.ok(list.every(l=>l.content.value==="WINC"));
+});

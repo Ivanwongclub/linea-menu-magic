@@ -1,3 +1,4 @@
+import { toFace, type LayoutFace } from "../layoutFaces.ts";
 import { DataTexture, LinearFilter, Vector3, type BufferGeometry } from "three";
 
 // Three pairs of orthographic depth maps in the centred product's local frame.
@@ -6,7 +7,7 @@ export const PROJECTION_SIZE = 384;
 const N = PROJECTION_SIZE;
 const AREA = N * N;
 
-export function project(parts: BufferGeometry[], axis: number, scale: number, owners?: Int32Array, layerEnds?: number[]) {
+export function project(parts: BufferGeometry[], axis: number, scale: number, owners?: Int32Array, layerEnds?: number[], view?:LayoutFace) {
   const high = new Float32Array(AREA).fill(-Infinity);
   const low = new Float32Array(AREA).fill(Infinity);
   const a = new Vector3(), b = new Vector3(), c = new Vector3();
@@ -17,6 +18,7 @@ export function project(parts: BufferGeometry[], axis: number, scale: number, ow
     const count = index?.count ?? position.count;
     function read(v: Vector3, i: number) {
       v.fromBufferAttribute(position, index ? index.getX(i) : i);
+      if(view && view!=="front")toFace(v,view);
       v.set(v.getComponent((axis + 1) % 3), v.getComponent((axis + 2) % 3), v.getComponent(axis));
       v.multiplyScalar(scale).addScalar((N - 1) / 2);
     }

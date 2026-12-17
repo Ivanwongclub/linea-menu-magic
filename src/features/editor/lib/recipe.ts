@@ -22,6 +22,7 @@ export type TextDirection = "cw" | "ccw";
 export interface LayerPlacement {
   layout: TextLayout;
   targetPart?: number;
+  face?: import("./layoutFaces").LayoutFace;
   surfaceFit?: boolean;
   twoRows?: boolean;
   edge?: {x:number;y:number;angle:number}[];

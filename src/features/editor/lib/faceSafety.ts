@@ -1,3 +1,4 @@
+import type { LayoutFace } from "./layoutFaces.ts";
 import type { BufferGeometry } from "three";
 import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
 import { project, PROJECTION_SIZE as N } from "./materials/productRelief.ts";
@@ -11,11 +12,11 @@ const mid = (N - 1) / 2;
 
 // Front projection in the same centred mm frame as the branding meshes.
 // A preview constraint, not a substitute for factory tolerances or approved masks.
-export function analyseFace(parts: BufferGeometry[], extent: number, exclusions: KeepOut[] = [], layerEnds?: number[]) {
+export function analyseFace(parts: BufferGeometry[], extent: number, exclusions: KeepOut[] = [], layerEnds?: number[], view?:LayoutFace) {
   if (!Number.isFinite(extent) || extent <= 0) throw new Error("Invalid face scale");
   const scale = (N - 4) / extent;
   const owner = new Int32Array(N * N).fill(-1);
-  const [depth] = project(parts, 2, scale, owner, layerEnds);
+  const [depth] = project(parts, 2, scale, owner, layerEnds,view);
   for (const hole of exclusions) {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       if ((x - mid - hole.x * scale) ** 2 + (y - mid - hole.y * scale) ** 2 <= (hole.radius * scale) ** 2) {
@@ -214,12 +215,22 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
       positions.push({x:(x-mid)/map.scale,y:(y-mid)/map.scale, score:map.cells[k]-.16*Math.hypot(x-mid,y-mid)});
   }
   positions.sort((a,b)=>b.score-a.score);
-  if (!positions.length) return null;
+  // A thin sliver can lie entirely between coarse grid samples.
+  if (!positions.length && (!smart || layer.kind!=="text")) return null;
+  const peak=map.cells.reduce((best,d,k)=>d>best && (target===undefined || map.owner[k]===target)?d:best,0);
+  if(peak<=margin*map.scale)return null;
   for (let step=0;step<=6;step++) {
     const n=Math.max(floor,size-(size-floor)*step/6);
     const scaled:Layer=layer.kind==="text"
       ? {...layer,style:{...layer.style,text_size_mm:n}}
       : {...layer,content:{...layer.content,width_mm:n}};
+    // Any orientation of a glyph box contains this central square. Skip
+    // impossible sizes before tracing a contour or scanning every rotation.
+    if(smart && scaled.kind==="text"){
+      const boxes=placementBoxes({...scaled,placement:{...scaled.placement,layout:"straight",edge:undefined}},font);
+      const span=boxes.reduce((w,b)=>Math.max(w,Math.min(b.w,b.h)),0);
+      if(peak<=margin*map.scale+Math.floor(span*map.scale/Math.sqrt(8)))continue;
+    }
     const radius=N/map.scale*.34;
     const paths:Layer["placement"][]=[{...layer.placement,edge:undefined}];
     if(smart && !stacked && scaled.kind==="text"){
@@ -252,6 +263,10 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
         }
       }
     }
+    if(n===floor && smart && !stacked && scaled.kind==="text" && !choices?.length){
+      const vertical=fitSideEdge(map,scaled,font,margin,target);
+      if(vertical && offer(vertical))return vertical;
+    }
     if(n===floor){
       if(smart && scaled.kind==="text" && font && !choices?.length){
         const fine=narrowFits(map,scaled,font,margin,target,offer);
@@ -261,6 +276,22 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
     }
   }
   return choices?.[0]??null;
+}
+
+// Reuse silhouette tracing on a clockwise rotated mask so vertical and
+// irregular side bands can be followed. Revalidate in the original frame.
+export function fitSideEdge(map:FaceMap,layer:Layer,font:Font|undefined,margin:number,target?:number):Layer|null{
+  if(layer.kind!=="text" || !font)return null;
+  const cells=new Uint16Array(N*N), owner=new Int32Array(N*N);
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+    const k=y*N+x, j=(N-1-x)*N+y;
+    cells[j]=map.cells[k];owner[j]=map.owner[k];
+  }
+  const match=fitEdge({...map,cells,owner},layer,font,margin,target);
+  if(!match)return null;
+  const {x,y}=match.placement.centre_mm;
+  const result={...match,placement:{...match.placement,rotation_deg:-90,centre_mm:{x:-y,y:x}}};
+  return fitsFace(map,result,font,margin,target)?result:null;
 }
 
 // Trace continuous upper/lower silhouettes on an eroded mask. Each candidate

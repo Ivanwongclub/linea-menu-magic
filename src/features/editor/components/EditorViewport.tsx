@@ -1,3 +1,4 @@
+import {toFace,toModel,type LayoutFace} from "../lib/layoutFaces";
 import { useSyncExternalStore } from "react";
 import { loading, subscribeLoad } from "../lib/artworkLoading";
 import { PlacementGuide } from "./PlacementGuide";
@@ -553,6 +554,9 @@ export function EditorViewport({
   // The baseline centre of an arc can be far from its rendered lettering.
   // Anchor the tray opposite the actual glyphs in the front view.
   const textBounds = selectedLayer?.placement.surfaceFit ? textReport?.layerBoxes.get(selectedLayer.id) : undefined;
+  const handleDepth=selectedLayer?.placement.face && selectedLayer.placement.face!=="front" && textBounds
+    ? Math.max(...[textBounds.min,textBounds.max].map(v=>toFace(v.clone(),selectedLayer.placement.face).z))
+    : faceZ;
   const trayAbove = display && textBounds && textBounds.min.y + textBounds.max.y < 0;
   const selectedRelief = textReport?.reliefs.find((r) => r.layerId === selectedLayerId) ?? null;
   const selectedPartIndex = useEditorStore(selectSelectedPartIndex);
@@ -663,14 +667,14 @@ export function EditorViewport({
     setLocalModel(null);
   }, [invalidateLocalImport, setLocalModel]);
 
-  const frameModel = useCallback((front=false) => {
+  const frameModel = useCallback((view?:LayoutFace) => {
     const controls = controlsRef.current;
     const bounds = partsReport?.bounds;
     if (!controls || !bounds) return;
     const camera = controls.object as PerspectiveCamera;
     const centre = centreOf(bounds);
     const direction = camera.position.clone().sub(controls.target).normalize();
-    if(front){direction.set(0,0,1);setAutoRotate(false);}
+    if(view){toModel(direction.set(0,0,1),view);setAutoRotate(false);}
     const distance = fitDistance(camera, centre, cornersOf(bounds), direction, diagonalOf(bounds) * 2);
     controls.target.copy(centre);
     camera.position.copy(centre).addScaledVector(direction, distance);
@@ -679,7 +683,7 @@ export function EditorViewport({
     controls.update();
   }, [partsReport]);
 
-  const frontView=useCallback(()=>frameModel(true),[frameModel]);
+  const multiFace=display && !displayRules && !url?.startsWith("display:example-");
   const eye=useCallback(()=>controlsRef.current?.object.position,[]);
 
   // Reset local readbacks before committing a different model. A passive effect
@@ -841,6 +845,7 @@ export function EditorViewport({
           <ViewportBackground />
           <CameraReport />
           <EditorModel
+            multiFace={multiFace}
             processingRules={display ? displayRules ?? displayDefaults : managed ? regions.data : null}
             approvedFinish={display && isMetal ? finish?.id : undefined}
             finishPreview={preview}
@@ -890,7 +895,7 @@ export function EditorViewport({
             />
           )}
           {showEditingGuides && !calibration && faceZ != null && (
-            <HandleProjector layer={selectedLayer} faceZ={faceZ} bridge={handleBridge} elements={handleElements} />
+            <HandleProjector layer={selectedLayer} faceZ={handleDepth} bridge={handleBridge} elements={handleElements} />
           )}
           <OrbitControls
             ref={controlsRef}
@@ -918,7 +923,7 @@ export function EditorViewport({
       )}
       {!calibration && !alternate && !!partsReport?.groups.length && (
         <div className={`absolute ${trayAbove ? "top-3" : "bottom-3"} left-16 z-20 max-w-[70%] text-xs`}>
-          {!unchecked && (selectedLayer || outside.length>0) && <PlacementGuide front={frontView} eye={eye} key={(selectedLayer??outside[0]).id} layer={selectedLayer??outside[0]} groups={display?partsReport.groups:[]} en={en}/>}
+          {!unchecked && (selectedLayer || outside.length>0) && <PlacementGuide multiFace={multiFace} front={frameModel} eye={eye} key={(selectedLayer??outside[0]).id} layer={selectedLayer??outside[0]} groups={display?partsReport.groups:[]} en={en}/>}
           {unchecked && <p role="status" className="bg-amber-100 p-2">{en?"Checking regions · export unavailable":"未能核實加工區 · 暫停匯出"}</p>}
           {prototype && <p className="bg-amber-100 p-2 text-amber-950">{partsReport.fixture === "button"
             ? (en ? "24 mm prototype · simulated holes" : "24 mm 原型 · 模擬孔位")

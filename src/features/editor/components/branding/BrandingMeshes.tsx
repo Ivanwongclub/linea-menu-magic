@@ -1,3 +1,4 @@
+import {toModel,faceAngle,type LayoutFace} from "../../lib/layoutFaces";
 import { drape, surfaceZ } from "../../lib/surfaceText";
 import type { FaceMap } from "../../lib/faceSafety";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -104,7 +105,7 @@ export interface TextSceneReport {
 }
 
 interface BrandingMeshesProps {
-  surfaceMap?: FaceMap;
+  surfaceMap?: (face?:LayoutFace)=>FaceMap;
   layers: Layer[];
   /** The artwork behind each logo layer, by layer id (4k, 6a) — pending file or downloaded asset. */
   logoSources: Record<string, LogoSource>;
@@ -668,9 +669,10 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
         let z = faceZ;
         let conformed = false;
         if(surfaceMap && layer.placement.surfaceFit && layer.placement.conform && relief.type==="emboss"){
-          z=surfaceZ(surfaceMap,placed.x,placed.y,faceZ);
+          const projection=surfaceMap(layer.placement.face);
+          z=surfaceZ(projection,placed.x,placed.y,faceZ);
           const mesh=holder.children[0] as THREE.Mesh;
-          mesh.geometry=drape(surfaceMap,mesh.geometry,placed.x,placed.y,z,placed.rotationZ,relief.depth_mm);
+          mesh.geometry=drape(projection,mesh.geometry,placed.x,placed.y,z,placed.rotationZ,relief.depth_mm);
           built.push(mesh.geometry);
           conformed=true;
         } else if (layer.placement.conform) {
@@ -684,6 +686,10 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
         }
         holder.position.set(placed.x, placed.y, z);
         holder.quaternion.copy(spin);
+        if(layer.placement.face && layer.placement.surfaceFit){
+          toModel(holder.position,layer.placement.face);
+          holder.rotateOnWorldAxis(new THREE.Vector3(0,1,0),faceAngle(layer.placement.face));
+        }
         holder.userData = { layerId: layer.id, index: placed.index, char, conformed };
         group.add(holder);
       }

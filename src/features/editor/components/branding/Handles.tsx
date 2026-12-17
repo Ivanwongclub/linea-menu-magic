@@ -1,3 +1,4 @@
+import {toModel,toFace} from "../../lib/layoutFaces";
 import { useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -72,8 +73,10 @@ export function HandleProjector({
     const { raycaster, plane, ndc, hit } = scratch.current;
     ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
-    plane.set(new THREE.Vector3(0, 0, 1), -faceZ);
-    return raycaster.ray.intersectPlane(plane, hit) ? { x: hit.x, y: hit.y } : null;
+    plane.set(toModel(new THREE.Vector3(0, 0, 1),layer?.placement.face), -faceZ);
+    if(!raycaster.ray.intersectPlane(plane,hit))return null;
+    toFace(hit,layer?.placement.face);
+    return {x:hit.x,y:hit.y};
   };
 
   useFrame(() => {
@@ -84,7 +87,7 @@ export function HandleProjector({
     }
     const { v } = scratch.current;
     const project = (p: FacePoint) => {
-      v.set(p.x, p.y, faceZ).project(camera);
+      toModel(v.set(p.x,p.y,faceZ),layer.placement.face).project(camera);
       return { x: ((v.x + 1) / 2) * size.width, y: ((1 - v.y) / 2) * size.height };
     };
     const place = (el: SVGGElement | null, p: FacePoint | null) => {

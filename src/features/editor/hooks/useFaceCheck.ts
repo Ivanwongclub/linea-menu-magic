@@ -1,10 +1,11 @@
+import { faces, type LayoutFace } from "../lib/layoutFaces";
 import { operation, restrictFace, type Rules } from "../lib/processingRules";
 import { buttonKeepOuts, type placementFixture } from "../lib/placementFixtures";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { BufferGeometry, Matrix4, Mesh, type Object3D } from "three";
 import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
 import { loadBundledFont } from "../lib/fonts";
-import { clearance, analyseFace, fitEdge, placementBoxes, fitLayer, fitsFace, suggestCentre, type FaceCheck } from "../lib/faceSafety";
+import { clearance, analyseFace, fitEdge, fitSideEdge, placementBoxes, fitLayer, fitsFace, suggestCentre, type FaceCheck } from "../lib/faceSafety";
 import { useEditorStore } from "../store/useEditorStore";
 import { layerRelief, type Layer } from "../lib/recipe";
 
@@ -16,7 +17,7 @@ export function productGeometry(model: Object3D, mesh: Mesh) {
   return mesh.geometry.clone().applyMatrix4(mesh.matrix).applyMatrix4(model.matrix);
 }
 
-export function useFaceCheck(model: Object3D, extent: number, hidden: number[], layers: Layer[], enabled: boolean, fixture: ReturnType<typeof placementFixture>, rules?: Rules | null) {
+export function useFaceCheck(model: Object3D, extent: number, hidden: number[], layers: Layer[], enabled: boolean, fixture: ReturnType<typeof placementFixture>, rules?: Rules | null, multiFace=false) {
   const active = enabled && layers.length > 0 && extent > 0;
   const analysis = useMemo(() => {
     if (!active) return null;
@@ -36,16 +37,21 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
       geometry.setIndex(child.geometry.index);
       return [geometry];
     });
-    try {
-      const map = analyseFace(parts, extent, fixture === "button" ? buttonKeepOuts(extent) : []);
-      // Keep recipe part IDs stable when earlier meshes are hidden.
+    // Retain only projections. All four frames share the source positions;
+    // a different side is rasterised only when requested.
+    const maps=new Map<LayoutFace,ReturnType<typeof analyseFace>>();
+    const getMap=(view:LayoutFace="front")=>{
+      const existing=maps.get(view);
+      if(existing)return existing;
+      const map=analyseFace(parts,extent,fixture==="button"?buttonKeepOuts(extent):[],undefined,view);
       map.owner.forEach((v,k)=>{if(v>=0)map.owner[k]=indices[v];});
-      // The audited MO05 pull is part 0. A hidden shell must not unlock its hinge.
-      const target = fixture === "pull" ? (hidden.includes(0) ? -1 : 0) : undefined;
-      return { map, target };
-    }
-    finally { parts.forEach(g => g.dispose()); }
+      maps.set(view,map);
+      return map;
+    };
+    const target = fixture === "pull" ? (hidden.includes(0) ? -1 : 0) : undefined;
+    return { getMap, target, parts };
   }, [model, extent, hidden, active, fixture]);
+  useEffect(()=>()=>analysis?.parts.forEach(g=>g.dispose()),[analysis]);
   const keys = [...new Set(layers.flatMap(l => l.kind === "text" ? [l.content.font.key] : []))].sort().join("|");
   const [fonts, setFonts] = useState<Record<string, Font>>({});
   useEffect(() => {
@@ -59,31 +65,50 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
   }, [keys, active]);
   useLayoutEffect(() => {
     if (!analysis) return;
-    const { map, target } = analysis;
+    const { getMap, target } = analysis;
     const part=(layer:Layer)=>target??layer.placement.targetPart;
-    const masks = new Map<string,typeof map>();
-    let surface:typeof map|undefined;
+    const masks = new Map<string,ReturnType<typeof analyseFace>>();
+    const permitted=(l:Layer)=>!l.placement.face||l.placement.face==="front"||
+      (multiFace && !fixture && faces.includes(l.placement.face) && l.kind==="text" &&
+       l.placement.surfaceFit && l.placement.conform && layerRelief(l).type==="emboss");
     const face = (layer:Layer) => {
       const raised=layer.kind==="text" && layer.placement.surfaceFit && layer.placement.conform && layerRelief(layer).type==="emboss";
-      const base=raised?(surface??=clearance(map,true)):map;
-      if(!rules) return base;
+      const view=layer.placement.face??"front";
+      const map=getMap(view);
+      if(!permitted(layer))return {...map,cells:new Uint16Array(map.cells.length)};
       const op = operation(layer);
-      const key=raised?op+"-surface":op;
-      if(!masks.has(key)) masks.set(key, restrictFace(base,rules,op));
+      const key=view+":"+op+(raised?"-surface":"");
+      if(!masks.has(key)){
+        const base=raised?clearance(map,true):map;
+        masks.set(key,rules?restrictFace(base,rules,op):base);
+      }
       return masks.get(key)!;
     };
     const tooSmall=(layer:Layer)=>layer.kind==="text"&&layer.style.text_size_mm<(rules?.minText??0);
-    const faceCheck: FaceCheck = layer => !tooSmall(layer)&&fitsFace(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, part(layer));
+    const faceCheck: FaceCheck = layer => !!permitted(layer)&&!tooSmall(layer)&&fitsFace(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, part(layer));
     useEditorStore.setState({ faceCheck,
       guide:layer=>({map:face(layer),margin:rules?.margin??.5,target:part(layer),boxes:placementBoxes(layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined)}),
-      traceEdge:layer=>layer.kind==="text"&&!tooSmall(layer)?fitEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer)):null,
+      traceEdge:layer=>layer.kind==="text"&&!tooSmall(layer)?(fitEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer)) ?? fitSideEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer))):null,
+      // A size hint never mutates a product or loosens an authored mask.
+      sizeHint:layer=>{
+        if(!multiFace||!permitted(layer)||layer.kind!=="text"||fixture)return;
+        const map=getMap(layer.placement.face);
+        const minimum=rules?.minText??1;
+        const probe={...layer,style:{...layer.style,text_size_mm:minimum}};
+        for(const factor of [1.16,1.32,1.5,2]){
+          const size=Math.ceil(extent*factor);
+          if(size>500)return;
+          const enlarged=clearance({...map,scale:map.scale*extent/size},true);
+          if(fitLayer(enlarged,probe,fonts[layer.content.font.key],rules?.margin??.5,minimum,part(layer),true))return size;
+        }
+      },
       fitArtwork: (layer,smart,choices) =>
       fitLayer(face(layer),layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined,rules?.margin??.5,rules?.minText??1,part(layer),smart,choices),
       suggestPlacement: layer => tooSmall(layer)?null:
       suggestCentre(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, part(layer)) });
     return () => {
-      if (useEditorStore.getState().faceCheck === faceCheck) useEditorStore.setState({ faceCheck: null, guide:null,traceEdge:null,fitArtwork:null, suggestPlacement: null, faceBlocked: false });
+      if (useEditorStore.getState().faceCheck === faceCheck) useEditorStore.setState({ faceCheck: null, guide:null,sizeHint:null,traceEdge:null,fitArtwork:null, suggestPlacement: null, faceBlocked: false });
     };
-  }, [analysis, fonts, rules]);
-  return analysis?.map;
+  }, [analysis, fonts, rules,multiFace,fixture,extent]);
+  return analysis?.getMap;
 }

@@ -1,3 +1,4 @@
+import {toModel} from "../lib/layoutFaces";
 import { artworkDirection } from "../lib/artworkInspection";
 import { displayBatches, visibleRuns } from "../lib/displayBatch";
 import type { Rules } from "../lib/processingRules";
@@ -44,6 +45,7 @@ import { DESIGN_EXPORT_ROOT_NAME, EXPORT_EXCLUDE_USER_DATA_KEY, EXPORT_PART_ID_U
 
 interface EditorModelProps {
   url: string;
+  multiFace?: boolean;
   processingRules?: Rules | null;
   approvedFinish?: string;
   finishPreview?: FinishPreview;
@@ -180,6 +182,7 @@ export function EditorModelScene({
   calibration,
   url,
   sourceName,
+  multiFace,
   processingRules,
   approvedFinish,
   finishPreview,
@@ -469,7 +472,7 @@ export function EditorModelScene({
       });
     };
   }, [artworkSurface,approvedMaterial,partMaterials,baseOpacity,material,preserveSource,sourceMaterials]);
-  const surfaceMap=useFaceCheck(model, renderedSizeMm, hiddenIndices, layers, !calibration && primaryParts, placement, processingRules);
+  const surfaceMap=useFaceCheck(model, renderedSizeMm, hiddenIndices, layers, !calibration && primaryParts, placement, processingRules,multiFace);
   useLayoutEffect(() => {
     if (!finishPreview || finishPreview.url !== url || calibration || !primaryParts) return;
     const mesh = model.children[finishPreview.part];
@@ -817,7 +820,8 @@ export function EditorModelScene({
     });
   }, [bounds, onRulerMeasurements]);
 
-  const inspectText = layers.some(l=>l.visible && l.placement.surfaceFit);
+  const inspectText = layers.find(l=>l.visible && l.placement.surfaceFit)?.placement;
+  const inspectFace = inspectText ? inspectText.face??"front":undefined;
   // Frame on load (R1, Phase 3): three-quarter view, distance solved so the
   // projected bounding box fills TARGET_VIEWPORT_FILL of the limiting
   // viewport dimension. saveState() makes this the double-click home.
@@ -833,7 +837,7 @@ export function EditorModelScene({
     const direction = url.startsWith("display:")
       ? artworkDirection(focus ? [focus as THREE.Mesh] : faceData.meshes, focus ? "" : url.slice(8))
       : homeDirection();
-    if (inspectText && !focus) direction.set(0,0,1);
+    if (inspectFace && !focus) toModel(direction.set(0,0,1),inspectFace);
     const corners = cornersOf(box);
 
     const distance = Math.max(0.001, fitDistance(perspective, center, corners, direction, Math.max(frame.getSize(new THREE.Vector3()).length(), 1) * 2));
@@ -852,7 +856,7 @@ export function EditorModelScene({
       controls.update();
       controls.saveState();
     }
-  }, [bounds, camera, gl, controlsRef, viewport.width, viewport.height, fixture, isolated, model, url, faceData.meshes, inspectText]);
+  }, [bounds, camera, gl, controlsRef, viewport.width, viewport.height, fixture, isolated, model, url, faceData.meshes, inspectFace]);
 
   const size = bounds.getSize(new THREE.Vector3());
   const footprint = Math.max(size.x, size.z) * 2.5;

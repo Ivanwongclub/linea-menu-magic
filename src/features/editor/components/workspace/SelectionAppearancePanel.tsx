@@ -88,7 +88,7 @@ function SelectedAppearance({ selection, originalHex, sourceAppearance, active }
     state.setPaintZone(null);
     state.select(null);
   };
-  if (((part && inspection) || layer?.placement.surfaceFit) && !expanded) return (
+  if (((inspection && (part || layer?.kind==="text")) || layer?.placement.surfaceFit) && !expanded) return (
     <div className="absolute right-3 top-16 z-20 hidden items-center gap-2 rounded border bg-background px-3 py-2 text-xs shadow-sm lg:flex">
       <button type="button" className="flex items-center gap-2" data-testid="expand-appearance" onClick={()=>setExpanded(true)}>
         <Palette size={15}/><span className="max-w-28 truncate">{name}</span>{t("editor.quickAppearance.title")}
@@ -119,7 +119,7 @@ function SelectedAppearance({ selection, originalHex, sourceAppearance, active }
           <h3 className="text-sm font-medium text-foreground">{t("editor.quickAppearance.title")}</h3>
           <p className="truncate text-xs text-muted-foreground" title={name} data-testid="selection-appearance-name">{name}</p>
         </div>
-        {part && inspection && <button type="button" aria-label={language==="en"?"Collapse":"收起"} onClick={()=>setExpanded(false)}><ChevronUp size={17}/></button>}
+        {(part || layer?.kind==="text") && inspection && <button type="button" aria-label={language==="en"?"Collapse":"收起"} onClick={()=>setExpanded(false)}><ChevronUp size={17}/></button>}
         <button type="button" onClick={clearSelection} data-testid="selection-appearance-close" aria-label={t("editor.quickAppearance.close")} title={t("editor.quickAppearance.close")} className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline focus-visible:outline-1">
           <X className="h-4 w-4" strokeWidth={1.5} />
         </button>

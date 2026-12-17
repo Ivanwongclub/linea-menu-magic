@@ -156,6 +156,7 @@ interface EditorState {
    */
   guide: ((layer:Layer)=>{map:import("../lib/faceSafety").FaceMap;margin:number;target?:number;boxes:ReturnType<typeof import("../lib/faceSafety").placementBoxes>}) | null;
   traceEdge: ((layer:Layer)=>Layer|null) | null;
+  sizeHint: ((layer:Layer)=>number|undefined)|null;
   fitArtwork: ((layer: Layer,smart?:boolean,choices?:Layer[]) => Layer | null) | null;
   suggestPlacement: ((layer: Layer) => { x: number; y: number } | null) | null;
   faceCheck: FaceCheck | null;
@@ -417,7 +418,7 @@ function releaseMaterialOverride(materials: ModelMaterialOverride | null) {
 }
 const resetModelState = {
   modelFrame: null,
-  guide:null, traceEdge:null, fitArtwork: null,
+  guide:null, sizeHint:null, traceEdge:null, fitArtwork: null,
   suggestPlacement: null,
   faceCheck: null,
   faceBlocked: false,
@@ -509,7 +510,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   dragging: false,
   flushSeq: 0,
   modelFrame: null,
-  guide:null, traceEdge:null, fitArtwork: null,
+  guide:null, sizeHint:null, traceEdge:null, fitArtwork: null,
   suggestPlacement: null,
   faceCheck: null,
   faceBlocked: false,

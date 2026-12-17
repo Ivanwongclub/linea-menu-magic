@@ -1,3 +1,5 @@
+import { Vector3 } from "three";
+import { faces, rankLayouts, toFace, type LayoutFace } from "../lib/layoutFaces";
 import { lineBreak } from "../lib/textLayout";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -5,9 +7,8 @@ import { obscured } from "../lib/surfaceText";
 import { layerRelief, type Layer } from "../lib/recipe";
 import { useEditorStore } from "../store/useEditorStore";
 
-export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:()=>{x:number;y:number;z:number}|undefined;layer:Layer;en:boolean;groups:{name:string;visible:boolean}[]}) {
+export function PlacementGuide({layer,en,groups,front,eye,multiFace}:{multiFace:boolean;front:(view:LayoutFace)=>void;eye:()=>{x:number;y:number;z:number}|undefined;layer:Layer;en:boolean;groups:{name:string;visible:boolean}[]}) {
   const guide=useEditorStore(s=>s.guide);
-  const blocked=useEditorStore(s=>s.faceBlocked);
   const [compact,collapse]=useState(false);
   const [open,toggle]=useState(false);
   const [choice,choose]=useState(layer.placement.targetPart);
@@ -22,10 +23,17 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
     previous.current=layer;
   },[layer]);
   useEffect(()=>{choose(layer.placement.targetPart)},[layer.placement.targetPart]);
-  const candidate={...layer,placement:{...layer.placement,targetPart:choice}};
+  const [view,setView]=useState<LayoutFace>(layer.placement.face??"front");
+  const [hint,setHint]=useState<number>();
+  const directional=multiFace && layer.kind==="text" && layerRelief(layer).type==="emboss";
+  useEffect(()=>{setView(layer.placement.face??"front");setHint(undefined)},[layer]);
+  const face=directional?view:"front";
+  const preview=face!==(layer.placement.face??"front");
+  const candidate={...layer,placement:{...layer.placement,targetPart:choice,face,
+    ...(directional?{surfaceFit:true,conform:true}:{})}};
   const [silhouette,setSilhouette]=useState("");
   const canvas=useRef<HTMLCanvasElement>(null);
-  const data=(open||blocked||options.length)?guide?.(candidate):undefined;
+  const data=(open||options.length)?guide?.(candidate):undefined;
   const map=data?.map,margin=data?.margin,target=data?.target;
   useEffect(()=>{
     if(!map||!canvas.current)return;
@@ -38,14 +46,15 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
     });
     ctx.putImageData(image,0,0);
     setSilhouette(canvas.current.toDataURL());
-  },[map,margin,target,open,blocked,compact]);
+  },[map,margin,target,open,compact]);
   useEffect(()=>{
     if(!layer.placement.surfaceFit || !guide || layer.kind!=="text") {warn(false);return;}
     const {map,boxes}=guide(layer);
     const relief=layerRelief(layer);
     const check=()=>{
-      const pos=eye();
-      if(!pos)return;
+      const camera=eye();
+      if(!camera)return;
+      const pos=toFace(new Vector3(camera.x,camera.y,camera.z),layer.placement.face);
       warn(boxes.some(b=>[-.35,0,.35].some(t=>obscured(map,b.x+t*b.w*Math.cos(b.angle),
         b.y+t*b.w*Math.sin(b.angle),relief.type==="emboss"?relief.depth_mm:.02,pos))));
     };
@@ -67,10 +76,11 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
     previous.current=useEditorStore.getState().recipe.layers.find(l=>l.id===layer.id)??layer;
     setResult("✓");
     setActive(index);
-    requestAnimationFrame(front);
+    requestAnimationFrame(()=>front(fit.placement.face??"front"));
     toggle(false);
   };
   const smart=(twoRows=false)=>{
+    setHint(undefined);
     setBusy(true);
     setResult("");
     setOptions([]);
@@ -83,9 +93,13 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
         twoRows:twoRows||undefined,edge:undefined,
         layout:twoRows?"straight":candidate.placement.layout}};
       store.fitArtwork?.(request,true,choices);
-      setOptions(choices);
+      setOptions(rankLayouts(choices));
       apply(choices[0],0);
-      if(!choices.length)toggle(true);
+      if(!choices.length){
+        toggle(false);
+        if(directional && !twoRows && request.kind==="text" && request.content.value.trim())
+          setHint(store.sizeHint?.(request));
+      }
     }));
   };
   const change=(reset:boolean)=>{
@@ -110,24 +124,31 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
   const split=lineBreak(letters);
   const description=(o:Layer)=>o.placement.twoRows?(en?"2 rows":"雙行")+" "+o.placement.rotation_deg+"°":
     o.placement.edge?(en?"Edge":"沿邊"):o.placement.layout==="circle"?(en?"Arc":"圓弧"):o.placement.rotation_deg+"°";
-  if(compact && layer.placement.surfaceFit && !blocked)return <button type="button" onClick={()=>collapse(false)}
+  if(compact)return <button type="button" onClick={()=>collapse(false)}
     className="rounded-lg border bg-white px-3 py-2 text-teal-900 shadow-sm">Smart Layout ＋</button>;
-  return <div className="mb-2 w-fit max-w-full rounded-xl border bg-white p-2 text-slate-900 shadow-md">
-    {layer.placement.surfaceFit&&!blocked&&<button type="button" onClick={()=>collapse(true)}
+  return <div className="mb-2 max-h-[65vh] w-fit max-w-full overflow-auto rounded-xl border border-slate-200 bg-white p-3 text-slate-900 shadow-lg">
+    {groups.length>0&&<button type="button" onClick={()=>collapse(true)}
       aria-label={en?"Collapse layout":"收起排版"} className="float-right ml-1 rounded border px-2 py-1">−</button>}
-    {data&&<div hidden={!open&&!blocked} className="relative mx-auto mb-2 w-36 rounded-lg bg-slate-100">
+    {directional && <div className="mb-2 flex w-fit gap-0.5 rounded-lg bg-slate-100 p-1" aria-label={en?"Text face":"排字面"}>
+      {faces.map((side,i)=><button key={side} type="button" data-testid={"face-"+side}
+        aria-pressed={face===side} disabled={busy}
+        className="rounded-md px-2.5 py-1 text-slate-600 aria-pressed:bg-white aria-pressed:font-semibold aria-pressed:text-teal-800 aria-pressed:shadow-sm"
+        onClick={()=>{setView(side);setOptions([]);setResult("");setHint(undefined);front(side);toggle(false)}}>
+        {(en?["Front","Back","Left","Right"]:["正面","背面","左側","右側"])[i]}</button>)}
+    </div>}
+    {data&&<div hidden={!open} className="relative mx-auto mb-2 w-36 rounded-lg bg-slate-100">
       <canvas className="w-full" ref={canvas} width={n} height={n}/>
       <svg className="absolute inset-0" viewBox={`0 0 ${n} ${n}`}>
-        {data.boxes.map((b,i)=><rect key={i} transform={`translate(${n/2+b.x*s} ${n/2-b.y*s}) rotate(${-b.angle*180/Math.PI})`}
+        {!preview&&data.boxes.map((b,i)=><rect key={i} transform={`translate(${n/2+b.x*s} ${n/2-b.y*s}) rotate(${-b.angle*180/Math.PI})`}
           x={-b.w*s/2} y={-b.h*s/2} width={b.w*s} height={b.h*s} fill="white" stroke="#17333a" strokeWidth="2"/>)}
       </svg>
       <div className="py-1 text-center text-[11px]"><span className="text-teal-800"><i className="inline-block size-2 rounded-full bg-[#26937f]"/> {en?"Try here":"可試排"}</span>　<span className="text-orange-800"><i className="inline-block size-2 rounded-full bg-[#c86d44]"/> {en?"Avoid":"避開"}</span></div>
     </div>}
     {groups.length>0&&layer.kind==="text"&&<div className="flex flex-wrap gap-1 mb-1">
-      <select aria-label={en?"Layout part":"排字部件"} className="max-w-36 rounded border bg-white" value={choice??""}
-        onChange={e=>{choose(e.target.value===""?undefined:Number(e.target.value));toggle(true);setResult("");setOptions([])}}>
+      <select aria-label={en?"Layout part":"排字部件"} className="max-w-32 rounded-md border border-slate-200 bg-white px-1 py-1.5" value={choice??""}
+        disabled={busy} onChange={e=>{setHint(undefined);choose(e.target.value===""?undefined:Number(e.target.value));toggle(true);setResult("");setOptions([])}}>
         <option value="">{en?"Auto · visible parts":"自動 · 可見部件"}</option>
-        {groups.map((g,i)=><option key={i} value={i} disabled={!g.visible}>#{i+1} {g.name}</option>)}
+        {groups.map((g,i)=><option key={i} value={i} disabled={!g.visible}>#{i+1} {g.name.replace(/^#\d+\s*/,"")}</option>)}
       </select>
       <button data-testid="smart-layout" disabled={busy} onClick={()=>smart()} className="rounded-md bg-teal-800 px-2 py-1 text-white">{busy?(en?"Finding layouts…":"排版中…"):"Smart Layout"}</button>
       {split>0&&<button type="button" data-testid="two-row-layout" disabled={busy}
@@ -135,7 +156,9 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
         onClick={()=>smart(true)} className="rounded-md border border-teal-700 px-2 py-1 text-teal-900">
         {en?"2 rows":"雙行"}</button>}
     </div>}
-    {choice!==layer.placement.targetPart&&!result&&<div>{en?"Preview · apply with Smart Layout":"預覽中 · 按 Smart Layout 套用"}</div>}
+    {(preview||choice!==layer.placement.targetPart)&&!result&&<div>{en?"Preview · apply with Smart Layout":"預覽中 · 按 Smart Layout 套用"}</div>}
+    {hint&&<p data-testid="size-hint" className="rounded bg-amber-50 px-2 py-1 text-amber-900">
+      {en?"Try a larger model":"試排尺寸建議"} · {hint} mm {en?"(preview only)":"（僅供預覽）"}</p>}
     {options.length>0&&<div className="flex gap-1 overflow-x-auto py-1">
       {options.map((o,i)=>{
         if(o.kind!=="text")return null;
@@ -143,6 +166,7 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
         const chars=Array.from(o.content.value).filter(c=>c.trim());
         return <button key={i} data-testid="layout-option" aria-pressed={i===active}
           onClick={()=>apply(o,i)} className="rounded-lg border p-1 text-[11px] aria-pressed:border-teal-700 aria-pressed:bg-teal-50">
+          <span className="block text-[10px] font-medium text-teal-800">{i===0?(en?"Recommended":"推薦"):(en?"Option ":"方案 ")+(i+1)}</span>
           <svg width="80" height="54" viewBox={`0 0 ${n} ${n}`} aria-hidden>
             <image href={silhouette||undefined} width={n} height={n} opacity=".6"/>
             {boxes.map((b,j)=><text key={j} transform={`translate(${n/2+b.x*map.scale} ${n/2-b.y*map.scale}) rotate(${-b.angle*180/Math.PI})`}
@@ -152,16 +176,14 @@ export function PlacementGuide({layer,en,groups,front,eye}:{front:()=>void;eye:(
         </button>
       })}
     </div>}
-    {layer.placement.surfaceFit&&<div className="flex items-center gap-2">
-      <button className="rounded border px-2 py-1" onClick={front}>{en?"Front view":"正面檢視"}</button>
-      {warning&&<span role="status" className="text-amber-800">{en?"Check angle or obstruction":"角度過斜或文字可能被遮擋"}</span>}
-    </div>}
+    {warning&&!preview&&<span role="status" className="text-amber-800">{en?"Check angle or obstruction":"角度過斜或文字可能被遮擋"}</span>}
     {result&&<div role="status" data-testid="layout-result" className="py-1">{result==="✓"&&layer.kind==="text"
       ? "✓ "+description(layer)+" · "+layer.style.text_size_mm.toFixed(2)+" mm"
       : result}</div>}
-    <div className="flex flex-wrap gap-2">
+    <div className="mt-1 flex flex-wrap items-center gap-1 border-t pt-1 text-[11px]">
+      {layer.placement.surfaceFit&&!preview&&<button className="rounded px-2 py-1 hover:bg-slate-100" onClick={()=>front(face)}>{en?"Face view":"正視排字面"}</button>}
       <button aria-pressed={open} className="rounded-md px-2 py-1 hover:bg-slate-100" onClick={()=>toggle(!open)}>{en?"Safe area":"安全範圍"} {open?"−":"+"}</button>
-      {layer.kind==="text"&&<button className="rounded-md bg-teal-800 px-2 py-1 text-white" onClick={()=>change(!!layer.placement.edge)}>
+      {!preview&&layer.kind==="text"&&<button className="rounded-md px-2 py-1 text-teal-800 hover:bg-teal-50" onClick={()=>change(!!layer.placement.edge)}>
         {layer.placement.edge?(en?"Straighten":"回復直線"):(en?"Follow edge":"沿輪廓排字")}</button>}
     </div>
   </div>;
