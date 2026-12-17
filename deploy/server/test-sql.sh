@@ -37,3 +37,30 @@ db -c "update winc_deploy.history set digest='drift'"
 if db -f "$d/plan" 2>"$d/error";then exit 1;fi
 grep 'checksum drift' "$d/error"
 echo 'SQL migration, failure rollback, rerun, adoption and drift checks passed'
+db -c 'insert into auth.users values(auth.uid()); insert into public.artwork_operators values(auth.uid())'
+python3 -B - <<'PY' > "$d/intake"
+from transfer import imports
+data={'catalogue':{'digest':'c'*64,'cards':[{'sha':'a'*64}]},
+      'intakes':[{'fingerprint':'b'*64,'sku':'fixture','files':[{'sha':'a'*64}]}]}
+print(imports(data, True))
+print(imports(data, False))
+PY
+db -f "$d/intake"
+db -f "$d/intake"
+test "$(db -c 'select count(*) from public.artwork_catalogues')" = 1
+test "$(db -c 'select count(*) from public.artwork_intakes')" = 1
+test "$(db -c 'select count(*) from public.artwork_jobs')" = 0
+test "$(db -c "select tgenabled from pg_trigger where tgname='queue_artwork'")" = O
+echo 'Isolated import, repeat import, job suppression and trigger restoration passed'
+python3 -B - <<'PY' | db -f -
+from contextlib import redirect_stdout
+import sys
+from unittest.mock import Mock
+from prepare import operator
+site = Mock()
+with redirect_stdout(sys.stderr):
+    operator(site,'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+print('delete from public.artwork_operators;')
+print(site.sql.call_args.args[0])
+PY
+test "$(db -c 'select count(*) from public.artwork_operators')" = 1
