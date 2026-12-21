@@ -1,3 +1,4 @@
+import { useCanvasParts, pickCanvasPart } from "../store/canvasParts";
 import { useFinishHover } from "../store/finishHover";
 import {toModel} from "../lib/layoutFaces";
 import { artworkDirection, artworkHome } from "../lib/artworkInspection";
@@ -222,8 +223,8 @@ export function EditorModelScene({
   const materialOverride = useEditorStore((s) => s.modelMaterialOverride?.modelUrl === url ? s.modelMaterialOverride : null);
   const selectedPartIndex = useEditorStore(selectSelectedPartIndex);
   const isolated = useEditorStore(s => url.startsWith("display:") ? s.isolatedPartIndex : null);
-  const pointIndex = isolated ?? selectedPartIndex;
   const hoveredPartIndex = useEditorStore((s) => s.hoveredPartIndex);
+  const pointIndex = hoveredPartIndex ?? isolated ?? selectedPartIndex;
   const setHoveredPart = useEditorStore((s) => s.setHoveredPart);
   const select = useEditorStore((s) => s.select);
   const modelAppearanceMode = useEditorStore((s) => s.recipe.view.model_appearance_mode);
@@ -739,10 +740,12 @@ export function EditorModelScene({
     window.addEventListener("pointercancel", stop);
     return () => { window.removeEventListener("pointerup", stop); window.removeEventListener("pointercancel", stop); stop(); };
   }, []);
+  const artworkPicking = primaryParts && !calibration && url.startsWith("display:");
+  const contextStart = useRef<{x:number;y:number}|null>(null);
   // R3F still raycasts hidden meshes; only the nearest visible source part is pickable.
   const hitPartIndex = (event: ThreeEvent<PointerEvent | MouseEvent>): number | null => {
     for (const hit of event.intersections) {
-      const index = faceData.meshes.indexOf(hit.object as THREE.Mesh);
+      const index = partsByMesh.get(hit.object as THREE.Mesh)?.index ?? -1;
       if (index >= 0 && faceData.meshes[index].visible && !hiddenIndices.includes(index)) return index;
     }
     return null;
@@ -992,13 +995,36 @@ export function EditorModelScene({
       <group ref={exportContentRef} name={DESIGN_EXPORT_ROOT_NAME} userData={{ wincycExportContent: true }}>
         <primitive
           object={model}
+          onContextMenu={(event: ThreeEvent<MouseEvent>) => {
+            if (!artworkPicking || armedZone || zoneDraft || editingZone || paintZoneId) return;
+            event.stopPropagation();
+            event.nativeEvent.preventDefault();
+            const {clientX:x,clientY:y}=event.nativeEvent;
+            const start=contextStart.current;
+            if (start && Math.hypot(x-start.x,y-start.y)>5) return;
+            const hits=new Set<number>();
+            for (const hit of event.intersections) {
+              const part=partsByMesh.get(hit.object as THREE.Mesh);
+              if (part && hit.object.visible && !hiddenIndices.includes(part.index) && !markedGroupIndices.includes(part.sourceIndex)) hits.add(part.index);
+            }
+            if (hits.size) useCanvasParts.setState({menu:{x,y,hits:[...hits]}});
+          }}
           onClick={(event: ThreeEvent<MouseEvent>) => {
+            if (artworkPicking && suppressSelect.current) {
+              suppressSelect.current=false;
+              event.stopPropagation();
+              return;
+            }
             if (calibration || armedZone || zoneDraft || event.delta > 4 || !(event.object instanceof THREE.Mesh) || !event.object.visible) return;
             const part = partsByMesh.get(event.object);
             if (!part || markedGroupIndices.includes(part.sourceIndex)) return;
             event.stopPropagation();
             if (!primaryParts) useEditorStore.getState().setEditorTool("select");
             const multi = primaryParts && url.startsWith("display:") && (event.nativeEvent.shiftKey || useEditorStore.getState().partAdditive);
+            if (artworkPicking) {
+              pickCanvasPart(part.index, multi || event.nativeEvent.metaKey || event.nativeEvent.ctrlKey);
+              return;
+            }
             select({ kind: "part", id: String(part.index) }, multi || (primaryParts && (event.nativeEvent.metaKey || event.nativeEvent.ctrlKey)));
           }}
           onPointerOver={(event: ThreeEvent<PointerEvent>) => {
@@ -1014,6 +1040,11 @@ export function EditorModelScene({
           }}
           onPointerDown={(event: ThreeEvent<PointerEvent>) => {
             if (!primaryParts || calibration) return;
+            if (artworkPicking) {
+              suppressSelect.current=false;
+              contextStart.current={x:event.clientX,y:event.clientY};
+              if (event.button!==0) return;
+            }
             if (armedZone && !paintZoneId) { event.stopPropagation(); return; }
             setHoveredPart(null);
             if (zonePicking) { event.stopPropagation(); return; }
@@ -1036,6 +1067,7 @@ export function EditorModelScene({
           }}
           onPointerUp={(event: ThreeEvent<PointerEvent>) => {
             if (!primaryParts || calibration) return;
+            if (artworkPicking && event.button!==0) return;
             if (zonePicking && editingZone && event.delta <= 4) {
               event.stopPropagation();
               const index = hitPartIndex(event);
@@ -1115,7 +1147,7 @@ export function EditorModelScene({
             </mesh>}
           {pointIndex != null && model.children[pointIndex]?.userData.pointLayer && !hiddenIndices.includes(pointIndex) &&
             <points geometry={(model.children[pointIndex] as THREE.Mesh).geometry} position={model.position}
-              scale={model.scale} renderOrder={999} dispose={null}>
+              scale={model.scale} renderOrder={999} dispose={null} raycast={()=>{}}>
               <pointsMaterial color="#dd6826" size={5} sizeAttenuation={false} depthTest={false} />
             </points>}
           {showEditingGuides && outlineItems.length > 0 && <WireframeOverlay items={outlineItems} />}

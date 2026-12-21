@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useCanvasParts } from "../store/canvasParts";
 import { Check, Layers, RotateCcw } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -21,6 +22,13 @@ export function ArtworkAppearance({id}:{id?:string}) {
   const apply = useEditorStore(s=>s.styleSelection);
   const select = useEditorStore(s=>s.select);
   const [tab,setTab] = useState("finish");
+  const section = useCanvasParts(s=>s.section);
+  useEffect(()=>{
+    if (!section) return;
+    setTab(section.tab);
+    panel.current?.scrollIntoView({block:"nearest"});
+    useCanvasParts.setState({section:null});
+  },[section]);
   const [picker,setPicker] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const scope = useMemo(()=>artworkScope(recipe,report?.groups ?? [],selection,multi),[recipe,report,selection,multi]);

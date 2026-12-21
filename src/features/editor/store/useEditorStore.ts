@@ -380,9 +380,21 @@ function partColourAt(s: EditorState, index: number): { name: string; hex: strin
   return hex ? { name: group?.name ?? String(index), hex } : null;
 }
 
-/** Sample this part and paint it onto the other selected part. The eyedropper stays on. */
+/** Artwork samples once across the selection. Legacy colour tools stay armed. */
 function eyedropperPick(s: EditorState, index: number): EditorState | Partial<EditorState> {
   if (!s.eyedropperArmed) return s;
+  if (s.recipe.artwork_key && !s.localModel && s.partsReport?.inspection?.key===s.recipe.artwork_key) {
+    const parts=s.partsReport.groups;
+    const source=parts.find(p=>p.index===index);
+    if (!source) return s;
+    const clip=capturePartStyle(s.recipe,index,source.name,null);
+    const scope=artworkScope(s.recipe,parts,s.selection,s.multiSelection);
+    const targets=scope.whole ? [] : scope.indices.filter(i=>i!==index);
+    const next=targets.length ? applyPartStyleClip(s.recipe,clip,targets) : s.recipe;
+    const applied=next===s.recipe ? {} : discrete(s,()=>next);
+    return {...applied,copiedPartStyle:clip,partStylePastedCount:next===s.recipe ? 0 : targets.length,partStylePastedOn:null,
+      eyedropperArmed:false,eyedropperNotice:partColourAt(s,index),hoveredPartIndex:null};
+  }
   const colour = partColourAt(s, index);
   if (!colour) return s;
   const selectedId = s.selection?.kind === "part" ? s.selection.id : null;
@@ -698,6 +710,7 @@ export const useEditorStore = create<EditorState>((set) => ({
     set((s) => {
       const clip = s.copiedPartStyle;
       if (!clip || clip.sourceIndex === index) return s;
+      if (clip.artworkFinish && !finishTargets(s.recipe,s.partsReport?.groups ?? [],[index]).length) return s;
       const name = s.partsReport?.groups.find((part) => part.index === index)?.name ?? String(index);
       return { ...discrete(s, (recipe) => applyPartStyleClip(recipe, clip, [index])), partStylePastedOn: name, partStylePastedCount: null };
     }),
@@ -706,8 +719,10 @@ export const useEditorStore = create<EditorState>((set) => ({
     if (!clip) return s;
     const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
     const resolution = resolveBulkPartStyleTargets(selection, clip, s.partsReport?.groups ?? [], s.recipe.hidden_groups ?? [], s.recipe);
+    if (clip.artworkFinish) resolution.eligibleIndices=finishTargets(s.recipe,s.partsReport?.groups ?? [],resolution.eligibleIndices);
     if (!resolution.eligibleIndices.length) return s;
-    return { ...discrete(s, recipe => applyPartStyleClip(recipe, clip, resolution.eligibleIndices)), partStylePastedOn: null, partStylePastedCount: resolution.eligibleIndices.length };
+    const next=applyPartStyleClip(s.recipe,clip,resolution.eligibleIndices);
+    return next===s.recipe ? {partStylePastedCount:0} : { ...discrete(s,()=>next), partStylePastedOn:null, partStylePastedCount:resolution.eligibleIndices.length };
   }),
   applyOfficialFinishToSelection: (finish, rasterLayerIds) => set(s => {
     const selection = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];

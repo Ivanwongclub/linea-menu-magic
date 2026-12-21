@@ -1,3 +1,4 @@
+import { assignPartFinish } from "./partFinishes.ts";
 import { newZone, type DraftRecipe, type LayerAppearance } from "./recipe.ts";
 import { normalizeHex } from "./pantone.ts";
 import { normalizeGradient, type ColourGradient } from "./gradient.ts";
@@ -142,17 +143,19 @@ function resolvedPartPaint(recipe: DraftRecipe, id: string): { hex: string | nul
   const zone = singlePartZone(recipe, id);
   if (zone?.appearance.gradient) return { hex: null, gradient: cloneGradient(zone.appearance.gradient) };
   if (zone?.appearance.colour_hex) return { hex: zone.appearance.colour_hex, gradient: null };
+  if (recipe.artwork_key && recipe.part_finishes?.[id]) return {hex:null,gradient:null};
   if (recipe.base_gradient) return { hex: null, gradient: cloneGradient(recipe.base_gradient) };
   if (recipe.base_colour_hex) return { hex: recipe.base_colour_hex, gradient: null };
   return { hex: null, gradient: null };
 }
 
 function materialOf(appearance: LayerAppearance): LayerAppearance {
-  return { mode: appearance.mode, finish_id: appearance.finish_id, custom: appearance.custom ? { ...appearance.custom } : null };
+  return { ...appearance, custom: appearance.custom ? { ...appearance.custom } : null };
 }
 
 /** A copied part look. It is not saved; paste writes it onto the part you choose. */
 export interface PartStyleClip {
+  artworkFinish?: string;
   sourceIndex: number;
   sourceName: string;
   hex: string | null;
@@ -169,10 +172,12 @@ export function visiblePartHex(recipe: DraftRecipe, index: number, fallbackHex: 
 export function capturePartStyle(recipe: DraftRecipe, index: number, name: string, fallbackHex: string | null): PartStyleClip {
   const paint = resolvedPartPaint(recipe, String(index));
   const sourceZone = singlePartZone(recipe, String(index));
+  const artworkFinish = recipe.artwork_key && (recipe.part_finishes?.[index] ?? recipe.finish_id);
   return {
     sourceIndex: index,
     sourceName: name,
-    hex: paint.gradient ? null : paint.hex ?? fallbackHex,
+    ...(artworkFinish ? {artworkFinish} : {}),
+    hex: paint.gradient ? null : paint.hex ?? (recipe.artwork_key ? null : fallbackHex),
     gradient: paint.gradient,
     material: sourceZone && sourceZone.appearance.mode !== "part" ? materialOf(sourceZone.appearance) : null,
   };
@@ -182,8 +187,13 @@ export function capturePartStyle(recipe: DraftRecipe, index: number, name: strin
 export function applyPartStyleClip(recipe: DraftRecipe, clip: PartStyleClip, targetIndices: number[]): DraftRecipe {
   const targets = [...new Set(targetIndices.filter((index) => index !== clip.sourceIndex && Number.isInteger(index) && index >= 0 && !isColourLocked(recipe, { kind: "part", id: String(index) })))];
   if (!targets.length) return recipe;
-  let next = recipe;
+  if (clip.artworkFinish && clip.material) {
+    const extra = targets.filter(i=>!singlePartZone(recipe,String(i))).length;
+    if ((recipe.zones?.length ?? 0)+extra>MAX_ZONES) return recipe;
+  }
+  let next = clip.artworkFinish ? assignPartFinish(recipe,targets,clip.artworkFinish) : recipe;
   for (const index of targets) next = applyPaint(next, { kind: "part", id: String(index) }, clip.gradient ? null : clip.hex, clip.gradient);
+  if (clip.artworkFinish && !clip.material) return next;
   let zones = [...(next.zones ?? [])];
   for (const index of targets) {
     const id = String(index);

@@ -8,7 +8,8 @@ import { useQuery as useRegionQuery } from "@tanstack/react-query";
 import { rulesSchema, template, type Rules } from "../lib/processingRules";
 import { finishNames, type FinishPreview } from "../lib/materials/approvedPreview";
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Canvas, useLoader } from "@react-three/fiber";
+import { CanvasPartMenu } from "./CanvasPartMenu";
+import { Canvas, createPointerEvents, useLoader } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { toast } from "sonner";
@@ -43,6 +44,7 @@ import type { PaintGroup } from "../lib/paintGroups";
 import { groupFromGlbData, groupFromModelData, ModelFileLoader, validateModelSurfaces } from "../lib/ModelFileLoader";
 import { prepareModelImport, prepareMaterialImport, MaterialImportError, modelFilesFromDrop, type ModelImport, type MaterialImport } from "../lib/modelImport";
 import { hasSourceAppearance } from "../lib/modelMaterials";
+import { displayFinishes } from "../lib/displayProduct";
 import { gradientCss } from "../lib/gradient";
 import { useLogoSources } from "../hooks/useLogoAssets";
 import type { ProcessThresholds } from "../lib/manufacturing";
@@ -62,6 +64,26 @@ import { useWorkspace } from "./workspace/WorkspaceContext";
 
 const EMPTY_EXPORT_PAINT_GROUPS: readonly PaintGroup[] = [];
 const EMPTY_EXPORT_ZONE_INDICES: ReadonlyMap<string, number> = new Map();
+
+// Browsers round click/contextmenu offsets to whole pixels. Keep the original
+// press ray on fine seams so the highlighted face is also the selected face.
+const artworkEvents: typeof createPointerEvents = store => {
+  const manager=createPointerEvents(store);
+  const compute=manager.compute!;
+  let press: {x:number;y:number;time:number} | undefined;
+  manager.compute=(event,state,previous)=>{
+    if (event.type==="pointerdown") press={x:event.offsetX,y:event.offsetY,time:event.timeStamp};
+    if (event.type==="pointercancel") press=undefined;
+    if (press && ["click","dblclick","contextmenu"].includes(event.type) &&
+        event.timeStamp-press.time<2000 && Math.abs(event.offsetX-press.x)<1 && Math.abs(event.offsetY-press.y)<1) {
+      state.pointer.set(press.x/state.size.width*2-1,1-press.y/state.size.height*2);
+      state.raycaster.setFromCamera(state.pointer,state.camera);
+      return;
+    }
+    compute(event,state,previous);
+  };
+  return manager;
+};
 
 const displayDefaults = {...template("full"), minText:1};
 
@@ -278,6 +300,7 @@ export function EditorViewport({
   const isolatedPartIndex = useEditorStore((s) => s.isolatedPartIndex);
   const copiedPartStyle = useEditorStore((s) => s.copiedPartStyle);
   const partStylePastedOn = useEditorStore((s) => s.partStylePastedOn);
+  const sampledFinish=displayFinishes.find(f=>f.id===copiedPartStyle?.artworkFinish);
   const partStylePastedCount = useEditorStore((s) => s.partStylePastedCount);
   const clearCopiedPartStyle = useEditorStore((s) => s.clearCopiedPartStyle);
   const viewportBackgroundHex = useEditorStore((s) => s.viewportBackgroundHex);
@@ -836,6 +859,7 @@ export function EditorViewport({
         )}
       >
         <Canvas
+          events={display ? artworkEvents : createPointerEvents}
           camera={{ fov: 35, position: [20, 20, 60] }}
           dpr={[1, 2]}
           // Image downloads read the live drawing buffer. WebGL clears its
@@ -913,6 +937,7 @@ export function EditorViewport({
           />
         </Canvas>
       </ViewportBoundary>
+      {display && !calibration && !alternate && <CanvasPartMenu key={path}/>}
       {importing && (
         <div className="pointer-events-none absolute inset-0 z-20" data-testid="local-model-importing">
           <ViewportFallback />
@@ -967,7 +992,7 @@ export function EditorViewport({
               </button>
             </div>
           )}
-          {!calibration && copiedPartStyle && (
+          {!calibration && copiedPartStyle && !sampledFinish && (
             <div className="flex items-center gap-2 border-2 border-foreground bg-background px-2 py-2 shadow-md" data-testid="style-clip-banner" data-source={copiedPartStyle.sourceIndex}>
               <span
                 className="h-5 w-5 shrink-0 border border-foreground"
@@ -986,6 +1011,16 @@ export function EditorViewport({
           </div>
         </div>
       )}
+      {!calibration && copiedPartStyle && sampledFinish && !eyedropperArmed &&
+        <div role="status" data-testid="style-clip-banner" data-source={copiedPartStyle.sourceIndex}
+          className="absolute bottom-14 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border bg-white px-3 py-2 text-xs text-teal-950 shadow-sm">
+          {copiedPartStyle.gradient || copiedPartStyle.hex ?
+            <span className="h-5 w-5 rounded-full border" style={{background:copiedPartStyle.gradient ? gradientCss(copiedPartStyle.gradient) : copiedPartStyle.hex!}}/> :
+            <img className="h-5 w-5" alt="" src={sampledFinish.swatch_url ?? undefined}/>}
+          #{copiedPartStyle.sourceIndex+1} · {en?"Finish":"表面處理"} {sampledFinish.cyc_code}
+          {partStylePastedCount ? (en?" · Applied to ":" · 已套用 ")+partStylePastedCount : partStylePastedOn ? (en?" · Applied":" · 已套用") : (en?" · Copied":" · 已複製")}
+          <button type="button" data-testid="clear-copied-style" aria-label={t("editor.parts.clearCopy")} className="px-1 text-base" onClick={clearCopiedPartStyle}>×</button>
+        </div>}
       {viewportTools}
       {!alternate && showEditingGuides && crossing.length > 0 &&
         <div data-testid="zone-crossing" role="status" className="pointer-events-none absolute left-3 top-2 z-20 max-w-[90%] truncate rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">

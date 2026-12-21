@@ -8,7 +8,8 @@ type ColourTool = "eyedropper" | "bucket" | "eraser";
 
 /** Left rail. Select and same-colour are their own slots. Eyedropper, paint, and eraser share one. */
 export function EditorToolbox() {
-  const { t } = useI18n();
+  const { t,language } = useI18n();
+  const artwork = useEditorStore(s=>!!s.recipe.artwork_key && !s.localModel);
   const eyedropper = useEditorStore((s) => s.eyedropperArmed);
   const bucket = useEditorStore((s) => s.paintBucketArmed);
   const eraser = useEditorStore((s) => s.eraserArmed);
@@ -25,7 +26,7 @@ export function EditorToolbox() {
   const idle = !eyedropper && !bucket && !eraser && !sameColour;
   const face = (on: boolean) => `flex h-9 w-9 items-center justify-center border border-foreground ${on ? "bg-foreground text-background" : "text-foreground hover:bg-secondary"}`;
   const tools = {
-    eyedropper: { icon: Pipette, label: t("editor.colour.eyedropper"), tip: t("editor.tools.eyedropperTip"), testId: "eyedropper-button", menuId: "tool-slot-eyedropper" },
+    eyedropper: { icon: Pipette, label: t("editor.colour.eyedropper"), tip: artwork ? (language==="en"?"Select targets, then sample a part’s finish and colour":"先選目標，再點來源複製材質與顏色") : t("editor.tools.eyedropperTip"), testId: "eyedropper-button", menuId: "tool-slot-eyedropper" },
     bucket: { icon: PaintBucket, label: t("editor.tools.bucket"), tip: t("editor.tools.bucketTip"), testId: "tool-bucket", menuId: "tool-slot-bucket" },
     eraser: { icon: Eraser, label: t("editor.tools.eraser"), tip: t("editor.tools.eraserTip"), testId: "tool-eraser", menuId: "tool-slot-eraser" },
   } as const;

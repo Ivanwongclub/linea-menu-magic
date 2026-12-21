@@ -1,3 +1,4 @@
+import { useCanvasParts } from "../store/canvasParts";
 import { SetFinishes } from "./SetFinishes";
 import { PartSets } from "./PartSets";
 import { readLibrary, toggleFavorite, visibleSets, type PartLibrary } from "../lib/partLibrary";
@@ -125,6 +126,26 @@ export function PartsGroup({
   const filterBar = useRef<HTMLDivElement>(null);
   const rangeAnchor = useRef<number | null>(null);
   const [window_, setWindow] = useState<RowWindow>(() => rowWindow(0, 0, 0));
+
+  const reveal = useCanvasParts(s=>s.reveal);
+  useEffect(()=>{
+    if (!inspection || !reveal) return;
+    if (!open) { onToggle(); return; }
+    const position=groups.findIndex(g=>g.index===reveal.index);
+    if (position<0 && ungrouped.some(g=>g.index===reveal.index)) {
+      setQuery("");
+      setScope("");
+      return;
+    }
+    const box=scrollerRef.current;
+    const ul=list.current;
+    if (position>=0 && box && ul) {
+      // The row may not exist yet. Move the virtual window by its measured offset.
+      const y=ul.getBoundingClientRect().top-box.getBoundingClientRect().top+position*DOCK_ROW_PX;
+      if (y<0 || y+DOCK_ROW_PX>box.clientHeight) box.scrollTop+=y-(box.clientHeight-DOCK_ROW_PX)/2;
+    }
+    useCanvasParts.setState({reveal:null});
+  },[inspection,reveal,open,groups,ungrouped,onToggle,scrollerRef]);
 
   // The list's place in the dock's scroll box, remeasured as it moves. Read
   // from rects rather than offsets: the rows sit several boxes deep in the
