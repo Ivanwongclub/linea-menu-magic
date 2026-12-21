@@ -1,3 +1,4 @@
+import type { Layer } from "./recipe.ts";
 import type { Group, Mesh, Object3D } from "three";
 import { brandingLayerId } from "./wireframeMeshes.ts";
 import {
@@ -86,4 +87,19 @@ export function prepareExport(root: Group, request: ScopeRequest) {
   }
   content?.updateMatrixWorld(true);
   return { content: triangles ? content : null, triangles, parts: parts.size, layers: layers.size, partIds: parts, layerIds: layers, zone };
+}
+
+// Layout groups are independent of paint groups and automatic component sets.
+// Never offer a group with no visible members or resurrect hidden artwork.
+export function layoutExportChoices(layers: readonly Layer[]) {
+  const groups = new Map<string, { id: string; name: string; members: { kind: "layer"; id: string }[] }>();
+  for (const layer of layers) {
+    const group = layer.layoutGroup;
+    if (!layer.visible || !group) continue;
+    const id = "layout-" + group.id;
+    const row = groups.get(id) ?? { id, name: group.name, members: [] };
+    row.members.push({ kind: "layer", id: layer.id });
+    groups.set(id, row);
+  }
+  return [...groups.values()];
 }

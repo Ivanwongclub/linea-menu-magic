@@ -10,7 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { componentGroups } from "../lib/componentGroups";
 import { libraryKey, readLibrary, visibleSets } from "../lib/partLibrary";
 import type { PaintGroup } from "../lib/paintGroups";
-import { prepareExport, type ExportScope } from "../lib/exportScope";
+import { layoutExportChoices, prepareExport, type ExportScope } from "../lib/exportScope";
 import {
   disposeOwnedExportGeometries,
   exportDesign,
@@ -85,6 +85,7 @@ export function ExportManager({
       name: group.name,
       members: group.members,
     }));
+    choices.push(...layoutExportChoices(layers));
     if (inspection) {
       let library = readLibrary(null, 0);
       try {

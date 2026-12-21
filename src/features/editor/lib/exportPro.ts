@@ -110,14 +110,30 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
       gl_Position=vec4((origin+tile.xy)*2./${size}.-1.,0.,1.);
     }`);
     shader.fragmentShader=shader.fragmentShader.replace("#include <normal_fragment_begin>",T.ShaderChunk.normal_fragment_begin.replace("gl_FrontFacing ? 1.0 : - 1.0","1.0"));
+    // Padded islands cover twice the tile width. Sample the finish and its
+    // derivatives at the actual product coordinates, just like the opening.
+    // Leave the planar path and the source material program untouched.
+    if(shader.uniforms.r5BrushMode && shader.fragmentShader.includes("vR5Mm")){
+      shader.fragmentShader=shader.fragmentShader.replace(/void main\s*\(\s*\)\s*\{/, `
+        void main() {
+        float inset=tile.z>=8. ? 1.5 : .5;
+        vec2 offset=tile.z>1. ? (tile.xy-inset)*(2.*tile.z/max(1.,tile.z-2.*inset))-tile.xy : vec2(0.);
+        vec3 productPoint=vR5Mm+dFdx(vR5Mm)*offset.x+dFdy(vR5Mm)*offset.y;
+        vec3 productDirection=vR5BrushAcrossView+dFdx(vR5BrushAcrossView)*offset.x+dFdy(vR5BrushAcrossView)*offset.y;
+        vec3 bakeEye=vViewPosition+dFdx(vViewPosition)*offset.x+dFdy(vViewPosition)*offset.y;
+        vec3 bakeNormal=vR5Normal+dFdx(vR5Normal)*offset.x+dFdy(vR5Normal)*offset.y;
+        #ifndef FLAT_SHADED
+          vec3 bakeViewNormal=vNormal+dFdx(vNormal)*offset.x+dFdy(vNormal)*offset.y;
+          #define vNormal bakeViewNormal
+        #endif
+        #define vViewPosition bakeEye
+        #define vR5Normal bakeNormal
+        #define vR5Mm productPoint
+        #define vR5BrushAcrossView productDirection
+      `);
+    }
     const stop=shader.fragmentShader.indexOf("#include <lights_fragment_begin>");
     if(stop<0) throw new Error("Cannot bake this shader.");
-    // glTF already widens the tangent axis. Keep the authored perpendicular
-    // roughness for radial fields instead of spreading the reflection twice.
-    const brushMode=shader.uniforms.r5BrushMode?.value;
-    let roughness="material.roughness=sqrt(sqrt(width*broad));";
-    if(brushMode===1) roughness="material.roughness=max(0.053,material.roughness*aspect);";
-    if(brushMode===2) roughness="";
     shader.fragmentShader="varying vec3 tile; uniform int exportPass;\n"+shader.fragmentShader.slice(0,stop)+`
       vec3 n=normalize(nonPerturbedNormal);
       vec3 dx=dFdx(-vViewPosition), dy=dFdy(-vViewPosition);
@@ -129,15 +145,9 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
       vec3 base=diffuseColor.rgb;
       #ifdef USE_ANISOTROPY
         vec2 dir=vec2(dot(material.anisotropyT,t),dot(material.anisotropyT,b));
-        // Convert the studio's directional GGX lobes to a single glTF
-        // roughness plus tangent direction. Radial sampling blends axes
-        // near the hub. Straight grooves retain the narrower lobe to
-        // avoid spreading the softbox across the brushed face.
-        float width=max(pow2(material.roughness),0.001);
-        float broad=max(width,material.alphaT);
-        float aspect=sqrt(width/broad);
-        ${roughness}
-        float strength=material.anisotropy*sqrt(aspect);
+        // KHR_materials_anisotropy uses the same perceptual roughness and
+        // directional strength convention as the studio. Do not narrow both.
+        float strength=clamp(material.anisotropy,0.,1.);
         vec3 direction=vec3(dir/max(length(dir),1e-6)*.5+.5,strength);
       #else
         vec3 direction=vec3(1.,.5,0.);
@@ -146,7 +156,8 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
         // Oxide replaces a fraction of the exposed metal.
         float oxide=clamp(r5Mix,0.,1.);
         base=mix(base,g1Oxide,oxide);
-        m*=1.-oxide;
+        // Keep the Lab's residual metallic response in aged areas.
+        m*=1.-oxide*(1.-clamp(r5ReflectanceRetention,0.,1.));
         ${shader.uniforms.recessShadow ? "base*=visibility;" : ""}
       ` : ""}
       vec3 tangentNormal=vec3(dot(normal,t),dot(normal,b),dot(normal,n));

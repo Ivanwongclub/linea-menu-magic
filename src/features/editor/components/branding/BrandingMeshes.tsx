@@ -1,4 +1,5 @@
 import {toModel,faceAngle,facePitch,type LayoutFace} from "../../lib/layoutFaces";
+import { printedSurfaceHeight } from "../../lib/printedSurface";
 import { drape, surfaceZ } from "../../lib/surfaceText";
 import type { FaceMap } from "../../lib/faceSafety";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -459,11 +460,15 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
     };
 
     /** The highest surface under a set of face-frame points (a logo's footprint). */
-    const surfaceUnder = (points: [number, number][]) => {
+    const surfaceUnder = (points: [number, number][], printed: boolean) => {
       if (!raycastReady) {
         model.updateWorldMatrix(true, true);
         prepareRaycast(model);
         raycastReady = true;
+      }
+      if (printed) {
+        const z = printedSurfaceHeight(model, points, faceZ + 1);
+        return z === undefined ? { z: faceZ, conformed: false } : { z, conformed: true };
       }
       let top = -Infinity;
       for (const [px, py] of points) {
@@ -637,7 +642,7 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
         // still rest on the highest point under the entire footprint.
         const projection=surfaceMap&&layer.placement.surfaceFit&&layer.placement.conform?surfaceMap(layer.placement.face):null;
         const placed = projection?{z:surfaceZ(projection,x,y,faceZ),conformed:true}:layer.placement.conform
-          ? surfaceUnder(footprint(layer.content.width_mm, heightMm, x, y, layer.placement.rotation_deg))
+          ? surfaceUnder(footprint(layer.content.width_mm, heightMm, x, y, layer.placement.rotation_deg), relief.type === "printed" || source.kind === "raster")
           : { z: faceZ, conformed: false };
         holder.position.set(x, y, placed.z);
         holder.quaternion.copy(spin);

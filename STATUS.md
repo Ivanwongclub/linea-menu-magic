@@ -1,3 +1,14 @@
+# P11.1–11.3 · Blender materials and Designer review
+
+Local dev only. P3.3 deferred. Kept the ten approved Lab recipes, original meshes, visibility, access and processing rules. No catalogue IDs in the production logic.
+
+- Corrected sampling on padded UV islands, preserved directional roughness and strength for glTF, and retained the Lab's residual metal response in oxidised areas. Recreated P10 controls from 797c38db with product coordinates and normals supplied identically to P11. Compared #004 across ten finishes and #048 brushed nickel in front and angled views. Brushed highlights soften, especially on #048. Visual parity depends on viewer lighting and tangent reconstruction.
+- Kept the working layer selected on joint placement. Added visible layout groups to Export Manager. Local Chrome test on #004 covered Chinese text, SVG upload, joint placement, grouping, naming, pinning, guest reload and guest download guard. With local simulated membership, previewed the group GLB and downloaded it (3 meshes) and the full GLB (20). Verify real account, cloud save/reopen and CMS publishing separately before release.
+- 228 display chunks hash-checked. Exercised the shared store, undo/redo, anonymous draft round trip, group and hidden layer filtering and Export Pro for all 78. A separate two-part 700-triangle synthetic CMS model split across two chunks also passed with rose gold, brushed nickel and antique copper.
+- Blender 4.5.10 LTS Cycles rendered all 78, one rotating finish each, plus nine other finishes on #004. Preserved 27,558,797 body triangles across the primary 78. Checked UVs, finish textures, two recessed Chinese glyphs (walls and floors) and one printed SVG. 128 current views including 22 opposite or adjacent logo views. 59/78 fit the preview at 24 mm. The other 19 required 28–96 mm. Preview sizes and masks do not certify production tooling.
+- Face winding caused flat printed logos to sit inside some bodies or fall back to a floating position. A separate double-sided probe now samples visible meshes. Re-rendered 21 affected placements with unchanged XY and size. Other flat placements returned identical height, and fitted projections were unchanged. #043 still has very dark ink inside the O. Review low contrast on #003, #009, #029, #039, #049 and #069, and small marks such as #008, #011, #025, #030 and #031 before approval.
+- 599 unit tests passed, both TypeScript projects clean, targeted ESLint and production build passed with existing utility and bundle size warnings. Local review files are outside Git.
+
 # P10.1–10.4 · Face previews, placement groups and Blender review
 
 Local dev only. P3.3 deferred. Shared workflow for the catalogue and future CMS uploads. The ten Lab presets, product vertices and factory permission model are unchanged.

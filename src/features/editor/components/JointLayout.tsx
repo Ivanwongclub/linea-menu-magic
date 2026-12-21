@@ -61,7 +61,15 @@ export default function JointLayout({layers,context,extent,rules,front,en,active
     if(!offer.pair.every(l=>store.faceCheck?.(l))){
       show(undefined);say(t("請按目前模型重新試排。","Retry on the current model."));return;
     }
-    store.applyLayout(offer.pair);front(face);
+    store.applyLayout(offer.pair);
+    const updated=useEditorStore.getState();
+    if(updated.recipe.layers===offer.layers){
+      show(undefined);say(t("請重新檢查圖層及加工權限。","Check layers and permissions again."));return;
+    }
+    // An invalid layer can open the guide without an explicit selection.
+    // Keep the designer on that layer when the placement warning clears.
+    if(updated.selection?.kind!=="layer")updated.select({kind:"layer",id:active});
+    front(face);
   };
   return <section className="mb-2 rounded-lg bg-teal-50 p-2 text-xs text-teal-950">
     <LayoutDesk layers={layers} context={context} active={active} rules={rules??previewRules} extent={extent}

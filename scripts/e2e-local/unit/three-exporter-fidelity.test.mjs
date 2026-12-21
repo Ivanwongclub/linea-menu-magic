@@ -16,7 +16,7 @@ import { parseObjFileRawBounds, parseStoredModelRawBounds } from "../../../src/f
 import { groupFromGlbData } from "../../../src/features/editor/lib/ModelFileLoader.ts";
 import { detectModelParts } from "../../../src/features/editor/lib/modelParts.ts";
 import { createGlbExportScene, createSelectedExportScene, exportDesign, exportViewportImage, EXPORT_EXCLUDE_USER_DATA_KEY, EXPORT_PART_ID_USER_DATA_KEY, inspectExportContent, resolveDesignExportSelection } from "../../../src/features/editor/lib/exportScene.ts";
-import { prepareExport } from "../../../src/features/editor/lib/exportScope.ts";
+import { layoutExportChoices, prepareExport } from "../../../src/features/editor/lib/exportScope.ts";
 import { applyModelOpacity, colourMaterial } from "../../../src/features/editor/lib/finishMaterial.ts";
 
 function fixtureScene() {
@@ -1161,4 +1161,19 @@ test("unseen multi-part artwork batches only consecutive compatible bake proxies
   }
   assert.ok(inputs.every(g => !owned.has(g) && g.attributes.position.count === 3));
   owned.forEach(g => g.dispose());
+});
+
+test("layout exports use visible members and stable group IDs even for duplicate names", () => {
+  const layer = (id, group, visible = true) => ({
+    id, visible, layoutGroup: group && { id: group, name: "標誌", pinned: true },
+  });
+  const layers = [
+    layer("字", "first"), layer("hidden", "first", false), layer("logo", "second"),
+    layer("back", "first"), layer("orphan"), layer("off", "third", false),
+  ];
+  assert.deepEqual(layoutExportChoices(layers), [
+    { id: "layout-first", name: "標誌", members: [{ kind: "layer", id: "字" }, { kind: "layer", id: "back" }] },
+    { id: "layout-second", name: "標誌", members: [{ kind: "layer", id: "logo" }] },
+  ]);
+  assert.deepEqual(layoutExportChoices(layers.map(l => ({ ...l, visible: false }))), []);
 });
