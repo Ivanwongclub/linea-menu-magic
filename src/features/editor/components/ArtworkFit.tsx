@@ -1,17 +1,21 @@
 import type { DisplayModel } from "../lib/displayGeometry";
-import { results } from "../lib/artworkCatalogue";
 
 export function ArtworkFit({model,en}:{model:DisplayModel;en:boolean}) {
-  const row=results[model.key];
-  if (!row) return <small className="mt-2 block text-stone-600">{en?"Open to try":"開啟試排"}</small>;
+  const row=model.trial;
+  if (!row) return <small className="mt-2 block text-stone-600">{en?"Pending · Open to try":"待分析 · 開啟試排"}</small>;
+  return <TrialBadges row={row} en={en}/>;
+}
+
+export function TrialBadges({row,en}:{row:import("../lib/surfaceTrial").SurfaceTrial;en:boolean}){
   const faces: Record<string,string> = en
     ? {front:"Front",back:"Back",left:"Left",right:"Right"}
     : {front:"正面",back:"背面",left:"左側",right:"右側"};
-  const label=row.size===24 ? faces[row.face]??(en?"Tilt 5°":"斜面 5°")
+  const label=row.size===row.extent ? faces[row.face]??(en?"Tilt 5°":"斜面 5°")
     : row.size ? (en?"Try ":"試 ")+row.size+" mm" : en?"Review":"覆核";
   const chip=(fits:boolean)=>"rounded px-1.5 py-1 "+(fits?"bg-teal-50 text-teal-900":"bg-orange-50 text-orange-900");
   return <span className="mt-2 flex flex-wrap gap-1 text-[11px]" data-testid="trial-badges">
-    <span className={chip(row.size===24)}>Aa · {label}</span>
-    <span className={chip(row.logo===24)}>Logo {row.logo===24?"✓":row.logo?"· "+row.logo+" mm":en?"· Review":"· 覆核"}</span>
+    <span className={chip(row.size===row.extent)}>{row.extent} mm · Aa · {label}</span>
+    <span className={chip(row.logo===row.extent)}>Logo {row.logo===row.extent?"✓":row.logo?"· "+row.logo+" mm":en?"· Review":"· 覆核"}</span>
+    {row.combined&&<span className={chip(true)}>{en?"Together":"正面圖文"}</span>}
   </span>;
 }

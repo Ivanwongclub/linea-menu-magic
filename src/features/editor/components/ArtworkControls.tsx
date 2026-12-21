@@ -54,7 +54,7 @@ export function ArtworkControls({models,product,size,disabled,onSize,onSwitch}:P
     onSwitch(target).then(()=>setOpen(false)).catch(()=>setFailed(true)).finally(()=>setBusy(false));
   },[pending,busy,disabled,next.data,next.error,onSwitch,navigate,code]);
   if(!current) return null;
-  const results=models.filter(m=>matchesTrial(m,intent) && (category==="examples" ? !m.chunks.length : m.chunks.length && (!category||category===m.category)) &&
+  const results=models.filter(m=>!m.pinnedOnly && matchesTrial(m,intent) && (category==="examples" ? !m.chunks.length : m.chunks.length && (!category||category===m.category)) &&
     ('#'+m.id+' '+m.category).toLowerCase().includes(filter.trim().toLowerCase()));
   function change(n:number) {
     if (n>=1 && n<=500 && n!==size) onSize(String(n));
@@ -91,13 +91,13 @@ export function ArtworkControls({models,product,size,disabled,onSize,onSwitch}:P
         <SheetHeader><SheetTitle>{en?"Choose artwork":"選擇產品"} · {results.length}</SheetTitle></SheetHeader>
         <label className="flex items-center gap-2 border-b pb-2"><Search size={16}/><input type="search" placeholder={en?"Number or category":"編號或分類"} value={filter} onChange={e=>setFilter(e.target.value)} className="min-w-0 flex-1 bg-transparent"/></label>
         <select className="border bg-background p-2 text-sm" aria-label={en?"Category":"分類"} value={category} onChange={e=>{setCategory(e.target.value);setIntent("")}}>
-          <option value="">{en?"All categories":"全部分類"}</option>{Array.from(new Set(models.filter(m=>m.chunks.length).map(m=>m.category))).map(c=><option key={c}>{c}</option>)}
+          <option value="">{en?"All categories":"全部分類"}</option>{Array.from(new Set(models.filter(m=>!m.pinnedOnly && m.chunks.length).map(m=>m.category))).map(c=><option key={c}>{c}</option>)}
           <option value="examples">{en?"Practice models":"示範模型"}</option>
         </select>
         {category!=="examples" && <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">{en?"24 mm sample · WINC and a diamond tested separately":"24 mm 試排 · WINC 與菱形 Logo 分開測試"}</p>
+          <p className="text-xs text-muted-foreground">{en?"Raised WINC + diamond · At displayed size":"浮雕試排 · WINC 與菱形 Logo · 按標示尺寸"}</p>
           <div className="flex flex-wrap gap-1">
-            {([["","All","全部"],["text","Text","文字"],["front","Front text","正面文字"],["logo","Logo","Logo"],["adjust","Resize text layout","排字需調整"]] as const).map(([key,english,chinese])=>
+            {([["","All","全部"],["text","Text","文字"],["front","Front text","正面文字"],["logo","Logo","Logo"],["combined","Together","正面圖文"],["pending","Pending","待分析"],["adjust","Resize text layout","排字需調整"]] as const).map(([key,english,chinese])=>
               <button key={key} data-testid={"choose-"+key} type="button" onClick={()=>setIntent(key)} aria-pressed={intent===key}
                 className="rounded-full border px-3 py-1 text-xs aria-pressed:bg-teal-900 aria-pressed:text-white">{en?english:chinese}</button>)}
           </div>

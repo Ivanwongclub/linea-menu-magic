@@ -5,7 +5,7 @@ import { PlacementGuide } from "./PlacementGuide";
 import { scaleContour, crossesPlane } from "../lib/zones";
 import { zoneTextPreview } from "../lib/recipe";
 import { useQuery as useRegionQuery } from "@tanstack/react-query";
-import { rulesSchema, template, type Rules } from "../lib/processingRules";
+import { rulesSchema, previewRules, type Rules } from "../lib/processingRules";
 import { finishNames, type FinishPreview } from "../lib/materials/approvedPreview";
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -87,8 +87,6 @@ const artworkEvents: typeof createPointerEvents = store => {
   };
   return manager;
 };
-
-const displayDefaults = {...template("full"), minText:1};
 
 interface EditorViewportProps {
   displayRules?: Rules | null;
@@ -559,12 +557,12 @@ export function EditorViewport({
     controls.update();
   }, [partsReport]);
 
-  const multiFace=display && !displayRules && !url?.startsWith("display:example-");
+  const multiFace=display && !url?.startsWith("display:example-");
   const eye=useCallback(()=>controlsRef.current?.object.position,[]);
   const editing=selectedLayer??outside[0];
   const dock=display && !alternate && !calibration ? host : null;
   const guidePanel=!unchecked && editing && partsReport && !zoneDraft
-    ? <PlacementGuide docked={!!dock} multiFace={multiFace} front={frameModel} eye={eye} key={editing.id} layer={editing} groups={display?partsReport.groups:[]} en={en}/> : null;
+    ? <PlacementGuide rules={display?displayRules:null} docked={!!dock} multiFace={multiFace} front={frameModel} eye={eye} key={editing.id} layer={editing} groups={display?partsReport.groups:[]} en={en}/> : null;
   const dockItem = zoneDraft?.id ?? editing?.id;
   useEffect(()=>{
     if(dock && dockItem)dock.scrollIntoView({block:"nearest"});
@@ -731,7 +729,7 @@ export function EditorViewport({
           <CameraReport />
           <EditorModel
             multiFace={multiFace}
-            processingRules={display ? displayRules ?? displayDefaults : managed ? regions.data : null}
+            processingRules={display ? displayRules ?? previewRules : managed ? regions.data : null}
             approvedFinish={display && isMetal ? finish?.id : undefined}
             finishPreview={preview}
             key={url}

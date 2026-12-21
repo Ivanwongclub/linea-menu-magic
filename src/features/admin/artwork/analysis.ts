@@ -1,3 +1,4 @@
+import {measureTrial,projection} from "../../editor/lib/surfaceTrial.ts";
 import { Box3, Vector3, type BufferGeometry } from "three";
 import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
 import { analyseFace, fitLayer, fitsFace, gentleEdge } from "../../editor/lib/faceSafety.ts";
@@ -33,5 +34,5 @@ export function analyseArtwork(parts:BufferGeometry[],layers:number[],name:strin
       (!fit.placement.edge || gentleEdge(fit.placement.edge)) && fitsFace(map,fit,font,MIN_EDGE_MARGIN_MM))
       layouts.push({face,height:+fit.style.text_size_mm.toFixed(2),path:fit.placement.edge?"edge":fit.placement.layout});
   }
-  return {...suggestion,holes,layouts};
+  return {...suggestion,holes,layouts,trial:measureTrial(projection(parts,layers),font)};
 }

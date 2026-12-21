@@ -2083,6 +2083,7 @@ export type Database = {
         Args: { p_sha:string; p_category:string; p_subtype:string; p_finish:string; p_revision:number; p_name:string|null; p_code:string|null; p_category_id:string|null }
         Returns: Database["public"]["Tables"]["artwork_reviews"]["Row"]
       }
+      editor_trials: { Args: Record<never,never>; Returns:Json }
       editor_surfaces: { Args: Record<never,never>; Returns:Json }
       retry_artwork: { Args:{item:string}; Returns:undefined }
       saved_surface: { Args:{k:string}; Returns:Json }

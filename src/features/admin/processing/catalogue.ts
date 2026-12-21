@@ -1,17 +1,18 @@
+import type {projection,SurfaceTrial} from "../../editor/lib/surfaceTrial";
 import { Box3, Mesh, Vector3, type Group } from "three";
 import { decoratedFaceRotation } from "../../editor/lib/prepareModel.ts";
 import { analyseFace } from "../../editor/lib/faceSafety.ts";
 import { placementFixture, buttonKeepOuts } from "../../editor/lib/placementFixtures.ts";
 import { restrictFace, type Rules, type Operation } from "../../editor/lib/processingRules.ts";
 
-export type Item = { id:string; code:string; name:string; path:string | null; scale:number | null; family:string; artwork?:boolean; review?:boolean };
-export type Entry = { revision:number; path:string; scale:number; rules:Rules };
+export type Item = { id:string; code:string; name:string; path:string | null; scale:number | null; family:string; artwork?:boolean; parts?:number; trial?:SurfaceTrial; review?:boolean };
+export type Entry = { revision:number; trial?:SurfaceTrial; path:string; scale:number; rules:Rules };
 export type Records = Record<string,{ draft?:Entry; live?:Entry }>;
 export interface Adapter {
   demo?: boolean;
   analyse?: (item:Item, signal:AbortSignal) => Promise<Analysis>;
   load?: (item:Item, signal:AbortSignal) => Promise<Group>;
-  save: (item:Item, rules:Rules, stage:"draft"|"live", revision:number) => Promise<Entry>;
+  save: (item:Item, rules:Rules, stage:"draft"|"live", revision:number, trial?:SurfaceTrial) => Promise<Entry>;
 }
 
 export function reviewIssues(items:Item[]) {
@@ -43,7 +44,7 @@ export function analyseProduct(root:Group, scale:number) {
     return { map, extent, fixture };
   } finally { parts.forEach(p=>p.dispose()); }
 }
-export type Analysis = ReturnType<typeof analyseProduct>;
+export type Analysis = ReturnType<typeof analyseProduct> & {get?:ReturnType<typeof projection>;measure?:(rules:Rules)=>Promise<SurfaceTrial>};
 export function coverage(a:Analysis, rules:Rules, op:Operation) {
   const {cells,scale} = restrictFace(a.map,rules,op);
   return cells.reduce((n,v)=>n+Number(v>scale*rules.margin),0)/(scale*scale);

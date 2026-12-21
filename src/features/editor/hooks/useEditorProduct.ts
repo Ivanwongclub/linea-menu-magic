@@ -181,10 +181,10 @@ export function variantRatio(product: EditorProduct, fromId: string | null, toId
 }
 
 export function useDisplayProduct(key: string | null) {
-  const list = useQuery({queryKey:["editor-display-list",key], gcTime:0, enabled:!!key, queryFn:({signal})=>displayList(signal,key??undefined)});
+  const list = useQuery({queryKey:["editor-display-list",key],refetchInterval:30000, gcTime:0, enabled:!!key, queryFn:({signal})=>displayList(signal,key??undefined)});
   const model = key ? list.data?.find(m=>m.key===key || m.id===key) : undefined;
   const settings = useQuery({
-    queryKey:["display-rules",model?.key], staleTime:10_000, enabled:!!model?.chunks.length, retry:1,
+    queryKey:["display-rules",model?.key],refetchInterval:30000, staleTime:10_000, enabled:!!model?.chunks.length, retry:1,
     queryFn:async({signal})=>{
       const {data,error}=await supabase.from("artwork_processing").select("rules")
         .eq("model_key",model!.key).eq("stage","live").abortSignal(signal).maybeSingle();

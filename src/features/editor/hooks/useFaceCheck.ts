@@ -93,7 +93,7 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
       const key=view+":"+op+(raised?"-surface":"");
       if(!masks.has(key)){
         const base=raised?clearance(map,true):map;
-        masks.set(key,rules?restrictFace(base,rules,op):base);
+        masks.set(key,rules?restrictFace(base,rules,op,view):base);
       }
       return masks.get(key)!;
     };

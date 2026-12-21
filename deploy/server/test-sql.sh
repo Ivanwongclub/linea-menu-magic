@@ -32,7 +32,7 @@ test "$(db -c "select to_regclass('public.artwork_jobs') is null")" = t
 db -f "$d/plan"
 db -f "$d/plan"
 generate existing | db -f -
-test "$(db -c 'select count(*) from winc_deploy.history')" = 7
+test "$(db -c 'select count(*) from winc_deploy.history')" = 8
 db -c "update winc_deploy.history set digest='drift'"
 if db -f "$d/plan" 2>"$d/error";then exit 1;fi
 grep 'checksum drift' "$d/error"
@@ -64,3 +64,35 @@ print('delete from public.artwork_operators;')
 print(site.sql.call_args.args[0])
 PY
 test "$(db -c 'select count(*) from public.artwork_operators')" = 1
+db -f - <<'SQL'
+insert into artwork_jobs(fingerprint,family,edition,state,report)
+  select fingerprint,'trial',1,'done','{"note":"private","trial":{"engine":1,"size":24,"face":"front","logo":24,"combined":true}}' from artwork_intakes;
+insert into artwork_releases(fingerprint,model_key,layers,chunks,stage)
+  select fingerprint,'1111111111111111',array[12],array[repeat('d',64)],'approved' from artwork_intakes;
+insert into storage.objects(bucket_id,name) values('editor-surfaces',repeat('d',64));
+insert into designs values(gen_random_uuid(),auth.uid(),'{"artwork_key":"1111111111111111"}');
+do $$ begin
+  assert editor_trials()='{}'::jsonb;
+  perform release_artwork(array[repeat('b',64)],array[1],'publish');
+  assert editor_trials()#>>'{1111111111111111,size}'='24' and editor_trials()::text !~ 'private';
+end $$;
+set local role authenticated;
+insert into artwork_processing values('1111111111111111','draft',1,
+  '{"version":2,"margin":0.5,"minText":1,"sizeMm":32,"areas":[],"trial":{"engine":1,"extent":32,"size":0,"face":"","logo":0,"combined":false}}');
+do $$ begin assert editor_trials()#>>'{1111111111111111,size}'='24'; end $$;
+insert into artwork_processing select model_key,'live',1,rules from artwork_processing;
+do $$ begin
+  assert editor_trials()#>>'{1111111111111111,extent}'='32';
+  perform release_artwork(array[repeat('b',64)],array[2],'withdraw');
+  assert editor_trials()='{}'::jsonb and editor_surfaces()='[]'::jsonb;
+  assert saved_surface('1111111111111111')->>'key'='1111111111111111';
+end $$;
+reset role;
+delete from artwork_operators;
+set local role anon;
+do $$ begin
+  assert editor_trials()='{}'::jsonb;
+  assert not exists(select from artwork_processing where stage='draft');
+end $$;
+SQL
+echo 'Trial privacy, draft isolation, publication, withdrawal and pinned design passed'

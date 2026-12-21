@@ -1,3 +1,4 @@
+import {allowed,operation,type Rules} from "../lib/processingRules";
 import { overlapsArtwork } from "../lib/faceSafety";
 import { PathChoices, type PathChoice } from "./PathChoices";
 import { LayerTextInput } from "./branding/LayerTextInput";
@@ -11,7 +12,7 @@ import { obscured } from "../lib/surfaceText";
 import { layerRelief, type Layer } from "../lib/recipe";
 import { useEditorStore } from "../store/useEditorStore";
 
-export function PlacementGuide({docked,layer,en,groups,front,eye,multiFace}:{docked?:boolean;multiFace:boolean;front:(view:LayoutFace)=>void;eye:()=>{x:number;y:number;z:number}|undefined;layer:Layer;en:boolean;groups:{name:string;visible:boolean}[]}) {
+export function PlacementGuide({rules,docked,layer,en,groups,front,eye,multiFace}:{rules?:Rules|null;docked?:boolean;multiFace:boolean;front:(view:LayoutFace)=>void;eye:()=>{x:number;y:number;z:number}|undefined;layer:Layer;en:boolean;groups:{name:string;visible:boolean}[]}) {
   const layers=useEditorStore(s=>s.recipe.layers);
   const check=useEditorStore(s=>s.faceCheck);
   const guide=useEditorStore(s=>s.guide);
@@ -49,6 +50,9 @@ export function PlacementGuide({docked,layer,en,groups,front,eye,multiFace}:{doc
   const directional=multiFace && layer.kind==="text" && layerRelief(layer).type==="emboss";
   useEffect(()=>{setView(layer.placement.face??"front");setHint(undefined)},[layer]);
   const face=directional?view:"front";
+  const authorised=(side:LayoutFace,part?:number)=>!rules||rules.areas.some(a=>
+    (a.face??"front")===side && a.mode==="allow" && allowed(a,operation(layer)) &&
+    (part===undefined || a.part===undefined || a.part===part));
   const preview=face!==(layer.placement.face??"front");
   const candidate={...layer,placement:{...layer.placement,targetPart:choice,face,
     ...(directional?{surfaceFit:true,conform:true}:{})}};
@@ -158,6 +162,7 @@ export function PlacementGuide({docked,layer,en,groups,front,eye,multiFace}:{doc
     setOptions([]);setHint(undefined);setResult("");toggle(false);
     let last=-Infinity;
     for(const step of trialOrder(extent,face,layer.content.value)){
+      if(!authorised(step.face,choice))continue;
       if(performance.now()-last>28){
         setProgress(labels[step.face]+" · "+step.size+" mm");
         await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
@@ -297,11 +302,12 @@ export function PlacementGuide({docked,layer,en,groups,front,eye,multiFace}:{doc
       aria-label={en?"Collapse layout":"收起排版"} className="float-right ml-1 rounded border px-2 py-1">−</button>}
     {directional && <div className="mb-2 flex w-fit gap-0.5 rounded-lg bg-slate-100 p-1" aria-label={en?"Text face":"排字面"}>
       {faces.map(side=><button key={side} type="button" data-testid={"face-"+side}
-        aria-pressed={face===side} disabled={busy}
+        aria-pressed={face===side} disabled={busy||!authorised(side)}
         className="rounded-md px-2.5 py-1 text-slate-600 aria-pressed:bg-white aria-pressed:font-semibold aria-pressed:text-teal-800 aria-pressed:shadow-sm"
         onClick={()=>{setView(side);setOptions([]);setResult("");setHint(undefined);front(side);toggle(false)}}>
         {labels[side]}</button>)}
     </div>}
+    {!authorised(face,choice)&&<p role="status">{en?"Process unavailable here. Choose another face or part.":"此位置未授權加工，請改選其他面或部件。"}</p>}
     {data&&<div data-testid="safe-map" hidden={!open} className="relative mx-auto mb-2 w-40 rounded-lg bg-slate-100">
       <canvas aria-label={en?"Projected usable surface":"可排版表面投影"} className="w-full" ref={canvas} width={n} height={n}/>
       <svg className="absolute left-0 top-0 aspect-square w-full" viewBox={`0 0 ${n} ${n}`}>
@@ -315,7 +321,7 @@ export function PlacementGuide({docked,layer,en,groups,front,eye,multiFace}:{doc
       <select data-testid="layout-part" aria-label={en?"Layout part":"定位部件"} className="min-w-0 max-w-[55%] rounded-md border border-slate-200 bg-white px-1 py-1.5" value={choice??""}
         disabled={busy} onChange={e=>{setHint(undefined);choose(e.target.value===""?undefined:Number(e.target.value));toggle(true);setResult("");setOptions([])}}>
         <option value="">{en?"Auto · visible parts":"自動 · 可見部件"}</option>
-        {groups.map((g,i)=><option key={i} value={i} disabled={!g.visible}>#{i+1} {g.name.replace(/^#\d+\s*/,"")}</option>)}
+        {groups.map((g,i)=><option key={i} value={i} disabled={!g.visible||!authorised(face,i)}>#{i+1} {g.name.replace(/^#\d+\s*/,"")}</option>)}
       </select>
       {layer.kind==="text"&&<button type="button" data-testid="smart-layout" disabled={!ready || busy} onClick={()=>smart()} className="flex-1 rounded-md bg-teal-900 px-2 py-2 text-white disabled:opacity-50">{busy?(en?"Finding…":"排版中…"):(en?"Smart Layout":"智能排版")}</button>}
     </div>}

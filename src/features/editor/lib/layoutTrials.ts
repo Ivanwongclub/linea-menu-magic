@@ -37,7 +37,7 @@ export function trialFit(base:FaceMap, layer:Layer, font:Font|undefined, rules:R
   if(!font)return null;
   const floor=rules?.minText??1, margin=rules?.margin??.5;
   const mask=clearance({...base,scale:base.scale*extent/size},true);
-  const map=rules?restrictFace(mask,rules,operation(scaled)):mask;
+  const map=rules?restrictFace(mask,rules,operation(scaled),scaled.placement.face):mask;
   const probe={...scaled,style:{...scaled.style,text_size_mm:floor}};
   const fit=fitLayer(map,probe,font,margin,floor,target,true);
   return fit && fitsFace(map,fit,font,margin,target) ? fit : null;

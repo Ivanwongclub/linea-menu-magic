@@ -1,5 +1,6 @@
+import {TrialBadges} from "../../editor/components/ArtworkFit";
 import {projectedOpenings} from "./conversion";
-import {useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useRef,useState} from "react";
 import type {Centre,Entry,Release} from "./releases";
 import {viewer} from "../../editor/lib/artworkViewer";
 import {loadDisplay} from "../../editor/lib/displayGeometry";
@@ -11,7 +12,7 @@ import {categories} from "./analysis";
 const state=(e:Entry)=>e.release?.stage??e.job?.state??"failed";
 const faces=(r:Release)=>r.layers.reduce((a,b)=>a+b,0);
 export default function ReleaseCentre({api,en,refresh,demo=false}:{api:Centre;en:boolean;refresh:number;demo?:boolean}){
-  const t=(zh:string,english:string)=>en?english:zh;
+  const t=useCallback((zh:string,english:string)=>en?english:zh,[en]);
   const [entries,set]=useState<Entry[]>([]);
   const [query,search]=useState("");
   const [filter,show]=useState("");
@@ -24,13 +25,13 @@ export default function ReleaseCentre({api,en,refresh,demo=false}:{api:Centre;en
   async function read(){
     set(await api.list());check([]);go(0);
   }
-  useEffect(()=>{let current=true;api.list().then(rows=>{if(current)set(rows)}).catch(()=>{if(current)say(t("讀取失敗，請重試","Refresh failed"))});return ()=>{current=false}},[api,refresh]);
+  useEffect(()=>{let current=true;api.list().then(rows=>{if(current)set(rows)}).catch(()=>{if(current)say(t("讀取失敗，請重試","Refresh failed"))});return ()=>{current=false}},[api,refresh,t]);
   useEffect(()=>{
     if(busy||selected||!entries.some(e=>["working","queued"].includes(state(e))))return;
     let active=true;
     const timer=setInterval(()=>api.list().then(rows=>{if(active)set(rows)}).catch(()=>{if(active)say(t("更新失敗","Refresh failed"))}),5000);
     return ()=>{active=false;clearInterval(timer)};
-  },[api,entries,busy,selected,en]);
+  },[api,entries,busy,selected,t]);
   const visible=entries.filter(e=>(!filter||state(e)===filter)&&
     (e.sku+" "+e.asset.name+" A"+e.release?.serial_no).toLowerCase().includes(query.toLowerCase()));
   const batch=entries.flatMap(e=>checked.includes(e.fingerprint)&&e.release?.stage==="approved"?[e.release]:[]);
@@ -47,7 +48,7 @@ export default function ReleaseCentre({api,en,refresh,demo=false}:{api:Centre;en
     if(confirm(text+"\n"+rows.map(r=>"#A"+r.serial_no).join(", ")))void perform(()=>api.change(rows,action));
   }
   return <section className="intake releases">
-    <div className="in-bar"><div><small>WINC　/　ARTWORK CENTRE</small><h1>{t("模型處理中心","Artwork centre")}</h1></div>
+    <div className="in-bar"><div><small>WINC / ARTWORK CENTRE</small><h1>{t("模型處理中心","Artwork centre")}</h1></div>
       <a href="#private-intake">↓ {t("批量上載","Upload batch")}</a><button disabled={busy} onClick={()=>perform(async()=>{})}>{t("重新整理","Refresh")}</button>
       <button className="in-primary" disabled={busy||!batch.length} onClick={()=>change(batch,"publish")}>{t("發布至 Editor","Publish to Editor")} · {batch.length}</button></div>
     {demo&&<p>{t("互動示範 · 只在此頁模擬發布","Demo · publication stays in this page")}</p>}
@@ -59,9 +60,9 @@ export default function ReleaseCentre({api,en,refresh,demo=false}:{api:Centre;en
       const r=e.release;
       return <div className="release-row" key={e.fingerprint}>
         <input type="checkbox" aria-label={e.sku} disabled={busy||r?.stage!=="approved"||(!checked.includes(e.fingerprint)&&checked.length>=100)} checked={checked.includes(e.fingerprint)} onChange={ev=>check(ev.target.checked?[...checked,e.fingerprint]:checked.filter(id=>id!==e.fingerprint))}/>
-        <div><b>{r&&"#A"+r.serial_no+"　"}{e.sku}　<small>v{e.job?.edition??1}</small></b><p>{e.asset.folder} {e.asset.name}</p></div>
+        <div><b>{r&&"#A"+r.serial_no+" "}{e.sku} <small>v{e.job?.edition??1}</small></b><p>{e.asset.folder} {e.asset.name}</p></div>
         <div>{r?r.category:"—"}<p>{r&&faces(r).toLocaleString()+t(" 面 · "," faces · ")+r.layers.length+t(" 層"," layers")}</p></div>
-        <span>{states[state(e)]}<p>{e.job?.report?(e.job.report.layouts.length?t("試排通過","Layout OK"):t("人工排字","Manual layout")):e.job?.note}</p></span>
+        <span>{states[state(e)]}<p>{e.job?.report?(!e.job.report.trial?t("待分析","Pending"):e.job.report.trial.size===e.job.report.trial.extent?t("預設凸字可排","Default relief fits"):t("預設需覆核","Review default")):e.job?.note}</p></span>
         {r?<button disabled={busy} onClick={()=>{select(e);say("")}}>{t("3D 預覽","Preview")} ↗</button>:
           e.job?.state==="failed"&&<button disabled={busy} onClick={()=>perform(()=>api.analyse(e))}>{t("分析 / 重試","Analyse / retry")}</button>}
         {r?.stage==="live"&&<button disabled={busy} onClick={()=>change([r],"withdraw")}>{t("下架","Withdraw")}</button>}
@@ -75,7 +76,7 @@ export default function ReleaseCentre({api,en,refresh,demo=false}:{api:Centre;en
 }
 
 function Review({job,api,en,row,name,close,approve,busy,message,demo}:{job:Entry["job"];api:Centre;en:boolean;row:Release;name:string;close:()=>void;approve:(fn:()=>Promise<void>)=>Promise<void>;busy:boolean;message:string;demo:boolean}){
-  const t=(zh:string,english:string)=>en?english:zh;
+  const t=useCallback((zh:string,english:string)=>en?english:zh,[en]);
   const dialog=useRef<HTMLDialogElement>(null), canvas=useRef<HTMLCanvasElement>(null);
   const instance=useRef<ReturnType<typeof viewer>>();
   const [category,label]=useState(row.category);
@@ -95,7 +96,7 @@ function Review({job,api,en,row,name,close,approve,busy,message,demo}:{job:Entry
         instance.current.apply(finishNames[3]);loaded(true);say("");
       }).catch(()=>{if(!ctrl.signal.aborted)say(t("無法核對模型，請關閉重試","Verification failed. Close and retry."))});
     return ()=>{ctrl.abort();instance.current?.dispose()};
-  },[api,row]);
+  },[api,row,t]);
   async function accept(){
     const view=instance.current!;
     const pictures:string[]=[];
@@ -110,16 +111,15 @@ function Review({job,api,en,row,name,close,approve,busy,message,demo}:{job:Entry
     }finally{view.apply(finish);say("")}
   }
   return <dialog className="aw-dialog" ref={dialog} onCancel={e=>{e.preventDefault();if(!busy)close()}}>
-    <div className="in-bar"><h2>#A{row.serial_no}　{name}</h2><button disabled={busy} onClick={close}>{t("關閉","Close")} ×</button></div>
+    <div className="in-bar"><h2>#A{row.serial_no} {name}</h2><button disabled={busy} onClick={close}>{t("關閉","Close")} ×</button></div>
     <div className="aw-layout"><div className="aw-view"><canvas ref={canvas}/>{status&&<div role="status">{status}</div>}</div>
-    <div><small>{faces(row).toLocaleString()} {t("面","faces")}　/　{row.layers.length} {t("層","layers")}</small>
+    <div><small>{faces(row).toLocaleString()} {t("面","faces")} / {row.layers.length} {t("層","layers")}</small>
     {job?.report&&<div className="trial"><b>v{job.edition} · {job.report.basis==="shape"?t("輪廓建議","Shape"):job.report.basis==="name"?t("檔名建議","Filename"):t("請核對分類","Check category")}</b>
-      <p>WINC · 24 mm · {t("試排","Trial")}</p>
-      {job.report.layouts.map(l=><span key={l.face}>{l.face==="front"?t("正面","Front"):t("背面","Back")} {l.height} mm　</span>)}
-      {!job.report.layouts.length&&t("未找到安全位置，需人工排字","No safe placement. Manual layout required.")}</div>}
+      <p>{t("預設凸字試排 · WINC 與菱形 Logo","Default relief trial · WINC + diamond")}</p>
+      {job.report.trial?<TrialBadges row={job.report.trial} en={en}/>:t("待分析","Pending")}</div>}
     <p>{openings!==undefined&&t("正面投影鏤空","Front openings")+" · "+openings}</p>
     <p>{t("拖動旋轉 · 滾輪縮放","Drag to rotate · Scroll to zoom")}</p>
-    <label>{t("表面處理","Finish")}<select disabled={!ready||busy} value={finish} onChange={e=>{instance.current!.apply(e.target.value);choose(e.target.value)}}>{finishNames.map((f,i)=><option key={f} value={f}>{i+1}　{f.slice(5)}</option>)}</select></label>
+    <label>{t("表面處理","Finish")}<select disabled={!ready||busy} value={finish} onChange={e=>{instance.current!.apply(e.target.value);choose(e.target.value)}}>{finishNames.map((f,i)=><option key={f} value={f}>{i+1} {f.slice(5)}</option>)}</select></label>
     <label>{t("公開分類","Public category")}<select disabled={busy||row.stage==="live"} value={category} onChange={e=>label(e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
     {row.stage==="live"? !demo&&<a href={"/designer-studio/editor/new?artwork=A"+row.serial_no} target="_blank" rel="noreferrer">3D Editor ↗</a>:<>
     <label><input type="checkbox" disabled={!ready||busy} checked={verified} onChange={e=>verify(e.target.checked)}/> {t("已核對模型、方向、分類及試排","Geometry, orientation, category and layout checked")}</label>

@@ -27,7 +27,7 @@ export async function displayList(signal: AbortSignal,key?:string) {
   if(key && /^[a-f0-9]{16}$/.test(key) && !list.some(m=>m.key===key)){
     const {supabase}=await import("@/integrations/supabase/client");
     const {data}=await supabase.rpc("saved_surface",{k:key}).abortSignal(signal);
-    if(data)list.push(data as unknown as DisplayModel);
+    if(data)list.push({...data as unknown as DisplayModel,pinnedOnly:true});
   }
   return list;
 }

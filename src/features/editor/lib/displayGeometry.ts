@@ -4,6 +4,8 @@ import * as T from "three";
 import { decoratedFaceRotation } from "./prepareModel";
 
 export type DisplayModel={
+  pinnedOnly?:boolean;
+  trial?:import("./trialIndex").PublishedTrial;
   cards?:string[];id:string;key:string;category:string;kind:"obj"|"stl"|"glb";missing:number;
   layers:number[];parents:number[];points:number[];chunks:string[];faces:number;
 };
@@ -19,7 +21,12 @@ export async function catalogue(signal:AbortSignal, strict=false):Promise<Displa
   const additions=data as unknown as DisplayModel[];
   const {registerCards}=await import("./surfaceAssets");
   registerCards(additions);
-  return additions.concat(base);
+  const models=additions.concat(base);
+  const trials=await supabase.rpc("editor_trials").abortSignal(signal);
+  signal.throwIfAborted();
+  if(trials.error)return models;
+  const {attachTrials}=await import("./trialIndex");
+  return attachTrials(models,trials.data);
 }
 
 // Each record holds three original vertices and either a facet normal or

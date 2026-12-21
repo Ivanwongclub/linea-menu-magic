@@ -17,7 +17,7 @@ export default function DesignerStudioTrimLibrary() {
   const [category, filter] = useState("");
   const [finish, choose] = useState("07");
   const list = useQuery({
-    queryKey: ["published-trims"],
+    queryKey: ["published-trims"],refetchInterval:30000,
     queryFn: ({signal}) => catalogue(signal, true),
     refetchOnMount: "always",
   });

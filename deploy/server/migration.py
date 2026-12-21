@@ -14,11 +14,13 @@ BASELINE = [
     '20261217220000_artwork_releases',
     '20261217230000_artwork_queue',
 ]
-FILES = [*BASELINE]
+TRIAL_RPC = '20261220100000_editor_trials'
+FILES = [*BASELINE, TRIAL_RPC]
 CHECK = """
 DO $checks$
 BEGIN
  IF to_regprocedure('public.take_artwork()') IS NULL
+    OR to_regprocedure('public.editor_trials()') IS NULL
     OR to_regprocedure('public.editor_surfaces()') IS NULL
     OR NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.artwork_intakes'::regclass
                    AND tgname='queue_artwork' AND tgenabled IN ('O','A'))
@@ -55,7 +57,7 @@ REVOKE ALL ON winc_deploy.history FROM PUBLIC,anon,authenticated;
         digest = sha256(raw).hexdigest()
         source = raw.decode()
         tables = re.findall(r'(?im)^create table public\.([a-z_]+)', source)
-        if not tables:
+        if not tables and name != TRIAL_RPC:
             raise ValueError(name)
         sql.append(f"""
 DO $$ BEGIN

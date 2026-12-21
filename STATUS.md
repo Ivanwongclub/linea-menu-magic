@@ -1,3 +1,12 @@
+# CMS artwork processing · P8.1–P8.3
+
+Local dev only. Keep P3.3 for pre-production. No changes to geometry precision, private source access, Lab profiles or Export Pro.
+
+- New uploads use the background worker's shared relief trial. An operator can save face and part rules with a draft trial, then publish the same rule and trial atomically. Existing v1 permissions stay front-only. Side and back views support conforming raised lettering only. Exclusions override all grants.
+- The picker reads editor_trials and refreshes on a 30-second interval while active. Unknown results stay searchable. Immutable legacy keys have a measured baseline only when the server confirms no override. A live release supersedes that seed. A pinned archived design can reopen without offering the model in the picker.
+- Local checks on 78 display meshes at 24 mm with preview defaults used 228 verified chunks. A fit was found for A on 69, WINC on 64 (48 front, 12 back, 3 left, 1 tilted), WINC DESIGN on 56 and a 5:4 logo on 54. SVG relief, PNG and JPEG print footprints were checked separately. 45 had both independent fits and 39 had a verified front pair. Six require a different text view using the current search (035, 038, 051, 068, 075, 078). The bundled fonts lack 設計. Do not count fallback glyphs. These are previews, not factory approval.
+- Reproduce the geometry pass with scripts/e2e-local/calibrate/artwork-layout-trials.mjs and append --audit after the display path. Run node --test scripts/e2e-local/unit/*.test.mjs and bash deploy/server/test-sql.sh. Isolated PostgreSQL covered permissions, publication, withdrawal and existing design access. Browser tests used local adapters and simulated API responses. Before release, apply 20261220100000_editor_trials through the migration plan alongside worker and frontend updates, then verify actual CMS uploads, role visibility and refresh on UAT.
+
 # Export Pro · P7.9–P7.10
 
 Local dev only. P6 Lab recipes and mesh precision remain fixed. No merge, push or deployment. P3.3 remains for pre-production.

@@ -5,7 +5,7 @@ import { SurfaceImage } from "@/features/editor/components/SurfaceImage";
 
 export default function ModelPreview() {
   const {data, isError, refetch} = useQuery({
-    queryKey:["published-trims"],queryFn:({signal})=>catalogue(signal,true)
+    queryKey:["published-trims"],refetchInterval:30000,queryFn:({signal})=>catalogue(signal,true)
   });
   return <main className="max-w-6xl mx-auto p-8">
     <Link to="/designer-studio/trim-library">← Trim Library</Link>

@@ -4,11 +4,11 @@ import { restrictFace, type Rules, type Operation } from "./processingRules.ts";
 
 // The display loader centres the largest dimension in a 24-unit frame.
 // Layer identity follows the source triangles, not the network chunk boundaries.
-export function displayFace(parts: BufferGeometry[], layers: number[]) {
+export function displayFace(parts: BufferGeometry[], layers: number[], view?:import("./layoutFaces.ts").LayoutFace) {
   let total = 0;
   const ends = layers.map(n => total += n);
   if (parts.reduce((n,p)=>n+(p.index?.count ?? p.attributes.position.count),0)!==3*total) throw Error("Invalid layers");
-  return analyseFace(parts,24,[],ends);
+  return analyseFace(parts,24,[],ends,view);
 }
 
 export function usableFace(base: FaceMap, rules: Rules, op: Operation, size: number) {

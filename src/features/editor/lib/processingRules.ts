@@ -1,9 +1,12 @@
+import {fitFaces, type LayoutFace} from "./layoutFaces.ts";
 import { z } from "zod";
 import type { FaceMap } from "./faceSafety.ts";
 import { layerRelief, type Layer } from "./recipe.ts";
 
 const fraction = z.number().finite().min(0).max(1);
 const area = z.object({
+  face: z.enum(fitFaces as [LayoutFace,...LayoutFace[]]).optional(),
+  part: z.number().int().nonnegative().safe().optional(),
   x: fraction, y: fraction, w: fraction.positive(), h: fraction.positive(),
   shape: z.enum(["rect","ellipse","polygon"]),
   points:z.array(z.array(fraction).length(2).transform(v=>v as [number,number])).min(3).max(64).optional(),
@@ -40,7 +43,7 @@ function inside(points:Vertex[],x:number,y:number){
   return hit;
 }
 export const rulesSchema = z.object({
-  version: z.literal(1),
+  version: z.union([z.literal(1),z.literal(2)]),
   margin: z.number().min(0.5).max(20),
   minText: z.number().finite().min(.1).max(50).optional(),
   sizeMm: z.number().finite().min(1).max(500).optional(),
@@ -62,16 +65,17 @@ export function template(kind: "full" | "centre" | "band"): Rules {
     mode:"allow", engrave:true, print:true, logo:true }] };
 }
 
-// Normalised front view, top left origin. At least one single area must grant
+// Normalised per-face view, top left origin. At least one single area must grant
 // both the requested process and content. Denials always take precedence.
 export function allowed(area: Area, op: Operation) {
   return (op.startsWith("print") ? area.print : area.engrave) && (!op.endsWith("Logo") || area.logo);
 }
 
-export function restrictFace(map: FaceMap, rules: Rules, op: Operation): FaceMap {
+export function restrictFace(map: FaceMap, rules: Rules, op: Operation, view:LayoutFace="front"): FaceMap {
   const n = map.size;
   const cells = new Uint16Array(n*n);
   for (const a of rules.areas) {
+    if ((a.face??"front")!==view || (view!=="front" && op!=="engrave")) continue;
     if (a.mode === "allow" && !allowed(a,op)) continue;
     for (let row = Math.floor(n*a.y); row < Math.min(n,Math.ceil(n*(a.y+a.h))); row++) {
       const dy = ((row+.5)/n-a.y)/a.h*2-1;
@@ -80,6 +84,7 @@ export function restrictFace(map: FaceMap, rules: Rules, op: Operation): FaceMap
         if(a.shape==="polygon" && !inside(a.points!, (col+.5)/n,(row+.5)/n))continue;
         if (a.shape === "ellipse" ? dx*dx+dy*dy>1 : Math.max(Math.abs(dx),Math.abs(dy))>1) continue;
         const k = (n-1-row)*n+col;
+        if (a.part!==undefined && map.owner[k]!==a.part) continue;
         if (a.mode === "deny") cells[k] = 65535;
         else if (cells[k] !== 65535) cells[k] = map.cells[k];
       }
@@ -113,4 +118,19 @@ export function recommendTemplate(map:FaceMap) {
   if(w>h*1.6 && fill>.88)return "band";
   if(fill>.7&&fill<.84&&w/h>.65&&w/h<1.5)return "centre";
   return "full";
+}
+
+
+// Unconfigured display models retain exploratory views. A saved rule without
+// a face always means front only, including all pre-existing releases.
+export const previewRules:Rules={version:1,minText:1,margin:.5,
+  areas:fitFaces.map(face=>({...template("full").areas[0],face}))};
+
+
+// A v1-only browser must reject scoped permissions rather than interpreting
+// an unknown side or part as a global front grant.
+export function storedRules(rules:Rules):Rules{
+  const parsed=rulesSchema.parse(rules);
+  if(parsed.areas.some(a=>a.part!==undefined || (a.face??"front")!=="front"))parsed.version=2;
+  return parsed;
 }
