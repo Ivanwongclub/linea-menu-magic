@@ -51,3 +51,44 @@ test("two layers share one undo and a revoked permission blocks both",()=>{
   state().undo();
   assert.deepEqual(state().recipe.layers,before);
 });
+
+import {arrange,disjoint} from "../../../src/features/editor/lib/multiLayout.ts";
+import {processFaces,toFace,toModel} from "../../../src/features/editor/lib/layoutFaces.ts";
+import {Vector3} from "three";
+const fonts={"noto-hk":font};
+test("future upload: top and bottom transform and grant only the configured process",()=>{
+  const project=projection([new BoxGeometry(24,12,9)],[12]);
+  for(const face of processFaces){
+    const p=new Vector3(1,2,3);
+    assert.ok(toFace(toModel(p.clone(),face),face).distanceTo(p)<1e-8);
+  }
+  const area={...rules.areas[0],face:"top",part:0};
+  const solve=areas=>arrange(project,{...rules,areas},[word,logo],fonts,24,24);
+  assert.equal(solve([area]),null);
+  const grant={...area,multiProcess:true};
+  assert.deepEqual(solve([grant]).map(l=>l.placement.face),["top","top"]);
+  assert.equal(solve([grant,{...grant,mode:"deny"}]),null);
+  assert.equal(solve([{...grant,part:1}]),null);
+  const report=measureTrial(project,font,{...rules,areas:[{...grant,logo:false},{...grant,face:"bottom"}]},"香港");
+  assert.equal(report.face,"top");
+  assert.equal(report.multiFaces,"top/bottom");
+  assert.equal(report.combined,false);
+});
+test("one four-layer operation skips hidden work, rejects collisions and rechecks grants before applying",()=>{
+  const layers=[word,logo,newTextLayer("t2",24,"設計"),newLogoLayer("l2",24,1.25),{...word,id:"hidden",visible:false}];
+  const fit=arrange(get,previewRules,layers,fonts,24,24);
+  assert.equal(fit.length,4);
+  assert.ok(disjoint(fit,fonts));
+  assert.ok(!disjoint([fit[0],fit[0]],fonts));
+  const state=useEditorStore.getState;
+  state().initialize({...emptyRecipe(),layers},"test");
+  const before=state().recipe.layers;
+  useEditorStore.setState({layoutFonts:{fonts,getMap:get},faceCheck:l=>l.id!=="l2"});
+  state().applyLayout(fit);
+  assert.equal(state().recipe.layers,before);
+  useEditorStore.setState({faceCheck:()=>true});
+  state().applyLayout(fit);
+  assert.deepEqual(state().recipe.layers,[...fit,before[4]]);
+  state().undo();
+  assert.deepEqual(state().recipe.layers,before);
+});

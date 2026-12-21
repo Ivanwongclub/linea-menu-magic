@@ -5,6 +5,7 @@ import { layerRelief, type Layer } from "./recipe.ts";
 
 const fraction = z.number().finite().min(0).max(1);
 const area = z.object({
+  multiProcess:z.boolean().optional(),
   face: z.enum(fitFaces as [LayoutFace,...LayoutFace[]]).optional(),
   part: z.number().int().nonnegative().safe().optional(),
   x: fraction, y: fraction, w: fraction.positive(), h: fraction.positive(),
@@ -71,11 +72,11 @@ export function allowed(area: Area, op: Operation) {
   return (op.startsWith("print") ? area.print : area.engrave) && (!op.endsWith("Logo") || area.logo);
 }
 
-export function restrictFace(map: FaceMap, rules: Rules, op: Operation, view:LayoutFace="front"): FaceMap {
+export function restrictFace(map: FaceMap, rules: Rules, op: Operation, view:LayoutFace="front",raisedText=true): FaceMap {
   const n = map.size;
   const cells = new Uint16Array(n*n);
   for (const a of rules.areas) {
-    if ((a.face??"front")!==view || (view!=="front" && op!=="engrave")) continue;
+    if ((a.face??"front")!==view || (view!=="front" && (op!=="engrave"||!raisedText) && !a.multiProcess && a.mode!=="deny")) continue;
     if (a.mode === "allow" && !allowed(a,op)) continue;
     for (let row = Math.floor(n*a.y); row < Math.min(n,Math.ceil(n*(a.y+a.h))); row++) {
       const dy = ((row+.5)/n-a.y)/a.h*2-1;
@@ -124,7 +125,7 @@ export function recommendTemplate(map:FaceMap) {
 // Unconfigured display models retain exploratory views. A saved rule without
 // a face always means front only, including all pre-existing releases.
 export const previewRules:Rules={version:1,minText:1,margin:.5,
-  areas:fitFaces.map(face=>({...template("full").areas[0],face}))};
+  areas:fitFaces.map(face=>({...template("full").areas[0],face,multiProcess:true}))};
 
 
 // A v1-only browser must reject scoped permissions rather than interpreting

@@ -97,7 +97,7 @@ export function ArtworkControls({models,product,size,disabled,onSize,onSwitch}:P
         {category!=="examples" && <div className="space-y-2">
           <p className="text-xs text-muted-foreground">{en?"Raised WINC + diamond · At displayed size":"浮雕試排 · WINC 與菱形 Logo · 按標示尺寸"}</p>
           <div className="flex flex-wrap gap-1">
-            {([["","All","全部"],["text","Text","文字"],["front","Front text","正面文字"],["logo","Logo","Logo"],["combined","Together","正面圖文"],["pending","Pending","待分析"],["adjust","Resize text layout","排字需調整"]] as const).map(([key,english,chinese])=>
+            {([["","All","全部"],["text","Text","文字"],["front","Front text","正面文字"],["logo","Logo","Logo"],["joint","Pair · any face","圖文 · 各面"],["combined","Together","正面圖文"],["pending","Pending","待分析"],["adjust","Resize text layout","排字需調整"]] as const).map(([key,english,chinese])=>
               <button key={key} data-testid={"choose-"+key} type="button" onClick={()=>setIntent(key)} aria-pressed={intent===key}
                 className="rounded-full border px-3 py-1 text-xs aria-pressed:bg-teal-900 aria-pressed:text-white">{en?english:chinese}</button>)}
           </div>

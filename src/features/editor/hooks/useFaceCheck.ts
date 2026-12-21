@@ -1,7 +1,7 @@
 import {missingGlyphs} from "../lib/jointLayout";
 import {trialFit} from "../lib/layoutTrials";
-import { fitFaces, type LayoutFace } from "../lib/layoutFaces";
-import { operation, restrictFace, type Rules } from "../lib/processingRules";
+import { processFaces,slopes, type LayoutFace } from "../lib/layoutFaces";
+import { operation, previewRules, restrictFace, type Rules } from "../lib/processingRules";
 import { buttonKeepOuts, type placementFixture } from "../lib/placementFixtures";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { BufferGeometry, Matrix4, Mesh, type Object3D } from "three";
@@ -83,8 +83,8 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
     const part=(layer:Layer)=>target??layer.placement.targetPart;
     const masks = new Map<string,ReturnType<typeof analyseFace>>();
     const permitted=(l:Layer)=>!l.placement.face||l.placement.face==="front"||
-      (multiFace && !fixture && fitFaces.includes(l.placement.face) && l.kind==="text" &&
-       l.placement.surfaceFit && l.placement.conform && layerRelief(l).type==="emboss");
+      (multiFace && !fixture && [...processFaces,...slopes].includes(l.placement.face) &&
+       l.placement.surfaceFit && l.placement.conform && (processFaces.some(f=>f===l.placement.face)||(l.kind==="text"&&layerRelief(l).type==="emboss")));
     const face = (layer:Layer) => {
       const raised=layer.kind==="text" && layer.placement.surfaceFit && layer.placement.conform && layerRelief(layer).type==="emboss";
       const view=layer.placement.face??"front";
@@ -94,7 +94,7 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
       const key=view+":"+op+(raised?"-surface":"");
       if(!masks.has(key)){
         const base=raised?clearance(map,true):map;
-        masks.set(key,rules?restrictFace(base,rules,op,view):base);
+        masks.set(key,rules?restrictFace(base,rules,op,view,!!raised):base);
       }
       return masks.get(key)!;
     };
@@ -107,11 +107,11 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
       traceEdge:layer=>layer.kind==="text"&&!tooSmall(layer)?(fitEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer)) ?? fitSideEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer))):null,
       trialFit:(layer,size)=>{
         if(!multiFace || fixture || !permitted(layer))return null;
-        return trialFit(getMap(layer.placement.face),layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined,rules,extent,size,part(layer));
+        return trialFit(getMap(layer.placement.face),layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined,rules??previewRules,extent,size,part(layer));
       },
       fitArtwork: (layer,smart,choices,path) => {
         const avoid=layer.kind==="logo" && smart ? useEditorStore.getState().recipe.layers.flatMap(other=>
-          other.visible && other.id!==layer.id && (other.placement.face??"front")==="front" && faceCheck(other)
+          other.visible && other.id!==layer.id && (other.placement.face??"front")===(layer.placement.face??"front") && faceCheck(other)
             ? placementBoxes(other,other.kind==="text"?fonts[other.content.font.key]:undefined) : []) : [];
         const search=(exclude:typeof avoid)=>fitLayer(face(layer),layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined,
           rules?.margin??.5,rules?.minText??1,part(layer),smart,choices,path,exclude);

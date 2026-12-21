@@ -1,4 +1,4 @@
-import {faces,type LayoutFace} from "../../editor/lib/layoutFaces";
+import {processFaces as faces,type LayoutFace} from "../../editor/lib/layoutFaces";
 import {sampleMask,type SurfaceTrial} from "../../editor/lib/surfaceTrial";
 import {TrialBadges} from "../../editor/components/ArtworkFit";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
@@ -150,7 +150,7 @@ function RegionEditor({item,row,adapter,back,save,t,en}:{en:boolean;item:Item;ro
   const [part,target]=useState<number>();
   const [sample,report]=useState<SurfaceTrial|undefined>((draft??live)?.trial);
   const scope=item.artwork?{face:view,part}:{};
-  const flags={engrave:true,print:view==="front",logo:view==="front"};
+  const flags={engrave:true,print:view==="front",logo:view==="front",multiProcess:!!item.artwork};
   const visible=(r:Area)=>(r.face??"front")===view && r.part===part;
   const matching=rules.areas.map((r,i)=>visible(r)?i:-1).filter(i=>i>=0);
   const extent=rules.sizeMm??data?.extent;
@@ -234,7 +234,7 @@ function RegionEditor({item,row,adapter,back,save,t,en}:{en:boolean;item:Item;ro
       {data.get&&<div className="pd-scope">
         <div className="pd-tools">{faces.map((face,i)=><button key={face} disabled={busy||!!vertices.length}
           aria-pressed={view===face} onClick={()=>focus(face,part)}>
-          {t(["正面","背面","左側","右側"][i],["Front","Back","Left","Right"][i])} · {rules.areas.filter(a=>(a.face??"front")===face).length}
+          {t(["正面","背面","左側","右側","頂面","底面"][i],["Front","Back","Left","Right","Top","Bottom"][i])} · {rules.areas.filter(a=>(a.face??"front")===face).length}
         </button>)}
         <select disabled={busy||!!vertices.length} aria-label={t("部件","Part")} value={part??""} onChange={e=>focus(view,e.target.value===""?undefined:+e.target.value)}>
           <option value="">{t("全部部件","All parts")}</option>
@@ -246,7 +246,7 @@ function RegionEditor({item,row,adapter,back,save,t,en}:{en:boolean;item:Item;ro
           {part!==undefined&&<button disabled={busy||!!vertices.length||!rules.areas.some(r=>(r.face??"front")===view&&r.mode==="allow"&&r.part===undefined)} onClick={onlyPart}>{t("只限此部件","Limit to part")}</button>}
         </div>
         {part!==undefined&&!mask?.owner.includes(part)&&<p>{t("所選部件在此面不可見，請切換角度。","Part not visible from this face. Switch views.")}</p>}
-        {view!=="front"&&<p>{t("此面只支援貼面凸字。未設定即禁止。","Conforming raised text only. Blocked until allowed.")}</p>}
+        {view!=="front"&&<p>{t("印刷及 Logo 需逐面開啟。未設定即禁止。","Enable print and logo per face. Default blocked.")}</p>}
         {part!==undefined&&<p>{t("套用全部部件的規則，禁區優先。","All-part rules still apply. Denials take priority.")}</p>}
       </div>}
       <div className="pd-frame">
@@ -274,7 +274,7 @@ function RegionEditor({item,row,adapter,back,save,t,en}:{en:boolean;item:Item;ro
         {data.measure&&<section className="pd-results">
           <b>{t("前台浮雕試排","Relief preview")} · WINC + ◇</b>
           {sample?<TrialBadges row={sample} en={en}/>:<p>{t("儲存草稿後重算，發布後同步到前台。","Save to recalculate. Release to sync.")}</p>}
-          {sample&&!sample.combined&&!sample.pairSize&&<p>{t("未找到正面圖文組合。請分開試排或檢查權限及尺寸。","No front pair found. Try separately or review permissions and size.")}</p>}
+          {sample&&!sample.multiFaces&&!sample.combined&&!sample.pairSize&&<p>{t("未找到正面圖文組合。請分開試排或檢查權限及尺寸。","No front pair found. Try separately or review permissions and size.")}</p>}
           <strong role="status">{note}</strong>
         </section>}
         {item.artwork&&<>
@@ -287,7 +287,7 @@ function RegionEditor({item,row,adapter,back,save,t,en}:{en:boolean;item:Item;ro
           <input type="number" min=".1" max="50" step=".1" value={rules.minText??""} onChange={e=>change({...rules,minText:e.target.value?+e.target.value:undefined})}/></label>
         <b>01 {t("預覽加工方式","Preview process")}</b>
         <select aria-label={t("預覽加工方式","Preview process")} value={op} onChange={e=>preview(e.target.value as Operation)}>
-          {["engrave","print","engraveLogo","printLogo"].slice(0,view==="front"?4:1).map((v,i)=><option key={v} value={v}>{enName(i,t)}</option>)}
+          {["engrave","print","engraveLogo","printLogo"].map((v,i)=><option key={v} value={v}>{enName(i,t)}</option>)}
         </select>
         {op==="engrave"&&data.get&&<p>{t("凹字及平面字須另按實際表面覆核。","Check flat or recessed lettering separately.")}</p>}
         <label>{t("安全距離","Margin")} {rules.margin} mm</label>
@@ -301,7 +301,8 @@ function RegionEditor({item,row,adapter,back,save,t,en}:{en:boolean;item:Item;ro
         </div>}
         <b>03 {t("區域與權限","Areas & permissions")}</b>
         <select aria-label={t("區域與權限","Areas and permissions")} value={idx} onChange={e=>pick(+e.target.value)}>{!matching.length&&<option value={-1}>{t("此選區未設獨立規則","No specific rules")}</option>}{rules.areas.map((r,i)=>visible(r)&&<option key={i} value={i}>#{i+1} {r.mode==="deny"?t("禁止加工","Excluded"):t("可加工","Allowed")} · {r.shape==="polygon"?t("自由輪廓","Polygon"):r.shape==="rect"?t("矩形","Box"):t("橢圓","Oval")}</option>)}</select>
-        {a?.mode==="allow"&&<div className="pd-tools">{(["engrave","print","logo"] as const).slice(0,view==="front"?3:1).map((k,i)=><label key={k}><input type="checkbox" checked={a[k]} onChange={()=>patch({[k]:!a[k]})}/> {[t("刻字","Engrave"),t("印刷","Print"),"Logo"][i]}</label>)}</div>}
+        {a?.mode==="allow"&&<div className="pd-tools">{(["engrave","print","logo"] as const).map((k,i)=><label key={k}><input type="checkbox" checked={!!a[k]&&(view==="front"||k==="engrave"||!!a.multiProcess)} onChange={e=>patch({
+          ...(view!=="front"&&!a.multiProcess?{print:false,logo:false}:{}),[k]:e.target.checked,multiProcess:!!item.artwork})}/> {[t("刻字","Engrave"),t("印刷","Print"),"Logo"][i]}</label>)}</div>}
         <div className="pd-tools"><button disabled={!a} onClick={()=>{change({...rules,areas:rules.areas.filter((_,i)=>i!==idx)});pick(matching.filter(i=>i!==idx).map(i=>i>idx?i-1:i)[0]??-1);}}>{t("刪除區域","Delete area")}</button>
         <button disabled={!live} onClick={()=>{change(live!.rules);focus("front",undefined,live!.rules);report(live!.trial);}}>{t("載入已發布版","Load release")}</button></div>
         <p>{t("禁止優先。Logo 亦須勾選對應工藝。未允許的範圍不可加工。","Exclusions override permissions. Logo also requires a process. Unlisted areas are blocked.")}</p>
@@ -313,5 +314,5 @@ function RegionEditor({item,row,adapter,back,save,t,en}:{en:boolean;item:Item;ro
   </>;
 }
 function enName(i:number,t:(a:string,b:string)=>string){
-  return [t("文字 · 貼面凸字","Text · Raised"),t("文字 · 印刷","Text · Print"),t("Logo · 雕刻 / 壓紋","Logo · Relief"),t("Logo · 印刷","Logo · Print")][i];
+  return [t("文字 · 凸字","Text · Raised"),t("文字 · 印刷","Text · Print"),t("Logo · 雕刻 / 壓紋","Logo · Relief"),t("Logo · 印刷","Logo · Print")][i];
 }

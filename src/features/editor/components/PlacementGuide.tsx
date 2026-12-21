@@ -6,7 +6,7 @@ import { PathChoices, type PathChoice } from "./PathChoices";
 import { LayerTextInput } from "./branding/LayerTextInput";
 import { trialOrder } from "../lib/layoutTrials";
 import { Vector3 } from "three";
-import { faces, rankLayouts, toFace, type LayoutFace } from "../lib/layoutFaces";
+import { processFaces as faces, rankLayouts, toFace, type LayoutFace } from "../lib/layoutFaces";
 import { lineBreak } from "../lib/textLayout";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -39,7 +39,7 @@ export function PlacementGuide({rules,docked,layer,en,groups,front,eye,multiFace
   const [progress,setProgress]=useState("");
   const generation=useRef(0);
   const pending=useRef<{size:number;fit:Layer;before:typeof guide;source:Layer}|null>(null);
-  const labels={
+  const labels={top:en?"Top":"頂面",bottom:en?"Bottom":"底面",
     upperRight:en?"Front ↗ 5°":"正面 ↗ 5°",upperLeft:en?"Front ↖ 5°":"正面 ↖ 5°",
     lowerRight:en?"Front ↘ 5°":"正面 ↘ 5°",lowerLeft:en?"Front ↙ 5°":"正面 ↙ 5°",
     front:en?"Front":"正面",back:en?"Back":"背面",left:en?"Left":"左側",right:en?"Right":"右側"};
@@ -49,15 +49,15 @@ export function PlacementGuide({rules,docked,layer,en,groups,front,eye,multiFace
     return cancelSearch;
   },[guide,layer,choice,view,extent,cancelSearch]);
   const canScaleLogo=multiFace && layer.kind==="logo";
-  const directional=multiFace && layer.kind==="text" && layerRelief(layer).type==="emboss";
+  const directional=multiFace && layer.kind==="text";
   useEffect(()=>{setView(layer.placement.face??"front");setHint(undefined)},[layer]);
-  const face=directional?view:"front";
+  const face=multiFace?view:"front";
   const authorised=(side:LayoutFace,part?:number)=>!rules||rules.areas.some(a=>
-    (a.face??"front")===side && a.mode==="allow" && allowed(a,operation(layer)) &&
+    (a.face??"front")===side && a.mode==="allow" && (side==="front"||(layer.kind==="text"&&layerRelief(layer).type==="emboss")||a.multiProcess) && allowed(a,operation(layer)) &&
     (part===undefined || a.part===undefined || a.part===part));
   const preview=face!==(layer.placement.face??"front");
   const candidate={...layer,placement:{...layer.placement,targetPart:choice,face,
-    ...(directional?{surfaceFit:true,conform:true}:{})}};
+    ...(multiFace?{surfaceFit:true,conform:true}:{})}};
   const trialCanvas=useRef<HTMLCanvasElement>(null);
   useEffect(()=>{
     if(!guide || !hint || !extent || !trialCanvas.current)return;
@@ -164,7 +164,7 @@ export function PlacementGuide({rules,docked,layer,en,groups,front,eye,multiFace
     setOptions([]);setHint(undefined);setResult("");toggle(false);
     let last=-Infinity;
     for(const step of trialOrder(extent,face,layer.content.value)){
-      if(!authorised(step.face,choice))continue;
+      if(!authorised(step.face,choice)||(!faces.some(f=>f===step.face)&&layerRelief(layer).type!=="emboss"))continue;
       if(performance.now()-last>28){
         setProgress(labels[step.face]+" · "+step.size+" mm");
         await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
@@ -264,7 +264,7 @@ export function PlacementGuide({rules,docked,layer,en,groups,front,eye,multiFace
     previous.current=useEditorStore.getState().recipe.layers.find(l=>l.id===layer.id)??layer;
     if(!selected)setOptions(picks);
     setActive(index);
-    setResult("");toggle(true);front("front");
+    setResult("");toggle(true);front(fit.placement.face??"front");
   };
   const font=layer.kind==="text"?layoutFonts?.fonts[layer.content.font.key]:undefined;
   const missing=layer.kind==="text"&&font?missingGlyphs(font,layer.content.value):[];
@@ -306,7 +306,7 @@ export function PlacementGuide({rules,docked,layer,en,groups,front,eye,multiFace
     </button>
     {!docked&&groups.length>0&&<button type="button" onClick={()=>collapse(true)}
       aria-label={en?"Collapse layout":"收起排版"} className="float-right ml-1 rounded border px-2 py-1">−</button>}
-    {directional && <div className="mb-2 flex w-fit gap-0.5 rounded-lg bg-slate-100 p-1" aria-label={en?"Text face":"排字面"}>
+    {multiFace && <div className="mb-2 flex flex-wrap w-fit gap-0.5 rounded-lg bg-slate-100 p-1" aria-label={en?"Process face":"加工面"}>
       {faces.map(side=><button key={side} type="button" data-testid={"face-"+side}
         aria-pressed={face===side} disabled={busy||!authorised(side)}
         className="rounded-md px-2.5 py-1 text-slate-600 aria-pressed:bg-white aria-pressed:font-semibold aria-pressed:text-teal-800 aria-pressed:shadow-sm"
@@ -388,7 +388,7 @@ export function PlacementGuide({rules,docked,layer,en,groups,front,eye,multiFace
       ? "✓ "+labels[layer.placement.face??"front"]+" · "+description(layer)+" · "+layer.style.text_size_mm.toFixed(2)+" mm"
       : result}</div>}
     <div className="flex flex-wrap items-center gap-1 text-[11px]">
-      {(layer.kind==="logo" || layer.placement.surfaceFit)&&!preview&&<button className="rounded px-2 py-1 hover:bg-slate-100" onClick={()=>front(face)}>{layer.kind==="logo"?(en?"Front view":"正面檢視"):(en?"Face view":"正視排字面")}</button>}
+      {(layer.kind==="logo" || layer.placement.surfaceFit)&&!preview&&<button className="rounded px-2 py-1 hover:bg-slate-100" onClick={()=>front(face)}>{en?"Face view":"正視加工面"}</button>}
     </div>
   </div>;
 }

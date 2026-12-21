@@ -1,5 +1,5 @@
 import {clearance, fitLayer, fitsFace, type FaceMap} from "./faceSafety.ts";
-import {faces,fitFaces, type LayoutFace} from "./layoutFaces.ts";
+import {processFaces as faces,fitFaces, type LayoutFace} from "./layoutFaces.ts";
 import {lineBreak} from "./textLayout.ts";
 import {scaleLayers, type Layer} from "./recipe.ts";
 import {operation, restrictFace, type Rules} from "./processingRules.ts";
@@ -27,17 +27,17 @@ export function trialFit(base:FaceMap, layer:Layer, font:Font|undefined, rules:R
   if(!(size>extent && extent>0 && size<=500))return null;
   const scaled=scaleLayers([layer],size/extent)[0];
   if(scaled.kind==="logo"){
-    // Preserve the front-only logo mask. Never borrow curved lettering clearance.
-    if(scaled.placement.face && scaled.placement.face!=="front")return null;
+    // Logos retain the stricter flat clearance on every enabled face.
+    if(scaled.placement.face && scaled.placement.face!=="front" && !rules)return null;
     const raw=clearance({...base,scale:base.scale*extent/size},false);
-    const map=rules?restrictFace(raw,rules,operation(scaled)):raw;
+    const map=rules?restrictFace(raw,rules,operation(scaled),scaled.placement.face):raw;
     const fit=fitLayer(map,scaled,undefined,rules?.margin??.5,1,target,true);
     return fit && fitsFace(map,fit,undefined,rules?.margin,target)?fit:null;
   }
   if(!font)return null;
   const floor=rules?.minText??1, margin=rules?.margin??.5;
-  const mask=clearance({...base,scale:base.scale*extent/size},true);
-  const map=rules?restrictFace(mask,rules,operation(scaled),scaled.placement.face):mask;
+  const mask=clearance({...base,scale:base.scale*extent/size},scaled.relief?.type==="emboss"&&!!scaled.placement.surfaceFit);
+  const map=rules?restrictFace(mask,rules,operation(scaled),scaled.placement.face,scaled.relief?.type==="emboss"):mask;
   const probe={...scaled,style:{...scaled.style,text_size_mm:floor}};
   const fit=fitLayer(map,probe,font,margin,floor,target,true);
   return fit && fitsFace(map,fit,font,margin,target) ? fit : null;

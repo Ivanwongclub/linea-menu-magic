@@ -15,7 +15,7 @@ BASELINE = [
     '20261217230000_artwork_queue',
 ]
 TRIAL_RPC = '20261220100000_editor_trials'
-FUNCTIONS = [TRIAL_RPC, '20261222010000_joint_trial_size']
+FUNCTIONS = [TRIAL_RPC, '20261222010000_joint_trial_size', '20261222020000_multi_face_trial']
 FILES = [*BASELINE, *FUNCTIONS]
 CHECK = """
 DO $checks$

@@ -1,3 +1,13 @@
+# P9.4–9.6 · Six-face layout and Export Pro geometry checks
+
+Local dev only. P3.3 stays deferred. No change to approved finishes, product mesh resolution or source permissions.
+
+- The CMS stores face and part grants. An existing non-front raised text grant does not enable logos, printing or recessed text. New uploads and the CMS desk share measureTrial. The additive editor_trials migration exposes text/logo face codes at the configured size. Old records without a new trial require a fresh check to show this badge.
+- Joint layout searches visible text and logo layers, retaining the original pair strategy first. The fallback reserves occupied footprints on each face and tries both layer orders. Apply checks permissions and same-face overlap again as one undo step. Resize proposals still require explicit resizing and rechecking. The search is heuristic. It cannot certify cross-face tooling clearance or manufacturing feasibility.
+- 78 full display models with exploratory rules, 0.5 mm margin, 1 mm minimum text and 5:4 diamond. At 24 mm WINC went from 45 to 61, 設計 from 48 to 65. Both pairs together fit 59. Allowing larger previews up to 96 mm found solutions for all 78 for each scenario. 015 needs 48 mm on top. 016 uses front text and back logo at 24 mm or two groups at 28 mm. Its single logo is only about 0.61 mm wide. Request factory confirmation before promising legibility.
+- Reproduce with scripts/e2e-local/calibrate/artwork-layout-trials.mjs --joint (directory before flag). Blender 4.5.10 LTS imported 78 full GLBs produced in Chrome with BrandingMeshes and Export Pro using a plain physical material and the first successful Chinese pair size. Checked 27,558,797 original triangles by count and world-space bounds of both raised glyphs and the diamond within 0.001 mm after axis/unit conversion. This checks geometry only. Factory tolerances, full finish rendering, recessed/printed exports, and authenticated CMS publication still need separate UAT.
+- Local checks include an unseen box, permission denial, hidden layer exclusion, single undo, the actual JointLayout panel in isolation and an ephemeral database migration. The offline demonstration uses real model depth projections and the shared solver.
+
 # P9 · Chinese type and paired text / logo placement
 
 Local dev only. No merge, push or deployment. P3.3 remains for pre-production. No model simplification, material changes or edits to original artwork.

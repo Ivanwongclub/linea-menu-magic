@@ -1,3 +1,4 @@
+import {disjoint} from "../lib/multiLayout.ts";
 import { artworkScope, styleArtwork, type ArtworkStyle } from "../lib/artworkScope.ts";
 import { assignPartFinish, finishTargets } from "../lib/partFinishes.ts";
 import { moveZones } from "../lib/zones.ts";
@@ -159,6 +160,7 @@ interface EditorState {
    * E2 U10 because the manufacturing strip left the viewport column for the
    * bottom of the workspace and still needs the edge-margin reference.
    */
+  applyLayout: (layers:Layer[])=>void;
   applyPair: (pair:import("../lib/jointLayout").Pair) => void;
   layoutFonts: { fonts:Record<string,import("three/examples/jsm/loaders/FontLoader.js").Font>;
     getMap:(face:import("../lib/layoutFaces").LayoutFace)=>import("../lib/faceSafety").FaceMap; ready: string[]; failed: string[]; retry: () => void } | null;
@@ -681,6 +683,13 @@ export const useEditorStore = create<EditorState>((set) => ({
         ...(pending ? { pendingLogos: { ...s.pendingLogos, [copy.id]: pending } } : {}),
       };
     }),
+  applyLayout: layers=>set(s=>{
+    const byId=new Map(layers.map(l=>[l.id,l]));
+    const visible=s.recipe.layers.filter(l=>l.visible);
+    if(!s.layoutFonts||visible.length!==byId.size||!visible.every(l=>byId.get(l.id)?.kind===l.kind)
+      ||!layers.every(l=>l.visible&&s.faceCheck?.(l)===true)||!disjoint(layers,s.layoutFonts.fonts))return s;
+    return discrete(s,r=>({...r,layers:r.layers.map(l=>byId.get(l.id)??l)}));
+  }),
   applyPair: ({text,logo})=>set(s=>{
     if(s.faceCheck?.(text)!==true||s.faceCheck(logo)!==true)return s;
     return discrete(s,r=>({...r,layers:r.layers.map(l=>l.id===text.id?text:l.id===logo.id?logo:l)}));

@@ -32,7 +32,7 @@ test "$(db -c "select to_regclass('public.artwork_jobs') is null")" = t
 db -f "$d/plan"
 db -f "$d/plan"
 generate existing | db -f -
-test "$(db -c 'select count(*) from winc_deploy.history')" = 9
+test "$(db -c 'select count(*) from winc_deploy.history')" = 10
 db -c "update winc_deploy.history set digest='drift'"
 if db -f "$d/plan" 2>"$d/error";then exit 1;fi
 grep 'checksum drift' "$d/error"
@@ -78,11 +78,12 @@ do $$ begin
 end $$;
 set local role authenticated;
 insert into artwork_processing values('1111111111111111','draft',1,
-  '{"version":2,"margin":0.5,"minText":1,"sizeMm":32,"areas":[],"trial":{"engine":1,"extent":32,"size":0,"face":"","logo":0,"combined":false}}');
+  '{"version":2,"margin":0.5,"minText":1,"sizeMm":32,"areas":[],"trial":{"engine":1,"extent":32,"size":0,"face":"","logo":0,"combined":false,"multiFaces":"top/bottom"}}');
 do $$ begin assert editor_trials()#>>'{1111111111111111,size}'='24'; end $$;
 insert into artwork_processing select model_key,'live',1,rules from artwork_processing;
 do $$ begin
   assert editor_trials()#>>'{1111111111111111,extent}'='32';
+  assert editor_trials()#>>'{1111111111111111,multiFaces}'='top/bottom';
   perform release_artwork(array[repeat('b',64)],array[2],'withdraw');
   assert editor_trials()='{}'::jsonb and editor_surfaces()='[]'::jsonb;
   assert saved_surface('1111111111111111')->>'key'='1111111111111111';

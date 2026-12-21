@@ -577,6 +577,18 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
       return holder;
     };
 
+    const orient=(holder:THREE.Group,side?:LayoutFace)=>{
+      toModel(holder.position,side);
+      holder.rotateOnWorldAxis(new THREE.Vector3(1,0,0),facePitch(side));
+      holder.rotateOnWorldAxis(new THREE.Vector3(0,1,0),faceAngle(side));
+    };
+    const conformPiece=(holder:THREE.Group,map:FaceMap,x:number,y:number,z:number,angle:number,height:number)=>{
+      for(const child of holder.children){
+        if(!(child instanceof THREE.Mesh))continue;
+        child.geometry=drape(map,child.geometry,x,y,z,angle,height);
+        built.push(child.geometry);
+      }
+    };
     for (const layer of layers) {
       if (!layer.visible) continue;
       const relief = layerRelief(layer);
@@ -621,17 +633,19 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
         }
         spin.setFromAxisAngle(Z, -layer.placement.rotation_deg * DEG);
         const { x, y } = layer.placement.centre_mm;
-        // A logo is one flat sheet, not a row of small glyphs: tilting it to
-        // the normal under its centre buries its far side in a domed face.
-        // It conforms by sitting on the highest surface under its whole
-        // footprint instead, parallel to the face (4k R3; E1 §6 R2 tilts what
-        // is small enough to tilt).
-        const placed = layer.placement.conform
+        // Project fitted artwork in its own face frame. Legacy flat logos
+        // still rest on the highest point under the entire footprint.
+        const projection=surfaceMap&&layer.placement.surfaceFit&&layer.placement.conform?surfaceMap(layer.placement.face):null;
+        const placed = projection?{z:surfaceZ(projection,x,y,faceZ),conformed:true}:layer.placement.conform
           ? surfaceUnder(footprint(layer.content.width_mm, heightMm, x, y, layer.placement.rotation_deg))
           : { z: faceZ, conformed: false };
         holder.position.set(x, y, placed.z);
         holder.quaternion.copy(spin);
-        holder.userData = { logo: layer.id, conformed: placed.conformed };
+        if(projection){
+          conformPiece(holder,projection,x,y,placed.z,-layer.placement.rotation_deg*DEG,relief.type==="emboss"?relief.depth_mm:Infinity);
+          orient(holder,layer.placement.face);
+        }
+        holder.userData = { logo: layer.id, face:layer.placement.face, conformed: placed.conformed };
         group.add(holder);
         // The artwork's own footprint, measured off a flat copy: what the logo
         // covers on the face is the same whichever way its relief runs. A
@@ -669,12 +683,10 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
         spin.setFromAxisAngle(Z, placed.rotationZ);
         let z = faceZ;
         let conformed = false;
-        if(surfaceMap && layer.placement.surfaceFit && layer.placement.conform && relief.type==="emboss"){
+        if(surfaceMap && layer.placement.surfaceFit && layer.placement.conform){
           const projection=surfaceMap(layer.placement.face);
           z=surfaceZ(projection,placed.x,placed.y,faceZ);
-          const mesh=holder.children[0] as THREE.Mesh;
-          mesh.geometry=drape(projection,mesh.geometry,placed.x,placed.y,z,placed.rotationZ,relief.depth_mm);
-          built.push(mesh.geometry);
+          conformPiece(holder,projection,placed.x,placed.y,z,placed.rotationZ,relief.type==="emboss"?relief.depth_mm:Infinity);
           conformed=true;
         } else if (layer.placement.conform) {
           // conform (E1 §6 R2): cast along −normal of the face from above the
@@ -688,11 +700,9 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
         holder.position.set(placed.x, placed.y, z);
         holder.quaternion.copy(spin);
         if(layer.placement.face && layer.placement.surfaceFit){
-          toModel(holder.position,layer.placement.face);
-          holder.rotateOnWorldAxis(new THREE.Vector3(1,0,0),facePitch(layer.placement.face));
-          holder.rotateOnWorldAxis(new THREE.Vector3(0,1,0),faceAngle(layer.placement.face));
+          orient(holder,layer.placement.face);
         }
-        holder.userData = { layerId: layer.id, index: placed.index, char, conformed };
+        holder.userData = { layerId: layer.id, face:layer.placement.face, index: placed.index, char, conformed };
         group.add(holder);
       }
     }

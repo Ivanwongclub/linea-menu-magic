@@ -1,3 +1,4 @@
+import {arrange} from "./multiLayout.ts";
 import {pairAtSize,pairSizes,missingGlyphs} from "./jointLayout.ts";
 import type {BufferGeometry} from "three";
 import type {Font} from "three/examples/jsm/loaders/FontLoader.js";
@@ -45,7 +46,16 @@ export function measureTrial(get:ReturnType<typeof projection>,font:Font,rules:R
     result.face=face;
     break;
   }
-  if(!permits("front",logo))return result;
+  const withFaces=()=>{
+    if(result.combined)return result;
+    const trial=arrange(face=>{
+      const map=get(face);
+      return {...map,scale:map.scale*24/extent};
+    },rules,[text,logo],{[text.content.font.key]:font},extent,extent);
+    if(!trial)return result;
+    return {...result,multiFaces:[text,logo].map(l=>trial.find(t=>t.id===l.id)?.placement.face??"front").join("/")};
+  };
+  if(!permits("front",logo))return withFaces();
   const front=get("front");
   const map=sampleMask(front,rules,"front",operation(logo));
   for(const size of new Set(Array.from(trialOrder(extent,"front","L"),s=>s.size))){
@@ -66,6 +76,6 @@ export function measureTrial(get:ReturnType<typeof projection>,font:Font,rules:R
       break;
     }
   }
-  return result;
+  return withFaces();
 }
-export type SurfaceTrial=Omit<ReturnType<typeof measureTrial>,"pairSize"> & {pairSize?:number};
+export type SurfaceTrial=Omit<ReturnType<typeof measureTrial>,"pairSize"> & {pairSize?:number;multiFaces?:string};

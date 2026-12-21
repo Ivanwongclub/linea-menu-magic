@@ -2,12 +2,14 @@ import {Vector3} from "three";
 import type {Layer} from "./recipe.ts";
 
 export const faces=["front","back","left","right"] as const;
+export const processFaces=[...faces,"top","bottom"] as const;
 export const slopes=["upperRight","upperLeft","lowerRight","lowerLeft"] as const;
-export const fitFaces=[...faces,...slopes];
+export const fitFaces=[...processFaces,...slopes];
 export type LayoutFace=typeof fitFaces[number];
 const tilt=5*Math.PI/180;
 const across=new Vector3(1,0,0);
 export function facePitch(face?:LayoutFace){
+  if(face==="top"||face==="bottom")return face==="top"?-Math.PI/2:Math.PI/2;
   return face==="upperRight"||face==="upperLeft" ? -tilt :
     face==="lowerRight"||face==="lowerLeft" ? tilt : 0;
 }

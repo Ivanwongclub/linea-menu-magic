@@ -218,7 +218,8 @@ test("trial search finishes the current size before proposing a resize",()=>{
   const trials=Array.from(trialOrder(24,"left","WINC"));
   assert.deepEqual(trials[0],{size:24,face:"left",twoRows:false});
   const larger=trials.findIndex(t=>t.size>24);
-  assert.equal(larger,16);
+  assert.equal(larger,20);
+  assert.ok(["top","bottom"].every(f=>trials.slice(0,larger).some(t=>t.face===f)));
   assert.equal(trials[larger].size,25);
   assert.ok(trials.slice(larger).every(t=>t.size>24));
   assert.equal([...trialOrder(24,"front"," ")].length,0);

@@ -9,7 +9,8 @@ import { FontLoader } from "three/examples/jsm/loaders/FontLoader.js";
 import { loadDisplay } from "../../../src/features/editor/lib/displayGeometry.ts";
 import {projection,measureTrial} from "../../../src/features/editor/lib/surfaceTrial.ts";
 import {parseHK} from "../../../src/features/editor/lib/hkFont.ts";
-import {pairAtSize,splitPair} from "../../../src/features/editor/lib/jointLayout.ts";
+import {arrange,disjoint} from "../../../src/features/editor/lib/multiLayout.ts";
+import {pairAtSize,pairSizes,splitPair} from "../../../src/features/editor/lib/jointLayout.ts";
 import {previewRules,restrictFace,template} from "../../../src/features/editor/lib/processingRules.ts";
 import {fitsFace} from "../../../src/features/editor/lib/faceSafety.ts";
 import {newLogoLayer,newTextLayer} from "../../../src/features/editor/lib/recipe.ts";
@@ -29,15 +30,28 @@ async function main(directory) {
       const result=measureTrial(get,font);
       rows.set(model.key,result);
       if(hk){
+        const fonts={"poppins-semibold":font,"noto-hk":hk};
+        const probe=layers=>{
+          for(const size of pairSizes(24)){
+            const fit=arrange(get,previewRules,layers,fonts,24,size);
+            if(!fit)continue;
+            assert.ok(disjoint(fit,fonts));
+            assert.equal(fit.length,layers.length);
+            return {size,faces:layers.map(l=>fit.find(t=>t.id===l.id).placement.face??"front")};
+          }
+          return null;
+        };
         const check=(typeface,value,trial)=>{
           const t=newTextLayer("type",24,value),l=newLogoLayer("diamond",24,1.25);
           const pair=trial.pairSize?pairAtSize(get("front"),previewRules,t,l,typeface,24,trial.pairSize):null;
           assert.equal(!!pair,!!trial.pairSize);
           assert.equal(trial.combined,trial.pairSize===24);
           const split=!trial.combined&&trial.logo===24?splitPair(get,previewRules,t,l,typeface):null;
-          return {...trial,split:split?.text.placement.face??null};
+          return {...trial,layout:probe([t,l]),split:split?.text.placement.face??null};
         };
-        console.error(JSON.stringify({id:model.id,english:check(font,"WINC",result),
+        console.error(JSON.stringify({id:model.id,
+          twoGroups:probe([newTextLayer("a",24,"WINC"),newLogoLayer("b",24,1.25),
+            newTextLayer("c",24,"設計"),newLogoLayer("d",24,1.25)]),english:check(font,"WINC",result),
           chinese:check(hk,"設計",measureTrial(get,hk,previewRules,"設計"))}));
       }
       if(process.argv.includes("--audit")){
@@ -51,7 +65,7 @@ async function main(directory) {
         const logo=newLogoLayer("test",24,1.25);
         logo.placement.centre_mm.x=25;
         assert.equal(fitsFace(front,logo),false);
-        for(const face of ["front","back","left","right"]){
+        for(const face of ["front","back","left","right","top","bottom"]){
           const base=get(face);
           const allow={...a,part,face};
           const map=restrictFace(base,{...rules,areas:[allow]},"engrave",face);

@@ -1,3 +1,4 @@
+import {faceAngle,facePitch,type LayoutFace} from "./layoutFaces.ts";
 import { batchBakeDraws, readbackRows } from "./exportDraws.ts";
 import { dilateRows, hasAtlasPixels, waitForDraw } from "./exportRows.ts";
 import { checkpoint, type ExportJob } from "./exportJob.ts";
@@ -13,13 +14,24 @@ import { createGlbExportScene, createSelectedExportScene, EXPORT_PART_ID_USER_DA
 // triangles into the product atlas as alpha cutouts so its actual recess walls
 // and floors are visible. Product vertices remain untouched.
 function openings(root:T.Group) {
+  const sides=new Set<LayoutFace>();
+  root.traverseVisible(o=>{
+    if(o instanceof T.Mesh&&o.material instanceof T.MeshBasicMaterial&&!o.material.colorWrite&&o.material.stencilWrite)
+      sides.add(o.parent?.userData.face??"front");
+  });
+  const cuts=[...sides].map(side=>openingFor(root,side)).filter(c=>!!c);
+  return cuts.length?cuts:null;
+}
+function openingFor(root:T.Group,side:LayoutFace) {
   root.updateWorldMatrix(true,true);
   const inverse=root.parent ? root.parent.matrixWorld.clone().invert() : new T.Matrix4();
+  const rotation=new T.Matrix4().makeRotationX(-facePitch(side)).multiply(new T.Matrix4().makeRotationY(-faceAngle(side)));
+  inverse.premultiply(rotation);
   const bounds=new T.Box3();
   const masks:{geometry:T.BufferGeometry;matrix:T.Matrix4}[]=[];
   let floor=Infinity;
   root.traverseVisible(o=>{
-    if(!(o instanceof T.Mesh) || !o.parent || !(o.material instanceof T.MeshBasicMaterial)
+    if(!(o instanceof T.Mesh) || !o.parent || (o.parent.userData.face??"front")!==side || !(o.material instanceof T.MeshBasicMaterial)
       || o.material.colorWrite || !o.material.stencilWrite) return;
     const matrix=inverse.clone().multiply(o.matrixWorld);
     masks.push({geometry:o.geometry,matrix});
@@ -52,7 +64,7 @@ function openings(root:T.Group) {
   ctx.fill();
   const texture=new T.CanvasTexture(canvas);
   texture.flipY=false;
-  return {texture,box:new T.Vector4(min.x,min.y,max.x-min.x,max.y-min.y),floor};
+  return {texture,rotation,box:new T.Vector4(min.x,min.y,max.x-min.x,max.y-min.y),floor};
 }
 
 // Render the editor's own material program into UV space before lighting.
@@ -65,17 +77,21 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
   mat.blending=T.NoBlending;
   mat.depthTest=mat.depthWrite=false;
   mat.stencilWrite=false;
-  mat.customProgramCacheKey=()=>source.uuid+"-export"+Boolean(cut)+separate;
+  mat.customProgramCacheKey=()=>source.uuid+"-export"+(cut?.length??0)+separate;
   mat.onBeforeCompile=(shader,renderer)=>{
     source.onBeforeCompile(shader,renderer);
     shader.uniforms.exportPass=pass;
     if(cut) {
-      shader.uniforms.wincOpening={value:cut.texture};
-      shader.uniforms.wincBounds={value:cut.box};
-      shader.uniforms.wincFloor={value:cut.floor};
+      cut.forEach((c,i)=>{
+        shader.uniforms["wincOpening"+i]={value:c.texture};
+        shader.uniforms["wincBounds"+i]={value:c.box};
+        shader.uniforms["wincFloor"+i]={value:c.floor};
+        shader.uniforms["wincRotation"+i]={value:c.rotation};
+      });
       shader.vertexShader="varying vec3 wincBakePos;\n"+shader.vertexShader.replace("#include <project_vertex>",
         "#include <project_vertex>\nwincBakePos=(modelMatrix*vec4(transformed,1.)).xyz;");
-      shader.fragmentShader="varying vec3 wincBakePos;uniform sampler2D wincOpening;uniform vec4 wincBounds;uniform float wincFloor;\n"+shader.fragmentShader;
+      shader.fragmentShader="varying vec3 wincBakePos;"+cut.map((_,i)=>
+        `uniform sampler2D wincOpening${i};uniform vec4 wincBounds${i};uniform float wincFloor${i};uniform mat4 wincRotation${i};`).join("\n")+"\n"+shader.fragmentShader;
     }
     const input=separate ? "attribute vec2 exportUV; attribute float exportSide;" : "attribute vec3 exportUV;";
     const width=separate ? "exportSide" : "exportUV.z";
@@ -135,7 +151,10 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
       ` : ""}
       vec3 tangentNormal=vec3(dot(normal,t),dot(normal,b),dot(normal,n));
       if(!(dot(tangentNormal,tangentNormal)>.01)) tangentNormal=vec3(0.,0.,1.);
-      ${cut ? "vec2 cutUV=(wincBakePos.xy-wincBounds.xy)/wincBounds.zw; float openingAlpha=texture2D(wincOpening,cutUV).a; if(wincBakePos.z>wincFloor && all(greaterThan(cutUV,vec2(0.))) && all(lessThan(cutUV,vec2(1.)))) diffuseColor.a*=1.-openingAlpha;" : ""}
+      ${cut?.map((_,i)=>`{ vec3 p=(wincRotation${i}*vec4(wincBakePos,1.)).xyz;
+        vec2 uvCut=(p.xy-wincBounds${i}.xy)/wincBounds${i}.zw;
+        if(p.z>wincFloor${i} && all(greaterThan(uvCut,vec2(0.))) && all(lessThan(uvCut,vec2(1.))))
+          diffuseColor.a*=1.-texture2D(wincOpening${i},uvCut).a; }`).join("\n")??""}
       if(exportPass==0) gl_FragColor=sRGBTransferOETF(vec4(base,diffuseColor.a));
       else if(exportPass==1) gl_FragColor=vec4(1.,material.roughness,m,1.);
       else if(exportPass==2) gl_FragColor=vec4(.5+.5*tangentNormal,1.);
@@ -335,7 +354,7 @@ export async function exportPro(root:T.Group,selection?:readonly DesignExportSel
       items.push({mesh:object,geometry,source});
     });
     const cut=selection ? null : openings(root);
-    if(cut) owned.add(cut.texture);
+    cut?.forEach(c=>owned.add(c.texture));
     const png=new Map<T.Texture,BakedImage>();
     const directions=items.length ? await bake(items,cut,owned,png,job) : new Map<T.Material,T.Texture>();
     for(const {geometry} of items) {
