@@ -91,16 +91,17 @@ try {
     await canvas.waitFor({ timeout: 20000 });
     const open = page.getByTestId("design-export-open");
     const expectedFormat = fixture.name.split(".").pop().toUpperCase();
-    assert.match(await open.innerText(), new RegExp(expectedFormat), `${fixture.name} selects matching export format`);
+
     await open.click();
     const panel = page.getByTestId("design-export-panel");
     await panel.waitFor();
+    assert.equal(await panel.getByTestId("export-standard").innerText(), expectedFormat);
     if (fixture.name === "roundtrip.obj") {
       await page.waitForFunction(() => {
         const element = document.querySelector('[data-testid="editor-viewport"] canvas');
         return element instanceof HTMLCanvasElement && element.width > 700 && element.height > 500;
       }, null, { timeout: 20000 });
-      const canvasSize = await canvas.evaluate(element => ({ width: element.width, height: element.height }));
+      await panel.getByTestId("export-png").click();
       await panel.getByTestId("preview-image-mode").selectOption("studio-render");
       const studioDownloadPromise = page.waitForEvent("download");
       await panel.getByTestId("preview-image-download").click();
@@ -116,13 +117,14 @@ try {
       assert.equal(studioMetadata.width, 1200);
       assert.equal(studioMetadata.height, 1200);
       assert.ok(studioStats.channels.some(channel => channel.stdev > 3), "fixed studio render contains rendered model detail");
-      await page.getByTestId("preview-image-ready").waitFor();
+      await page.getByTestId("design-export-panel").getByRole("status").waitFor();
       await page.screenshot({ path: `${evidence}/fixed-studio-preview-workspace-1440x900.png`, animations: "disabled" });
       previewResults.push({ mode: "studio-render", format: "png", filename: studioDownload.suggestedFilename(), width: studioMetadata.width, height: studioMetadata.height, bytes: studioBytes.byteLength });
 
       await panel.getByTestId("preview-image-mode").selectOption("current-view");
       for (const [format, extension] of [["png", ".png"], ["jpeg", ".jpg"]]) {
-        await panel.getByTestId("preview-image-format").selectOption(format);
+        await panel.getByTestId("export-" + format).click();
+        const canvasSize = await panel.locator("canvas").evaluate(element => ({ width: element.width, height: element.height }));
         const imageDownloadPromise = page.waitForEvent("download");
         await panel.getByTestId("preview-image-download").click();
         const imageDownload = await imageDownloadPromise;
@@ -137,18 +139,19 @@ try {
         assert.equal(metadata.width, canvasSize.width);
         assert.equal(metadata.height, canvasSize.height);
         assert.ok(stats.channels.some(channel => channel.stdev > 3), `${format} contains rendered viewport detail`);
-        await page.getByTestId("preview-image-ready").waitFor();
+        await page.getByTestId("design-export-panel").getByRole("status").waitFor();
         await page.screenshot({ path: `${evidence}/viewport-image-${format}-1440x900.png`, animations: "disabled" });
         previewResults.push({ format, filename: imageDownload.suggestedFilename(), width: metadata.width, height: metadata.height, bytes: imageBytes.byteLength });
       }
     }
+    await panel.getByTestId("export-standard").click();
     const downloadPromise = page.waitForEvent("download");
     await page.getByTestId("design-export-download").click();
     const download = await downloadPromise;
     const extension = expectedFormat === "OBJ" ? /\.obj\.zip$/i : new RegExp(`\\.${expectedFormat.toLowerCase()}$`, "i");
     assert.match(download.suggestedFilename(), extension, `${fixture.name} exports in its loaded format`);
     await page.screenshot({ path: `${evidence}/${expectedFormat.toLowerCase()}-export.png`, animations: "disabled" });
-    await panel.getByRole("button", { name: /cancel/i }).click();
+    await panel.getByRole("button", { name: /close/i }).click();
     results.push({ loaded: fixture.name, exported: download.suggestedFilename(), matchingFormat: true });
   }
   const realGlbFiles = (process.env.REAL_GLB_FILES ?? "").split(process.platform === "win32" ? ";" : ":").filter(Boolean);
@@ -160,8 +163,9 @@ try {
     await page.getByTestId("design-export-open").click();
     const realModelPanel = page.getByTestId("design-export-panel");
     await realModelPanel.waitFor();
+    await realModelPanel.getByTestId("export-png").click();
     await realModelPanel.getByTestId("preview-image-mode").selectOption("studio-render");
-    await realModelPanel.getByTestId("preview-image-format").selectOption("png");
+
     const realModelDownloadPromise = page.waitForEvent("download");
     await realModelPanel.getByTestId("preview-image-download").click();
     const realModelDownload = await realModelDownloadPromise;
@@ -175,10 +179,10 @@ try {
     assert.equal(realModelMetadata.height, 1200, `${name} fixed studio preview height`);
     assert.ok(realModelStats.channels.some(channel => channel.stdev > 3), `${name} PNG contains rendered model detail`);
     await copyFile(realModelPath, `${evidence}/${name.toLowerCase().replace(/\.glb$/, "")}-studio-preview.png`);
-    await page.getByTestId("preview-image-ready").waitFor();
+    await page.getByTestId("design-export-panel").getByRole("status").waitFor();
     await page.screenshot({ path: `${evidence}/${name.toLowerCase().replace(/\.glb$/, "")}-studio-preview-workspace-1440x900.png`, animations: "disabled" });
     previewResults.push({ model: name, mode: "studio-render", format: "png", width: realModelMetadata.width, height: realModelMetadata.height, bytes: realModelBytes.byteLength });
-    await realModelPanel.getByRole("button", { name: /cancel/i }).click();
+    await realModelPanel.getByRole("button", { name: /close/i }).click();
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByTestId("design-export-open").click();
@@ -191,8 +195,9 @@ try {
   await mobilePanel.waitFor();
   const mobilePanelBox = await mobilePanel.boundingBox();
   assert.ok(mobilePanelBox && mobilePanelBox.x >= 0 && mobilePanelBox.y >= 0 && mobilePanelBox.x + mobilePanelBox.width <= 390 && mobilePanelBox.y + mobilePanelBox.height <= 844, "mobile export panel stays within the viewport");
+  await mobilePanel.getByTestId("export-png").click();
   await mobilePanel.getByTestId("preview-image-mode").selectOption("studio-render");
-  await mobilePanel.getByTestId("preview-image-format").selectOption("png");
+
   const mobileStudioDownloadPromise = page.waitForEvent("download");
   await mobilePanel.getByTestId("preview-image-download").click();
   const mobileStudioDownload = await mobileStudioDownloadPromise;
@@ -203,11 +208,11 @@ try {
   assert.equal(mobileStudioMetadata.width, 1200);
   assert.equal(mobileStudioMetadata.height, 1200);
   await copyFile(mobileStudioPath, `${evidence}/mo09-studio-preview-mobile.png`);
-  await page.getByTestId("preview-image-ready").waitFor();
+  await page.getByTestId("design-export-panel").getByRole("status").waitFor();
   await page.screenshot({ path: `${evidence}/mo09-studio-preview-mobile-workspace-390x844.png`, animations: "disabled" });
   previewResults.push({ model: "MO09.glb", mode: "studio-render", format: "png", viewport: "390x844", width: mobileStudioMetadata.width, height: mobileStudioMetadata.height, bytes: mobileStudioBytes.byteLength });
   await mobilePanel.getByTestId("preview-image-mode").selectOption("current-view");
-  await mobilePanel.getByTestId("preview-image-format").selectOption("jpeg");
+  await mobilePanel.getByTestId("export-jpeg").click();
   const mobileImageDownloadPromise = page.waitForEvent("download");
   await mobilePanel.getByTestId("preview-image-download").click();
   const mobileImageDownload = await mobileImageDownloadPromise;
@@ -216,7 +221,7 @@ try {
   const mobileImageMetadata = await sharp(await readFile(mobileImagePath)).metadata();
   assert.equal(mobileImageMetadata.format, "jpeg");
   assert.ok(mobileImageMetadata.width > 0 && mobileImageMetadata.height > 0);
-  await page.getByTestId("preview-image-ready").waitFor();
+  await page.getByTestId("design-export-panel").getByRole("status").waitFor();
   await page.screenshot({ path: `${evidence}/viewport-image-mobile-390x844.png`, animations: "disabled" });
   previewResults.push({ format: "jpeg", viewport: "390x844", panelWithinViewport: true, outputWidth: mobileImageMetadata.width, outputHeight: mobileImageMetadata.height });
   assert.deepEqual(errors, [], `browser errors: ${errors.join(" | ")}`);

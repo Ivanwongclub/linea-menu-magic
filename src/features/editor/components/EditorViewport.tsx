@@ -61,8 +61,8 @@ import { ZoneCreationPanel } from "./workspace/ZoneCreationPanel";
 import { hasSourceMaterials, type ModelFormat } from "../lib/catalogueModel";
 import { ModelFormatSelect } from "./ModelFormatSelect";
 import type { useModelChoice } from "../hooks/useProductModelFormats";
-import { exportDesign, exportFixedSceneImage, exportViewportImage, FIXED_PREVIEW_IMAGE_SIZE, inspectExportContent, resolveDesignExportSelection, type DesignExportResult, type PreviewImageMode, type ViewportImageExportResult, type ViewportImageFormat } from "../lib/exportScene";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { resolveDesignExportSelection } from "../lib/exportScene";
+import { ExportManager } from "./ExportManager";
 import { useWorkspace } from "./workspace/WorkspaceContext";
 
 const EMPTY_EXPORT_PAINT_GROUPS: readonly PaintGroup[] = [];
@@ -374,14 +374,6 @@ export function EditorViewport({
   const [occlusionState, setOcclusionState] = useState<"idle" | "pending" | "ready">("idle");
   const [bakeStats, setBakeStats] = useState<{ mainThreadMs: number; totalMs: number } | null>(null);
   const [exportPanelOpen, setExportPanelOpen] = useState(false);
-  const [pro,setPro] = useState(true);
-  const [exporting, setExporting] = useState(false);
-  const [capturingPreview, setCapturingPreview] = useState(false);
-  const [previewImageFormat, setPreviewImageFormat] = useState<ViewportImageFormat>("png");
-  const [previewImageMode, setPreviewImageMode] = useState<PreviewImageMode>("front");
-  const [previewImageResult, setPreviewImageResult] = useState<Pick<ViewportImageExportResult, "filename" | "width" | "height"> | null>(null);
-  const [exportScope, setExportScope] = useState<"all" | "selection">("all");
-  const [exportResult, setExportResult] = useState<Pick<DesignExportResult, "filename"> | null>(null);
   const selectedItems = useEditorStore((s) => s.multiSelection);
   const paintGroups = useEditorStore((s) => s.recipe.paint_groups) ?? EMPTY_EXPORT_PAINT_GROUPS;
   const exportableZoneIndices = useMemo(
@@ -397,10 +389,6 @@ export function EditorViewport({
     new Set(layers.map((layer) => layer.id)),
     exportableZoneIndices,
   ), [selectedItems, paintGroups, partsReport?.groups, layers, exportableZoneIndices]);
-  const selectedExportItems = selectedExport.selection;
-  const selectedExportUnsupported = selectedExport.unsupported;
-  const selectedPaintGroup = selectedItems.some((item) => item.kind === "group");
-  const selectedZone = selectedItems.some((item) => item.kind === "zone");
   const activeFormat = versionContext ? modelFormatFromName(path) : modelChoice.active;
   const { user: member } = useAuth();
   const memberId = member && !member.is_anonymous ? member.id : null;
@@ -408,149 +396,6 @@ export function EditorViewport({
   useEffect(() => {
     if (display && !memberId) setExportPanelOpen(false);
   }, [display, memberId]);
-  const exportPreflight = exportContentRef.current ? inspectExportContent(exportContentRef.current) : null;
-  const formatWarnings = exportFormat === "stl"
-    ? [t("editor.export.stlWarning")]
-    : exportFormat === "obj"
-      ? [t("editor.export.objWarning")]
-      : [t("editor.export.glbWarning")];
-
-  const downloadDesign = useCallback(async () => {
-    const root = exportContentRef.current;
-    if (!root || !exportFormat || unchecked || outside.length || preview) return;
-    const selection = exportScope === "selection" ? selectedExportItems : undefined;
-    if (exportScope === "selection" && (selectedExportUnsupported || !selection?.length)) return;
-    setExporting(true);
-    try {
-      if (display) {
-        const { data, error } = await supabase.auth.getUser();
-        if (error || !memberId || data.user?.id !== memberId || data.user.is_anonymous) {
-          toast.error(en ? "Sign in again to download." : "請重新登入後下載。");
-          return;
-        }
-        if (root !== exportContentRef.current) return;
-      }
-      const basename = display ? "WINC-artwork" : localModel?.name ?? exportName ?? modelStoragePath?.split("/").pop() ?? "wincyc-design";
-      const result = display && pro && !selection?.some(item=>item.kind==="zone")
-        ? await (await import("../lib/exportPro")).exportPro(root,selection)
-        : await exportDesign(root, exportFormat, basename, selection);
-      setExportResult({ filename: result.filename });
-      const href = URL.createObjectURL(result.blob);
-      const anchor = document.createElement("a");
-      anchor.href = href;
-      anchor.download = result.filename;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t("editor.export.failed"));
-    } finally {
-      setExporting(false);
-    }
-  }, [display, pro, memberId, en, unchecked, outside.length, preview, exportFormat, exportName, exportScope, localModel?.name, modelStoragePath, selectedExportItems, selectedExportUnsupported, t]);
-  const downloadViewportImage = useCallback(async () => {
-    const canvas = viewportElementRef.current?.querySelector("canvas");
-    const root = exportContentRef.current;
-    if (previewImageMode !== "current-view" ? !root : !canvas || canvas.width < 1 || canvas.height < 1) return;
-    setCapturingPreview(true);
-    try {
-      const basename = localModel?.name ?? exportName ?? modelStoragePath?.split("/").pop() ?? "wincyc-design";
-      const result = previewImageMode !== "current-view"
-        ? await exportFixedSceneImage(root!, basename, previewImageFormat, previewImageMode)
-        : await exportViewportImage(canvas!, basename, previewImageFormat);
-      setPreviewImageResult({ filename: result.filename, width: result.width, height: result.height });
-      const href = URL.createObjectURL(result.blob);
-      const anchor = document.createElement("a");
-      anchor.href = href;
-      anchor.download = result.filename;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t("editor.export.previewFailed"));
-    } finally {
-      setCapturingPreview(false);
-    }
-  }, [exportName, localModel?.name, modelStoragePath, previewImageFormat, previewImageMode, t]);
-  const renderExportPanel = (mobile: boolean) => (
-    <section
-      className={mobile
-        ? "flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-left"
-        : "max-h-[min(80vh,42rem)] w-72 max-w-[calc(100vw-1.5rem)] overflow-hidden border border-border bg-background text-left shadow-lg"}
-      data-testid="design-export-panel"
-    >
-      <div className={mobile ? "min-h-0 flex-1 overflow-y-auto px-4 pb-3" : "max-h-[min(80vh,42rem)] overflow-y-auto p-3"}>
-        {!mobile && <h3 className="text-sm font-medium text-foreground">{t("editor.export.title", { format: exportFormat?.toUpperCase() })}</h3>}
-        <p className={mobile ? "text-xs leading-relaxed text-muted-foreground" : "mt-1 text-xs leading-relaxed text-muted-foreground"}>{t(`editor.export.${exportFormat}Units`)}</p>
-        {display && <div className="mt-3 grid grid-cols-2 gap-1 rounded-md bg-muted p-1 text-xs">
-          {[true,false].map(value=><button type="button" key={String(value)} disabled={exporting}
-            data-testid={value?"export-pro":"export-standard"} aria-pressed={value===pro}
-            onClick={()=>{setPro(value);setExportResult(null);}}
-            className="rounded px-3 py-2 aria-pressed:bg-teal-800 aria-pressed:text-white">
-            {value?"Export Pro":en?"Basic model":"基本模型"}
-          </button>)}
-        </div>}
-        {display && !pro && <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          {en ? "Same mesh, smaller file. For applying your own materials. Finish and Zone textures are omitted."
-            : "保留相同網格，檔案較小。適合自行上材質，不包含表面處理及分區貼圖。"}
-        </p>}
-        {display && pro && <p className="mt-2 max-w-xs text-xs leading-relaxed text-muted-foreground">
-          {en ? "Full mesh · Finish textures · Visible text & logos. Zone shading is visual only. Lighting varies by viewer."
-            : "原精度網格 · 表面貼圖 · 可見文字及標誌。分區凹凸為光影效果，顯示取決於軟件及燈光。"}
-        </p>}
-        <fieldset className="mt-3 space-y-2 text-xs">
-          <legend className="mb-1 font-medium text-foreground">{t("editor.export.scope")}</legend>
-          <label className="flex items-center gap-2 text-foreground">
-            <input type="radio" name="design-export-scope" checked={exportScope === "all"} onChange={() => setExportScope("all")} />
-            {t("editor.export.scopeAll")}
-          </label>
-          <label className={`flex items-center gap-2 ${selectedExportUnsupported ? "text-muted-foreground" : "text-foreground"}`}>
-            <input type="radio" name="design-export-scope" checked={exportScope === "selection"} disabled={selectedExportUnsupported} onChange={() => setExportScope("selection")} />
-            {t("editor.export.scopeSelection", { count: selectedExportItems.length })}
-          </label>
-          {selectedExportUnsupported && <p className="text-muted-foreground">{t("editor.export.scopeSelectionUnavailable")}</p>}
-          {!selectedExportUnsupported && selectedZone && <p className="text-muted-foreground">{t("editor.export.scopeZoneHint")}</p>}
-          {!selectedExportUnsupported && selectedPaintGroup && <p className="text-muted-foreground">{t("editor.export.scopeGroupHint")}</p>}
-        </fieldset>
-        {display && pro && selectedZone && exportScope==="selection" && <p className="mt-2 text-xs">
-          {en?"For baked zones, export the whole design. Selected zone alone uses standard GLB.":"如要保留分區貼圖，請匯出整個設計。單獨選取分區會使用標準 GLB。"}
-        </p>}
-        {(!display || !pro) && <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-foreground">
-          {formatWarnings.map((warning) => <li key={warning}>{warning}</li>)}
-          {exportFormat !== "stl" && exportPreflight?.unsupported.map((item) => <li key={`${item.code}:${item.objectName ?? ""}:${item.materialName ?? ""}`}>{item.message}</li>)}
-        </ul>}
-        <div className="mt-3 space-y-2 border-t border-border pt-3" data-testid="preview-image-export">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-xs font-medium">{t("editor.export.previewTitle")}</p>
-              <p className="text-[10px] text-muted-foreground">{t("editor.export.previewResolution", { width: previewImageMode !== "current-view" ? FIXED_PREVIEW_IMAGE_SIZE : viewportElementRef.current?.querySelector("canvas")?.width ?? 0, height: previewImageMode !== "current-view" ? FIXED_PREVIEW_IMAGE_SIZE : viewportElementRef.current?.querySelector("canvas")?.height ?? 0 })}</p>
-            </div>
-            <div className="flex shrink-0 gap-1">
-              <select data-testid="preview-image-mode" aria-label={t("editor.export.previewMode")} value={previewImageMode} onChange={(event) => { setPreviewImageMode(event.currentTarget.value as PreviewImageMode); setPreviewImageResult(null); }} className="border border-border bg-background px-2 py-1 text-xs">
-                <option value="front">{en?"Front":"正面"}</option>
-                <option value="studio-render">{en?"Angled":"斜角"}</option><option value="current-view">{t("editor.export.previewCurrentView")}</option>
-              </select>
-              <select data-testid="preview-image-format" aria-label={t("editor.export.previewFormat")} value={previewImageFormat} onChange={(event) => { setPreviewImageFormat(event.currentTarget.value as ViewportImageFormat); setPreviewImageResult(null); }} className="border border-border bg-background px-2 py-1 text-xs">
-                <option value="png">PNG</option><option value="jpeg">JPEG</option>
-              </select>
-            </div>
-          </div>
-          <p className="text-[10px] leading-relaxed text-muted-foreground">{previewImageMode==="front" ? (en?"Straight-on view without perspective or guides.":"正面正投影，無透視變形及輔助線。") : t(previewImageMode !== "current-view" ? "editor.export.previewStudioNotice" : "editor.export.previewNotice")}</p>
-          <button type="button" data-testid="preview-image-download" disabled={capturingPreview || importing || (previewImageMode !== "current-view" ? !exportContentRef.current : !viewportElementRef.current?.querySelector("canvas"))} onClick={() => void downloadViewportImage()} className="w-full border border-border px-2 py-1.5 text-xs text-foreground disabled:opacity-50">
-            {capturingPreview ? t("editor.export.previewWorking") : t("editor.export.previewDownload", { format: previewImageFormat.toUpperCase() })}
-          </button>
-          {previewImageResult && <p className="text-[10px] text-muted-foreground" role="status" data-testid="preview-image-ready">{t("editor.export.previewReady", { name: previewImageResult.filename, width: previewImageResult.width, height: previewImageResult.height })}</p>}
-        </div>
-        {exportResult && <p className="mt-2 text-xs text-muted-foreground" role="status">{t("editor.export.ready", { name: exportResult.filename })}</p>}
-      </div>
-      <div className={mobile
-        ? "flex shrink-0 justify-end gap-2 border-t border-border bg-background px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]"
-        : "flex shrink-0 justify-end gap-2 border-t border-border bg-background p-3 pt-2"}>
-        <button type="button" className="px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground" onClick={() => setExportPanelOpen(false)}>{t("editor.export.cancel")}</button>
-        <button type="button" data-testid="design-export-download" disabled={unchecked || !!preview || !!outside.length || exporting || !exportContentRef.current || (exportScope === "selection" && (selectedExportUnsupported || selectedExportItems.length === 0))}
-          className="border border-foreground bg-foreground px-2.5 py-1.5 text-xs text-background disabled:opacity-50"
-          onClick={() => void downloadDesign()}>{exporting ? t("editor.export.working") : t("editor.export.download")}</button>
-      </div>
-    </section>
-  );
   const zoneStyles = useMemo(() => {
     const byId = new Map((publicFinishes ?? []).map((f) => [f.id, f]));
     const preview = !alternate && zoneDraft?.method === "plane" && zoneDraft.reliefPreview ? [...zones, zoneDraft] : zones;
@@ -676,7 +521,7 @@ export function EditorViewport({
         parsed = format === "glb" ? await groupFromGlbData(data as ArrayBuffer, { coalescePrimitiveMeshes: true }) : groupFromModelData(data, format, bundle.materialText);
         validateModelSurfaces(parsed);
         if (!isCurrent()) return;
-        setExportResult(null);
+        setExportPanelOpen(false);
         setLocalModel({ url: URL.createObjectURL(file), name: file.name, materialText: bundle.materialText, resourceUrls: bundle.resourceUrls, hasSourceAppearance: hasSourceAppearance(parsed), warnings: bundle.warnings, companionFiles: files.filter((entry) => !modelFormatFromName(entry.name)) });
         adopted = true;
         if (bundle.warnings.length) toast.warning(bundle.warnings.join(" · "));
@@ -1062,7 +907,7 @@ export function EditorViewport({
               store.clearGeometrySelections();
               store.resetPreviewParts();
               modelChoice.select(format);
-              setExportResult(null);
+              setExportPanelOpen(false);
             }} />}
             {exportFormat && <button type="button" data-testid="design-export-open" aria-expanded={exportPanelOpen}
               className="inline-flex items-center gap-1.5 border border-border bg-background px-2 py-1.5 text-xs text-foreground hover:border-foreground"
@@ -1073,28 +918,20 @@ export function EditorViewport({
                 }
                 setExportPanelOpen(open => !open);
               }}>
-              <Download className="h-3.5 w-3.5" />{t("editor.export.button", { format: exportFormat.toUpperCase() })}
+              <Download className="h-3.5 w-3.5" />{en?"Export":"匯出"}
             </button>}
           </div>
-          {workspace.wide && exportPanelOpen && exportFormat && renderExportPanel(false)}
+
         </div>
       )}
       </div>
-      {!workspace.wide && exportFormat && (
-        <Sheet open={exportPanelOpen} onOpenChange={setExportPanelOpen} modal={false}>
-          <SheetContent
-            side="bottom"
-            overlay={false}
-            onEscapeKeyDown={() => setExportPanelOpen(false)}
-            data-testid="design-export-mobile-sheet"
-            className="flex h-[58dvh] max-h-[58dvh] w-full flex-col gap-0 overflow-hidden px-0 pb-0 pt-4"
-          >
-            <SheetHeader className="shrink-0 px-4 pb-3 text-left">
-              <SheetTitle className="text-sm font-medium">{t("editor.export.title", { format: exportFormat.toUpperCase() })}</SheetTitle>
-            </SheetHeader>
-            {renderExportPanel(true)}
-          </SheetContent>
-        </Sheet>
+      {exportPanelOpen && exportFormat && (!display || memberId) && (
+        <ExportManager key={url} source={exportContentRef} en={en} display={display} memberId={memberId}
+          format={exportFormat} name={display?"WINC-artwork":localModel?.name ?? exportName ?? modelStoragePath?.split("/").pop() ?? "wincyc-design"}
+          report={partsReport} selected={selectedExport.unsupported?[]:selectedExport.selection} groups={paintGroups}
+          hidden={alternate?previewHiddenParts:viewHiddenGroups} visible={safeLayers.filter(l=>l.visible).map(l=>l.id)}
+          blocked={!!(unchecked || preview || outside.length || importing || zoneDraft)}
+          close={()=>setExportPanelOpen(false)}/>
       )}
     </>
   );

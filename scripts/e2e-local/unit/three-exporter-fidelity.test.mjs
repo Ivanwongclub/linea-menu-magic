@@ -16,6 +16,7 @@ import { parseObjFileRawBounds, parseStoredModelRawBounds } from "../../../src/f
 import { groupFromGlbData } from "../../../src/features/editor/lib/ModelFileLoader.ts";
 import { detectModelParts } from "../../../src/features/editor/lib/modelParts.ts";
 import { createGlbExportScene, createSelectedExportScene, exportDesign, exportViewportImage, EXPORT_EXCLUDE_USER_DATA_KEY, EXPORT_PART_ID_USER_DATA_KEY, inspectExportContent, resolveDesignExportSelection } from "../../../src/features/editor/lib/exportScene.ts";
+import { prepareExport } from "../../../src/features/editor/lib/exportScope.ts";
 import { applyModelOpacity, colourMaterial } from "../../../src/features/editor/lib/finishMaterial.ts";
 
 function fixtureScene() {
@@ -939,4 +940,45 @@ test("hidden parts and hidden groups stay out of output while newly added layers
   } finally {
     restore();
   }
+});
+
+test("export manager prunes hidden ancestors and stale picks before any format is rendered", () => {
+  const scene = fixtureScene();
+  const [body, logo] = scene.children;
+  body.userData[EXPORT_PART_ID_USER_DATA_KEY] = 0;
+  const holder = new THREE.Group();
+  holder.userData.logo = "mark";
+  holder.add(logo);
+  const hidden = new THREE.Group();
+  hidden.visible = false;
+  hidden.add(body.clone());
+  const stale = body.clone();
+  stale.userData[EXPORT_PART_ID_USER_DATA_KEY] = 1;
+  const text = logo.clone();
+  text.userData.layerId = "old-text";
+  scene.add(holder, hidden, stale, text);
+  const filter = { hiddenParts: new Set([1]), visibleLayers: new Set(["mark"]) };
+  const picks = [{ kind: "part", id: "1" }, { kind: "layer", id: "old-text" }];
+  for (const scope of ["all", "body", "branding", "selection", "group"]) {
+    const members = [...picks, { kind: "layer", id: "mark" }];
+    const result = prepareExport(scene, { scope, members, ...filter });
+    const meshes = [];
+    result.content.traverse(o => { if (o.isMesh) meshes.push(o); });
+    const expected = scope === "all" ? [body, logo] : scope === "body" ? [body] : [logo];
+    assert.equal(meshes.length, expected.length);
+    meshes.forEach((mesh, i) => {
+      assert.notEqual(mesh, expected[i]);
+      assert.equal(mesh.geometry, expected[i].geometry);
+      assert.equal(mesh.material, expected[i].material);
+    });
+  }
+  for (const scope of ["selection", "group"]) {
+    for (const members of [[], picks]) {
+      assert.equal(prepareExport(scene, { scope, members, ...filter }).content, null);
+    }
+  }
+  assert.equal(logo.parent, holder);
+  assert.equal(stale.visible, true);
+  scene.visible = false;
+  assert.equal(prepareExport(scene, { scope: "all" }).content, null);
 });

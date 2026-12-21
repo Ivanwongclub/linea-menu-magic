@@ -6,7 +6,7 @@ import type { ShaderPatchOptions } from "./shaderPatch.ts";
 import { brandingLayerId } from "./wireframeMeshes.ts";
 import type { PaintGroup } from "./paintGroups.ts";
 import { GL_SETTINGS } from "./renderSettings.ts";
-import { buildStudioScene, disposeScene, STUDIO } from "./studioEnvironment.ts";
+import { buildStudioScene, disposeScene, STUDIO, type StudioConfig } from "./studioEnvironment.ts";
 
 export const DESIGN_EXPORT_ROOT_NAME = "wincyc-design-export-content";
 export const EXPORT_EXCLUDE_USER_DATA_KEY = "wincycExportExclude";
@@ -99,7 +99,7 @@ export async function exportViewportImage(canvas: HTMLCanvasElement, baseName: s
 }
 
 /** Render the live design content with a stable camera, studio and square output. */
-export async function exportFixedSceneImage(root: Group, baseName: string, format: ViewportImageFormat, mode: Exclude<PreviewImageMode,"current-view"> = "front"): Promise<ViewportImageExportResult> {
+export async function exportFixedSceneImage(root: Group, baseName: string, format: ViewportImageFormat, mode: Exclude<PreviewImageMode,"current-view"> = "front", studioConfig: StudioConfig = STUDIO): Promise<ViewportImageExportResult> {
   if (typeof document === "undefined" || typeof WebGLRenderer === "undefined") {
     throw new Error("A browser WebGL renderer is required for a studio image.");
   }
@@ -167,7 +167,7 @@ export async function exportFixedSceneImage(root: Group, baseName: string, forma
     camera.updateProjectionMatrix();
 
     pmrem = new PMREMGenerator(renderer);
-    studio = buildStudioScene(STUDIO);
+    studio = buildStudioScene(studioConfig);
     environment = pmrem.fromScene(studio, 0.02, 0.1, 500);
     scene.environment = environment.texture;
     await renderer.compileAsync(scene, camera);
@@ -317,7 +317,7 @@ function geometryForZoneFaces(source: BufferGeometry, zoneSlot: number): BufferG
   return geometry;
 }
 
-function disposeOwnedExportGeometries(root: Group) {
+export function disposeOwnedExportGeometries(root: Group) {
   root.traverse(object => {
     const mesh = object as Mesh;
     if (mesh.isMesh && mesh.geometry.userData.wincycExportOwned) mesh.geometry.dispose();

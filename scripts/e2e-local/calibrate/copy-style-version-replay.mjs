@@ -16,7 +16,7 @@ const designId = "design-reopen-fixture";
 const versionId = "version-reopen-fixture";
 const modelPath = "history/model.obj";
 const currentModelPath = "current/model.obj";
-const modelBytes = Buffer.from("mtllib materials.mtl\no PartSource\nv -10 -8 0\nv -1 -8 0\nv -5 2 0\nusemtl Brass\nf 1 2 3\no PartTarget\nv 1 -8 0\nv 10 -8 0\nv 5 2 0\nusemtl Brass\nf 4 5 6\n");
+const modelBytes = Buffer.from("mtllib materials.mtl\no PartSource\nv -10 -8 0\nv 2.5 -8 0\nv 2.5 8 0\nv -10 8 0\nusemtl Brass\nf 1 2 3 4\no PartTarget\nv 2.5 -8 0\nv 10 -8 0\nv 10 8 0\nv 2.5 8 0\nusemtl Brass\nf 5 6 7 8\n");
 const materialBytes = Buffer.from("newmtl Brass\nKd 0.7 0.4 0.2\nmap_Kd texture.png\n");
 function pngChunk(type, data) {
   const name = Buffer.from(type);
@@ -78,16 +78,16 @@ const makeLayer = (id, value, hex, opacity, reliefDepth, textSize) => ({
   id, kind: "text", visible: true, opacity,
   content: { type: "text", value, font: { source: "bundled", key: "poppins-semibold" } },
   style: { text_size_mm: textSize, letter_spacing_mm: 0 },
-  placement: { layout: "straight", centre_mm: { x: id === "copy-source" ? -5 : id === "copy-target" ? 0 : 5, y: 1 }, rotation_deg: 7, radius_mm: 7, arc_position_deg: 0, direction: "cw", baseline_offset_mm: 0, conform: true },
+  placement: { layout: "straight", centre_mm: { x: id.endsWith("-source") ? -5 : id === "copy-target" ? 0 : 5, y: id.startsWith("group-") ? -3 : 2 }, rotation_deg: 7, radius_mm: 7, arc_position_deg: 0, direction: "cw", baseline_offset_mm: 0, conform: true },
   relief: { type: "emboss", depth_mm: reliefDepth, bevel_mm: 0.05 },
   appearance: { mode: "paint", finish_id: null, custom: { hex, pantone: null } }, fill: null,
 });
 const versionRecipe = { recipe_version: 3, source_version_id: versionId, size_variant_id: "size-reopen-fixture", finish_id: null, colour_id: null, view: { ruler: false, original_lettering: false }, layers: [
-  makeLayer("copy-target", "B", "#3366CC", 0.75, 0.2, 3),
-  makeLayer("copy-source", "A", "#B87333", 0.42, 0.7, 5),
-  makeLayer("copy-untouched", "C", "#55AA77", 0.8, 0.4, 4),
-  makeLayer("group-layer-target", "D", "#886644", 0.65, 0.25, 3.5),
-  makeLayer("group-layer-source", "E", "#668844", 0.55, 0.3, 3.5),
+  makeLayer("copy-target", "B", "#3366CC", 0.75, 0.2, 1.5),
+  makeLayer("copy-source", "A", "#B87333", 0.42, 0.7, 2),
+  makeLayer("copy-untouched", "C", "#55AA77", 0.8, 0.4, 1.8),
+  makeLayer("group-layer-target", "D", "#886644", 0.65, 0.25, 1.6),
+  makeLayer("group-layer-source", "E", "#668844", 0.55, 0.3, 1.6),
 ], part_colours: { "0": "#B87333", "1": "#3366CC" }, hidden_groups: [], zones: [
   { id: "zone-target", name: "Target zone", method: "plane", plane: { axis: "y", at_mm: -1, side: "above" }, groups: null, faces: null, appearance: { mode: "paint", finish_id: null, custom: null, colour_hex: "#3366CC" } },
   { id: "zone-source", name: "Source zone", method: "plane", plane: { axis: "y", at_mm: 1, side: "above" }, groups: null, faces: null, appearance: { mode: "paint", finish_id: null, custom: null, colour_hex: "#B87333" } },
@@ -208,12 +208,11 @@ try {
   assert.equal(untouchedDraftLayer.appearance.custom.hex, "#55AA77", "unselected layer remains unchanged");
 
   // Copy one selected zone's appearance onto another without moving its surface plane.
-  const zoneRows = page.getByTestId("zone-row");
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="zone-row"]').length === 2);
   // The active selection is the style source. Select the target first, then
   // add the source with a modifier so the source remains active deterministically.
-  await zoneRows.nth(0).click();
-  await zoneRows.nth(1).click({ modifiers: ["Control"] });
+  await page.locator('[data-zone-id="zone-target"][data-testid="zone-row"]').click();
+  await page.locator('[data-zone-id="zone-source"][data-testid="zone-row"]').click({ modifiers: ["Control"] });
   await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="zone-row"]')].every(row => row.getAttribute("data-selected") === "true"));
   await page.getByTestId("bulk-selection-panel").waitFor();
   await page.getByTestId("copy-zone-style-button").click();
@@ -256,11 +255,12 @@ try {
   await exportOpen.click();
   const exportPanel = page.getByTestId("design-export-panel");
   await exportPanel.waitFor();
-  const exportScopes = exportPanel.locator('input[name="design-export-scope"]');
+  const exportScopes = exportPanel.locator('[data-testid="export-scope-all"], [data-testid="export-scope-selection"]');
   assert.equal(await exportScopes.nth(1).isEnabled(), true, "a valid Paint Group enables selected geometry export");
-  await exportScopes.nth(1).check();
-  await page.getByText("Selected Paint Groups expand to their member parts and artwork layers.").waitFor();
-  assert.match(await exportScopes.nth(1).locator("..").innerText(), /\(2\)/, "one Paint Group expands to its two member targets");
+  await exportScopes.nth(1).click();
+  await exportPanel.getByTestId("export-preview").waitFor();
+  assert.equal(await exportPanel.getByTestId("export-summary").locator("b").evaluateAll(nodes => nodes.slice(0, 2).reduce((n, el) => n + Number(el.textContent), 0)), 2, "the group exports both targets");
+  assert.ok(await exportPanel.getByTestId("design-export-download").isEnabled(), await exportPanel.innerText());
   const selectedGroupDownloadPromise = page.waitForEvent("download");
   await exportPanel.getByTestId("design-export-download").click();
   const selectedGroupDownload = await selectedGroupDownloadPromise;
@@ -273,7 +273,7 @@ try {
   const selectedObjectNames = [...selectedGroupObj.matchAll(/^o (.+)$/gm)].map(match => match[1]);
   assert.equal(selectedObjectNames.length, 2, "the one-part, one-layer Paint Group exports its two member meshes");
   await page.screenshot({ path: `${evidence}/paint-group-selected-export-1440x900.png`, animations: "disabled" });
-  await exportScopes.nth(0).check();
+  await exportScopes.nth(0).click();
   const allDownloadPromise = page.waitForEvent("download");
   await exportPanel.getByTestId("design-export-download").click();
   const allDownload = await allDownloadPromise;
@@ -285,7 +285,7 @@ try {
   assert.ok(allObjectNames.length > selectedObjectNames.length, "Paint Group download excludes unselected design geometry");
   assert.ok(selectedObjectNames.includes("PartTarget"), `the selected group's model part is exported: ${JSON.stringify(selectedObjectNames)}`);
   assert.ok(!selectedObjectNames.includes("PartSource"), "the unselected model part is excluded from the group export");
-  await exportPanel.getByRole("button", { name: "Cancel" }).click();
+  await exportPanel.getByRole("button", { name: "Close" }).click();
   if (process.env.G1_STOP_AFTER_SELECTED_GROUP_EXPORT === "1") {
     assert.deepEqual(errors, [], `browser errors: ${errors.join(" | ")}`);
     console.log(JSON.stringify({ selectedPaintGroupExport: true, selectedExportObjectCount: selectedObjectNames.length, fullExportObjectCount: allObjectNames.length, groupMtlIncluded: true, browserErrors: 0, backend: "fully mocked; no database or Storage writes", screenshot: `${evidence}/paint-group-selected-export-1440x900.png`, evidence }, null, 2));

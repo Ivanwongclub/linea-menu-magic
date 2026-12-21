@@ -35,8 +35,8 @@ const primaryObj = Buffer.from("o PartSource\nv -10 -8 0\nv -1 -8 0\nv -5 2 0\nf
 const layer = {
   id: "group-artwork", kind: "text", visible: true, opacity: 1,
   content: { type: "text", value: "G", font: { source: "bundled", key: "poppins-semibold" } },
-  style: { text_size_mm: 3, letter_spacing_mm: 0 },
-  placement: { layout: "straight", centre_mm: { x: 0, y: 0 }, rotation_deg: 0, radius_mm: 8, arc_position_deg: 0, direction: "cw", baseline_offset_mm: 0, conform: true },
+  style: { text_size_mm: 1.6, letter_spacing_mm: 0 },
+  placement: { layout: "straight", centre_mm: { x: 5, y: -2 }, rotation_deg: 0, radius_mm: 8, arc_position_deg: 0, direction: "cw", baseline_offset_mm: 0, conform: true },
   relief: { type: "emboss", depth_mm: 0.3, bevel_mm: 0.05 },
   appearance: { mode: "paint", finish_id: null, custom: { hex: "#B87333", pantone: null } }, fill: null,
 };
@@ -60,7 +60,7 @@ async function makePrimaryModels() {
   for (const [name, x] of [["PartSource", -5.5], ["PartTarget", 5.5]]) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(9, 10, 2), new THREE.MeshStandardMaterial({ color: name === "PartTarget" ? "#B87333" : "#6688AA" }));
     mesh.name = name;
-    mesh.position.x = x;
+    mesh.geometry.translate(x, 0, 0);
     scene.add(mesh);
   }
   scene.updateMatrixWorld(true);
@@ -169,22 +169,22 @@ try {
     if (await exportButton.getAttribute("aria-expanded") !== "true") await exportButton.click();
     const panel = page.getByTestId("design-export-panel");
     if (viewportWidth < 600) {
-      const mobileSheet = page.getByTestId("design-export-mobile-sheet");
+      const mobileSheet = page.getByTestId("design-export-panel");
       await mobileSheet.waitFor({ timeout: 5000 });
-      assert.equal(await page.locator("[data-radix-dialog-overlay]").count(), 0, "mobile export sheet does not dim the editor");
+
       const viewportBounds = await viewport.boundingBox();
       const sheetBounds = await mobileSheet.boundingBox();
       assert.ok(viewportBounds && sheetBounds);
-      assert.ok(sheetBounds.y > viewportBounds.y + viewportBounds.height * 0.55, "the mobile sheet leaves most of the viewport unobscured");
+      assert.ok(sheetBounds.y >= 0 && sheetBounds.x >= 0 && sheetBounds.x + sheetBounds.width <= viewportWidth, "export dialog fits the mobile screen");
       await page.keyboard.press("Escape");
       await mobileSheet.waitFor({ state: "detached", timeout: 5000 });
       assert.equal(await exportButton.getAttribute("aria-expanded"), "false", "Escape closes the mobile export sheet");
       await exportButton.click();
       await mobileSheet.waitFor({ timeout: 5000 });
     }
-    const scopes = panel.locator('input[name="design-export-scope"]');
+    const scopes = panel.locator('[data-testid="export-scope-all"], [data-testid="export-scope-selection"]');
     assert.equal(await scopes.nth(1).isEnabled(), true, `${format.toUpperCase()} enables group selection export`);
-    await scopes.nth(1).check();
+    await scopes.nth(1).click();
     await page.screenshot({ path: `${evidence}/paint-group-export-panel-${format}-${viewportLabel}.png`, animations: "disabled" });
     const downloadPromise = page.waitForEvent("download");
     await panel.getByTestId("design-export-download").click();
@@ -211,7 +211,7 @@ try {
       assert.match(download.suggestedFilename(), /\.stl$/i);
       const selectedTriangles = bytes.readUInt32LE(80);
       assert.ok(selectedTriangles > 12, "selected STL includes the artwork in addition to the target box");
-      await scopes.nth(0).check();
+      await scopes.nth(0).click();
       const fullDownloadPromise = page.waitForEvent("download");
       await panel.getByTestId("design-export-download").click();
       const fullDownload = await fullDownloadPromise;
@@ -221,7 +221,7 @@ try {
       assert.ok(fullTriangles > selectedTriangles, "full STL includes the unselected source part");
       results.push({ format, selectedTriangles, fullDesignTriangles: fullTriangles });
     }
-    await panel.getByRole("button", { name: "Cancel" }).click();
+    await panel.getByRole("button", { name: "Close" }).click();
 
     const parts = JSON.parse(await viewport.getAttribute("data-parts"));
     assert.ok(parts.length >= 1, `${format.toUpperCase()} exposes model parts for zone creation`);
@@ -244,16 +244,17 @@ try {
     await exportButton.click();
     const zonePanel = page.getByTestId("design-export-panel");
     if (viewportWidth < 600) {
-      assert.equal(await page.locator("[data-radix-dialog-overlay]").count(), 0, "mobile zone export does not dim the editor");
+
       const viewportBounds = await viewport.boundingBox();
-      const sheetBounds = await page.getByTestId("design-export-mobile-sheet").boundingBox();
+      const sheetBounds = await page.getByTestId("design-export-panel").boundingBox();
       assert.ok(viewportBounds && sheetBounds);
-      assert.ok(sheetBounds.y > viewportBounds.y + viewportBounds.height * 0.55, "the mobile zone sheet leaves most of the viewport unobscured");
+      assert.ok(sheetBounds.y >= 0 && sheetBounds.x >= 0 && sheetBounds.x + sheetBounds.width <= viewportWidth, "export dialog fits the mobile screen");
     }
-    const zoneScopes = zonePanel.locator('input[name="design-export-scope"]');
+    const zoneScopes = zonePanel.locator('[data-testid="export-scope-all"], [data-testid="export-scope-selection"]');
     assert.equal(await zoneScopes.nth(1).isEnabled(), true, `${format.toUpperCase()} enables a standalone face-based zone`);
-    assert.match(await zonePanel.innerText(), /Only the zone's current faces are included/i);
-    await zoneScopes.nth(1).check();
+
+    await zoneScopes.nth(1).click();
+    assert.match(await zonePanel.innerText(), /Only the zone.s current faces are included/i);
     await page.screenshot({ path: `${evidence}/selected-zone-export-panel-${format}-${viewportLabel}.png`, animations: "disabled" });
     const zoneDownloadPromise = page.waitForEvent("download", { timeout: 8000 });
     const zoneDownloadButton = zonePanel.getByTestId("design-export-download");
@@ -265,7 +266,7 @@ try {
     const zoneBytes = await readFile(zonePath);
     const zoneGeometry = geometryCount(format, zoneBytes);
     assert.ok(zoneGeometry > 0, `${format.toUpperCase()} zone has geometry`);
-    await zoneScopes.nth(0).check();
+    await zoneScopes.nth(0).click();
     const fullZoneDownloadPromise = page.waitForEvent("download");
     await zonePanel.getByTestId("design-export-download").click();
     const fullZoneDownload = await fullZoneDownloadPromise;
@@ -275,7 +276,7 @@ try {
     const wholeGeometry = geometryCount(format, fullZoneBytes);
     assert.ok(zoneGeometry < wholeGeometry, `${format.toUpperCase()} zone excludes geometry outside its face mask`);
     results.push({ format, zoneGeometryCount: zoneGeometry, wholeDesignGeometryCount: wholeGeometry, zoneOnly: true });
-    await zonePanel.getByRole("button", { name: "Cancel" }).click();
+    await zonePanel.getByRole("button", { name: "Close" }).click();
     await page.screenshot({ path: `${evidence}/paint-group-${format}-${viewportLabel}.png`, animations: "disabled" });
     await page.screenshot({ path: `${evidence}/selected-zone-${format}-${viewportLabel}.png`, animations: "disabled" });
 
@@ -289,7 +290,7 @@ try {
       if (await planeZoneRow.getAttribute("data-selected") !== "true") await planeZoneRow.click();
       await exportButton.click();
       const planePanel = page.getByTestId("design-export-panel");
-      assert.equal(await planePanel.locator('input[name="design-export-scope"]').nth(1).isEnabled(), false, "a plane-zone design disables face-zone geometry export");
+      assert.equal(await planePanel.locator('[data-testid="export-scope-all"], [data-testid="export-scope-selection"]').nth(1).isEnabled(), false, "a plane-zone design disables face-zone geometry export");
     }
   }
 
