@@ -34,8 +34,8 @@ test("signed relief follows a groove and ridge across projection axes, independe
   }
 });
 
-test("relief is opt-in, bounded, and only compiled for a mapped product with oxide", () => {
-  for (const key of ["ridgeWear", "recessOxidation"]) {
+test("ageing relief is opt-in, bounded, and only compiled for a mapped product with oxide", () => {
+  for (const key of ["ridgeWear", "recessOxidation", "recessShadow"]) {
     for (const value of [-0.1, 1.1, NaN]) assert.equal(materialRecipeSchema.safeParse({ ...brass, [key]: value }).success, false);
   }
   const mesh = new PlaneGeometry();
@@ -58,6 +58,30 @@ test("relief is opt-in, bounded, and only compiled for a mapped product with oxi
     mat.dispose();
   }
   assert.notEqual(keys[0], keys[1]);
+  mesh.dispose();
+  map.texture.dispose();
+});
+
+test("recess shadow is adjustable on clean metal without activating ageing", () => {
+  const mesh = new PlaneGeometry();
+  const map = productRelief([mesh], 1);
+  const surface = { centreMm: new Vector2(), halfSizeMm: new Vector2(1, 1) };
+  for (const recessShadow of [undefined, 0, 0.15, 0.7]) {
+    const material = compileMaterial({
+      ...brass, oxideCoverage: 0, ridgeWear: 1, recessOxidation: 1, recessShadow,
+    }, surface, "volume", map);
+    const shader = { ...ShaderLib.physical, uniforms: {} };
+    material.onBeforeCompile(shader);
+    if (recessShadow) {
+      assert.equal(shader.uniforms.recessShadow.value, recessShadow);
+      assert.equal(shader.uniforms.ridgeWear.value, 0);
+      assert.equal(shader.uniforms.recessOxidation.value, 0);
+      assert.match(shader.fragmentShader, /cavity = recessShadow/);
+    } else {
+      assert.equal(shader.uniforms.reliefMap, undefined);
+    }
+    material.dispose();
+  }
   mesh.dispose();
   map.texture.dispose();
 });

@@ -907,6 +907,8 @@ export default function MaterialCalibration() {
             <h3>Light &amp; reflection</h3>
             {designControl("tone", "Brightness")}
             {designControl("roughness", "Roughness")}
+            {shape === "product" && <NumberControl label="Recess shadow" min={0} max={1} step={0.01}
+              value={recipe.recessShadow ?? 0} onValue={(value, transaction) => setParameter("recessShadow", value, transaction)} />}
             {designControl("anisotropy", radial ? "Radial reflection" : "Directional reflection")}
             {(recipe.pearlAmount ?? 0) > 0 && designControl("pearlAmount", "Pearl intensity")}
           </section>

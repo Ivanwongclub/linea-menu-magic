@@ -406,7 +406,8 @@ export function compileMaterial(input: unknown, surface: Pick<MaterialSurface, "
   if (mapping === "volume") {
     const radial = recipe.brushMode === "radial";
     material.anisotropy = radial || recipe.brushMode === "linear" ? recipe.anisotropy : 0;
-    const reliefMap = recipe.oxideCoverage > 0 && (recipe.recessOxidation || recipe.ridgeWear) ? relief : undefined;
+    const ageing = recipe.oxideCoverage > 0 && (recipe.recessOxidation || recipe.ridgeWear);
+    const reliefMap = ageing || recipe.recessShadow ? relief : undefined;
     material.customProgramCacheKey = () => `wincyc-r5-volume-r162-v6-${reliefMap ? "relief-" : ""}${recipe.patinaRoughness !== undefined ? "oxide-roughness-" : ""}${recipe.patinaMode}${patinaPatternStrength < 1 ? "-patina-pattern-v1" : ""}`;
     material.onBeforeCompile = shader => {
       const brushAngle = recipe.brushAngle * Math.PI / 180;
@@ -415,7 +416,9 @@ export function compileMaterial(input: unknown, surface: Pick<MaterialSurface, "
         g1Centre: { value: surface.centreMm.clone() }, g1HalfSize: { value: surface.halfSizeMm.clone() },
         ...(reliefMap && {
           reliefMap: { value: reliefMap.texture }, reliefScale: { value: reliefMap.scale },
-          recessOxidation: { value: recipe.recessOxidation ?? 0 }, ridgeWear: { value: recipe.ridgeWear ?? 0 },
+          recessOxidation: { value: ageing ? recipe.recessOxidation ?? 0 : 0 },
+          ridgeWear: { value: ageing ? recipe.ridgeWear ?? 0 : 0 },
+          recessShadow: { value: recipe.recessShadow ?? 0 },
         }),
         r5Size: { value: recipe.grainSize }, r5Strength: { value: recipe.grainStrength },
         r5Coverage: { value: recipe.oxideCoverage }, r5Spread: { value: recipe.patinaSpread },
@@ -446,7 +449,7 @@ export function compileMaterial(input: unknown, surface: Pick<MaterialSurface, "
         uniform sampler2D g1Field, g1IslandField, g1ConnectedField; uniform vec2 g1HalfSize, g1Centre; uniform vec3 g1Oxide;
         uniform float g1Anisotropy;
         ${VOLUME_MAPPING_DECLARATIONS}
-        ${reliefMap ? reliefShader : ""}
+        ${reliefMap ? reliefShader + "\nuniform float recessShadow;" : ""}
         ${patinaPatternStrength < 1 ? "uniform float r5PatinaPatternStrength;" : ""}
       `);
       shader.fragmentShader = after(shader.fragmentShader, "lights_physical_fragment", `
@@ -467,8 +470,11 @@ export function compileMaterial(input: unknown, surface: Pick<MaterialSurface, "
         ${recipe.patinaRoughness !== undefined ? "material.roughness = mix(material.roughness, r5OxideRoughness, r5Mix);" : ""}
         ${reliefMap ? `
           // Recesses receive less indirect light even when the oxide is brighter than the metal.
-          material.diffuseColor *= 1.0 - 0.48 * recessed;
-          material.specularColor *= 1.0 - 0.48 * recessed;
+          // Model-space cavity shading independent of patina and view direction.
+          float cavity = recessShadow * smoothstep(0.005, 0.24, profile);
+          float visibility = (1.0 - 0.48 * recessed) * (1.0 - cavity);
+          material.diffuseColor *= visibility;
+          material.specularColor *= visibility;
         ` : ""}
       `);
       shader.fragmentShader = after(shader.fragmentShader, "lights_physical_fragment", VOLUME_ANISOTROPY);
