@@ -113,7 +113,7 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
     // The draft's files first: `initialize` keeps only those its layers use.
     setPendingLogos(readAnonymousDraft(product.slug)?.logos ?? {});
     initialize(startingRecipe(product,finishCode), `new:${product.slug}`);
-  }, [product, initialize, setPendingLogos]);
+  }, [product, initialize, setPendingLogos, finishCode]);
 
   // Only once the store holds this product's recipe — never a previous page's.
   useEffect(() => {
@@ -172,7 +172,7 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
       navigate(`/designer-studio/editor/${data.id}`, { replace: true });
     };
     void claim().catch(()=>setClaimFailed(true));
-  }, [session, user, product, localModel, artwork, authLoading, membershipLoading, staffLoading, isStaff, primaryBrand, navigate, setPendingLogos]);
+  }, [session, user, product, localModel, artwork, authLoading, membershipLoading, staffLoading, isStaff, primaryBrand, navigate, setPendingLogos, finishCode]);
 
   if (claimFailed) return <div className="m-auto text-sm" role="alert">
     {language==="en" ? "Couldn't save your design. " : "未能儲存設計。"}
@@ -232,7 +232,7 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
 
   return (
     <WorkspaceShell
-      layerPanel={artwork && !localModel ? <LayersDock
+      layerPanel={artwork && !localModel ? <LayersDock showHistory
         reference={product.model_branding_reference}
         scaleFactor={product.model_scale_factor}
         process={processThresholds(selectedFinish?.process, language)}

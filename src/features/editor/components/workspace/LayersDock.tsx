@@ -1,8 +1,8 @@
 import { randomUUID } from "@/lib/uuid";
 import { useRef, useState } from "react";
-import { ImagePlus, Plus } from "lucide-react";
+import { ImagePlus, Plus, Undo2, Redo2 } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
-import { useEditorStore } from "../../store/useEditorStore";
+import { selectCanUndo, selectCanRedo, useEditorStore } from "../../store/useEditorStore";
 import { newTextLayer } from "../../lib/recipe";
 import { RASTER_MIME_TYPES } from "../../lib/logoSvg";
 import { useLogoSources } from "../../hooks/useLogoAssets";
@@ -39,6 +39,7 @@ export function LayersDock({
   process,
   markedGroupIndices,
   alternateModel = false,
+  showHistory = false,
 }: {
   faceDiameterMm: number;
   /** The product's recovered branding (raw units, C8); null → E1 §3.3 fallbacks. */
@@ -48,6 +49,7 @@ export function LayersDock({
   process: ProcessThresholds | null;
   markedGroupIndices: number[];
   alternateModel?: boolean;
+  showHistory?: boolean;
 }) {
   const { t, language } = useI18n();
   const body = useRef<HTMLDivElement>(null);
@@ -73,11 +75,19 @@ export function LayersDock({
   const minDepthMm = process?.min_deboss_depth_mm ?? null;
   const { fileInput, logoError, uploading, onLogoFile, signedIn } = useLogoUpload({ faceDiameterMm, minDepthMm });
 
-  const parts = <UngroupedDropTarget kind="part"><PartsGroup markedGroupIndices={alternateModel ? [] : markedGroupIndices} open={artwork ? showParts : open.parts} onToggle={artwork ? ()=>setShowParts(v=>!v) : toggle("parts")} scrollerRef={body} preview={alternateModel} /></UngroupedDropTarget>;
+  const canUndo = useEditorStore(selectCanUndo);
+  const canRedo = useEditorStore(selectCanRedo);
+  const parts = <UngroupedDropTarget kind="part"><PartsGroup key={partsReport?.inspection?.key} markedGroupIndices={alternateModel ? [] : markedGroupIndices} open={artwork ? showParts : open.parts} onToggle={artwork ? ()=>setShowParts(v=>!v) : toggle("parts")} scrollerRef={body} preview={alternateModel} /></UngroupedDropTarget>;
   return (
     <LayerDragProvider><div className={artwork && wide ? "flex min-h-0 flex-1 flex-col" : "border border-border"} data-testid="layers-dock">
-      <div className={artwork ? "border-b px-4 py-3.5" : "border-b border-border px-3 py-1.5"} data-testid="layers-dock-header">
-        <h3 className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{t("editor.layers.title")}</h3>
+      <div className={artwork ? "flex items-center gap-1 border-b pl-4 pr-11 py-2" : "border-b border-border px-3 py-1.5"} data-testid="layers-dock-header">
+        <h3 className="mr-auto text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{t("editor.layers.title")}</h3>
+        {artwork && showHistory && <>
+          <button type="button" data-testid="dock-undo" disabled={!canUndo} className="rounded p-2 hover:bg-secondary disabled:opacity-30"
+            title={t("editor.branding.undo")} aria-label={t("editor.branding.undo")} onClick={()=>useEditorStore.getState().undo()}><Undo2 size={16}/></button>
+          <button type="button" data-testid="dock-redo" disabled={!canRedo} className="rounded p-2 hover:bg-secondary disabled:opacity-30"
+            title={t("editor.branding.redo")} aria-label={t("editor.branding.redo")} onClick={()=>useEditorStore.getState().redo()}><Redo2 size={16}/></button>
+        </>}
       </div>
 
       {/* The dock's own height, which is what keeps Properties on screen. A
@@ -150,8 +160,7 @@ export function LayersDock({
           {artwork && !layers.length ? null : rootLayers.length || !layers.length ? <LayerList layers={rootLayers} logoSources={logoSources} /> : <p className="text-xs text-muted-foreground">{t("editor.groups.allBrandingGrouped")}</p>}
         </DockSection></UngroupedDropTarget>
 
-        {artwork && parts}
-        {!alternateModel && <PaintGroupsSection markedGroupIndices={markedGroupIndices} />}
+        {!artwork && !alternateModel && <PaintGroupsSection markedGroupIndices={markedGroupIndices} />}
 
         {alternateModel ? (
           <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{t("editor.format.primaryTools")}</p>
@@ -170,7 +179,8 @@ export function LayersDock({
         </DockSection>
 
         </>}
-        {!artwork && parts}
+        {artwork && !alternateModel && <PaintGroupsSection markedGroupIndices={markedGroupIndices} />}
+        {parts}
       </div>
     </div></LayerDragProvider>
   );

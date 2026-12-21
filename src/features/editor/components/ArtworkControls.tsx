@@ -1,3 +1,4 @@
+import { finishNames } from "../lib/materials/approvedPreview";
 import { SurfaceImage } from "@/features/editor/components/SurfaceImage";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -14,8 +15,8 @@ export function originalArtwork(product: EditorProduct) {
     size_variant_id: product.size_variants[0].id, finish_id: product.default_finish_id };
 }
 
-function Picture({ model }: { model: DisplayModel }) {
-  if (model.chunks.length) return <SurfaceImage id={model.id} code="07" className="h-full w-full object-contain" />;
+function Picture({ model, code }: { model: DisplayModel; code: string }) {
+  if (model.chunks.length) return <SurfaceImage id={model.id} code={code} className="h-full w-full object-contain" />;
   return <svg viewBox="0 0 100 100" className="h-full w-full" fill="#928975" fillRule="evenodd">
     {model.id==="button" ? <><circle cx="50" cy="50" r="38"/>{[40,60].flatMap(x=>[40,60].map(y=><circle key={x+'-'+y} cx={x} cy={y} r="5" fill="white"/>))}</>
       : <path d={model.id==="plate"?"M5 26H95V74H5Z":"M28 12H72L65 88H35ZM40 20V37H60V20Z"}/>}
@@ -28,6 +29,9 @@ type Props = { models: DisplayModel[]; product:EditorProduct; size:number; disab
 export function ArtworkControls({models,product,size,disabled,onSize,onSwitch}:Props) {
   const en=useI18n().language==="en";
   const navigate=useNavigate();
+  const finish=useEditorStore(s=>s.recipe.finish_id);
+  const index=finishNames.indexOf(finish ?? "");
+  const code=index<0 ? "04" : String(index+1).padStart(2,"0");
   const current=models.find(m=>m.key===product.id.slice(8));
   const [open,setOpen]=useState(false);
   const [filter,setFilter]=useState("");
@@ -46,12 +50,12 @@ export function ArtworkControls({models,product,size,disabled,onSize,onSwitch}:P
     setPending(null);
     if (!onSwitch) {
       setOpen(false);
-      navigate("/designer-studio/editor/new?artwork="+pending);
+      navigate("/designer-studio/editor/new?artwork="+pending+"&finish="+code);
       return;
     }
     setBusy(true);
     onSwitch(target).then(()=>setOpen(false)).catch(()=>setFailed(true)).finally(()=>setBusy(false));
-  },[pending,busy,disabled,next.data,next.error,onSwitch,navigate]);
+  },[pending,busy,disabled,next.data,next.error,onSwitch,navigate,code]);
   if(!current) return null;
   const results=models.filter(m=>(category==="examples" ? !m.chunks.length : m.chunks.length && (!category||category===m.category)) &&
     ('#'+m.id+' '+m.category).toLowerCase().includes(filter.trim().toLowerCase()));
@@ -68,7 +72,7 @@ export function ArtworkControls({models,product,size,disabled,onSize,onSwitch}:P
   return <div className="space-y-3 text-xs">
     <button type="button" aria-label="Artwork" disabled={disabled} onClick={()=>{setOpen(true);setFailed(false);setCategory(current.chunks.length?"":"examples");setFilter("")}}
       className="flex w-full items-center gap-3 text-left disabled:opacity-50">
-      <span className="h-16 w-16 shrink-0 rounded bg-stone-100"><Picture model={current}/></span>
+      <span className="h-16 w-16 shrink-0 rounded bg-stone-100"><Picture code={code} model={current}/></span>
       <span className="flex-1"><b>#{current.id}</b><span className="mt-1 block">{current.category}</span></span><ChevronRight size={16}/>
     </button>
     <div className="flex items-center justify-between gap-2">
@@ -99,7 +103,7 @@ export function ArtworkControls({models,product,size,disabled,onSize,onSwitch}:P
           {results.map(m=><button key={m.key} type="button" disabled={!!pending||busy||disabled} aria-pressed={m.key===current.key}
             className="rounded border bg-stone-50 p-2 text-left text-xs hover:border-stone-500 aria-pressed:border-black"
             onClick={()=>{setFailed(false);if(current.key===m.key)setOpen(false);else setPending(m.key)}}>
-            <span className="block aspect-square"><Picture model={m}/></span><b>#{m.id}</b><span className="mt-1 block">{m.category}</span>
+            <span className="block aspect-square"><Picture code={code} model={m}/></span><b>#{m.id}</b><span className="mt-1 block">{m.category}</span>
           </button>)}
           {!results.length && <p>{en?"No matches":"沒有相符產品"}</p>}
         </div>

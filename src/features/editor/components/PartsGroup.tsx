@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { ComponentReview } from "./ComponentReview";
+import { componentGroups } from "../lib/componentGroups";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { selectHiddenGroups, useEditorStore } from "../store/useEditorStore";
 import { DOCK_ROW_PX, VIRTUALISE_ABOVE, rowWindow, type RowWindow } from "../lib/rowWindow";
@@ -41,7 +43,6 @@ export function PartsGroup({
 }) {
   const { t, language } = useI18n();
   const display = useEditorStore(s => !!s.recipe.artwork_key && !s.localModel);
-  const [number,setNumber] = useState("");
   const report = useEditorStore((s) => s.partsReport);
   const hidden = useEditorStore(preview ? (s) => s.previewHiddenParts : selectHiddenGroups);
   const originalLettering = useEditorStore((s) => s.recipe.view.original_lettering === true);
@@ -51,6 +52,12 @@ export function PartsGroup({
   const renamePart = useEditorStore((s) => s.renamePart);
   const partNames = useEditorStore((s) => s.recipe.part_names);
   const inspection = display && !preview ? report?.inspection : undefined;
+  const finish = useEditorStore(s => s.recipe.finish_id);
+  const meshes = inspection?.meshes;
+  const clusters = useMemo(() => meshes ? componentGroups(meshes) : [], [meshes]);
+  const [scope, setScope] = useState<number | null>(null);
+  const [query, setQuery] = useState("");
+  const scoped = scope == null ? undefined : clusters[scope];
   const label = (i:number) => partDisplayName(i, inspection?.meshes[i]
     ? partLabel(inspection.key,i,inspection.meshes[i],inspection.largest,language==="en")
     : report?.groups[i]?.name ?? "",partNames);
@@ -69,12 +76,25 @@ export function PartsGroup({
   const paintGroups = useEditorStore(s => s.recipe.paint_groups);
   const grouped = new Set(preview ? [] : (paintGroups ?? []).flatMap(group => group.members.filter(member => member.kind === "part").map(member => Number(member.id))));
   const marked = new Set(markedGroupIndices);
-  const groups = (report?.groups ?? []).filter((group) => !marked.has(group.sourceIndex) && !grouped.has(group.index));
+  const ungrouped = (report?.groups ?? []).filter((group) => !marked.has(group.sourceIndex) && !grouped.has(group.index));
+  const term = query.trim().toLowerCase();
+  const allowed = scoped && new Set(scoped);
+  const groups = inspection ? ungrouped.filter(g => (!allowed || allowed.has(g.index)) &&
+    (!term || (/^#?\d+$/.test(term) ? String(g.index+1) === term.replace(/^#/, "") : label(g.index).toLowerCase().includes(term)))) : ungrouped;
+  const selectedId = multiSelection.find(item=>item.kind==="part")?.id;
+  const focusIndex = groups.length === 1 ? groups[0].index : groups.find(g=>String(g.index)===selectedId)?.index;
+  function focusLayer() {
+    if (focusIndex == null) return;
+    useEditorStore.getState().setEditorTool("select");
+    select({kind:"part",id:String(focusIndex)});
+    if (isolatedPart!==focusIndex) isolatePart(focusIndex);
+  }
   const hiddenSet = new Set(hidden);
   const visiblePreviewCount = preview ? groups.filter((group) => !matchesPart(group, hiddenSet)).length : 0;
   const hiddenCount = groups.filter((group) => matchesPart(group, hiddenSet)).length + (originalLettering ? 0 : marked.size > 0 ? 1 : 0);
 
   const list = useRef<HTMLUListElement>(null);
+  const filterBar = useRef<HTMLDivElement>(null);
   const rangeAnchor = useRef<number | null>(null);
   const [window_, setWindow] = useState<RowWindow>(() => rowWindow(0, 0, 0));
 
@@ -96,15 +116,19 @@ export function PartsGroup({
       setWindow((current) => (current.start === next.start && current.end === next.end ? current : next));
     };
     measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    Array.from(scroller.children).forEach(child => observer.observe(child));
     scroller.addEventListener("scroll", measure, { passive: true });
     window.addEventListener("resize", measure);
     return () => {
+      observer.disconnect();
       scroller.removeEventListener("scroll", measure);
       window.removeEventListener("resize", measure);
     };
     // `window_` is deliberately not a dependency: measuring sets it, and
     // re-subscribing on every scroll tick would be the same listener again.
-  }, [open, groups.length, scrollerRef]);
+  }, [open, groups.length, scrollerRef, scope, query]);
 
   return (
     <DockSection
@@ -134,6 +158,13 @@ export function PartsGroup({
         </ul>
       )}
 
+      {inspection && clusters.length>1 && <ComponentReview meshes={inspection.meshes} groups={clusters}
+        en={language==="en"} finish={finish ?? ""} onInspect={index=>{
+          setScope(index);
+          setQuery("");
+          rangeAnchor.current = null;
+          requestAnimationFrame(()=>filterBar.current?.scrollIntoView({block:"nearest"}));
+        }}/>}
       {inspection && <ExplodedParts key={inspection.key} meshes={inspection.meshes} label={label}
         en={language==="en"} selected={Number(multiSelection.find(s=>s.kind==="part")?.id ?? 0)}
         onPick={index=>{
@@ -141,30 +172,32 @@ export function PartsGroup({
           if(isolatedPart!=null && isolatedPart!==index) isolatePart(isolatedPart);
           tool.setEditorTool("select");
           select({kind:"part",id:String(index)});
-          setNumber(String(index+1));
-          const row=groups.findIndex(g=>g.index===index);
+          setScope(null);
+          setQuery("");
+          const row=ungrouped.findIndex(g=>g.index===index);
           const scroller=scrollerRef.current;
           if(row>=0 && list.current && scroller) scroller.scrollTop+=list.current.getBoundingClientRect().top-scroller.getBoundingClientRect().top+row*DOCK_ROW_PX-scroller.clientHeight/2;
         }}/>}
-      {display && !preview && groups.length > 1 && (
-        <div className="flex items-center gap-2 py-2 text-xs">
-          <input type="number" min={1} max={report?.groups.length} value={number}
-            aria-label={language==="en"?"Part number":"部件編號"}
-            className="min-w-0 flex-1 border border-border bg-transparent px-2 py-1"
-            placeholder={"# 1 – "+report?.groups.length} onChange={e=>setNumber(e.target.value)} />
-          <button type="button" className="border border-border px-2 py-1 disabled:opacity-40"
-            disabled={!report?.groups.some(g=>g.index===Number(number)-1)}
-            onClick={()=>{
-              const index=Number(number)-1;
-              useEditorStore.getState().setEditorTool("select");
-              select({kind:"part",id:String(index)});
-              if (isolatedPart!==index) isolatePart(index);
-            }}>{language==="en"?"Focus":"單獨查看"}</button>
-          {isolatedPart!=null && <button type="button" className="underline" onClick={()=>isolatePart(isolatedPart)}>
+      {inspection && ungrouped.length > 1 && <div ref={filterBar} className="space-y-1 pt-1">
+        {clusters.length>1 && <select data-testid="component-filter" className="h-8 w-full rounded border bg-background px-2 text-xs"
+          aria-label={language==="en"?"Component":"部件分組"} value={scope ?? ""}
+          onChange={e=>{setScope(e.target.value===""?null:Number(e.target.value));setQuery("");rangeAnchor.current=null}}>
+          <option value="">{language==="en"?"All layers":"全部圖層"} · {ungrouped.length}</option>
+          {clusters.map((items,i)=><option key={i} value={i}>{language==="en"?"Component":"部件"} {i+1} · {items.length}</option>)}
+        </select>}
+        <div className="flex items-center gap-1 pb-2 text-xs">
+          <input type="search" value={query} aria-label={language==="en"?"Search layers":"搜尋圖層"}
+            placeholder={language==="en"?"Search name or #":"搜尋名稱或編號"}
+            className="h-8 min-w-0 flex-1 rounded border bg-background px-2"
+            onKeyDown={e=>{if (e.key==="Enter" && !e.nativeEvent.isComposing) focusLayer()}}
+            onChange={e=>{setQuery(e.target.value);rangeAnchor.current=null}}/>
+          {focusIndex!=null && focusIndex!==isolatedPart && <button type="button" className="rounded border p-2" onClick={focusLayer}>
+            {language==="en"?"Focus":"單獨查看"}</button>}
+          {isolatedPart!=null && <button type="button" className="p-1 underline" onClick={()=>isolatePart(isolatedPart)}>
             {language==="en"?"Restore":"還原"}
           </button>}
         </div>
-      )}
+      </div>}
       <ul
         ref={list}
         className="border-t border-border"
@@ -219,7 +252,7 @@ export function PartsGroup({
           />
         ))}
         {window_.padBottomPx > 0 && <li aria-hidden="true" style={{ height: window_.padBottomPx }} />}
-        {groups.length === 0 && markedGroupIndices.length === 0 && <li className="py-1 text-xs text-muted-foreground">{t(grouped.size ? "editor.groups.allPartsGrouped" : "editor.parts.empty")}</li>}
+        {groups.length === 0 && markedGroupIndices.length === 0 && <li className="py-1 text-xs text-muted-foreground">{(term || scoped) ? (language==="en"?"No matching layers":"沒有相符圖層") : t(grouped.size ? "editor.groups.allPartsGrouped" : "editor.parts.empty")}</li>}
       </ul>
     </DockSection>
   );
