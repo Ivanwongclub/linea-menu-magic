@@ -1,3 +1,4 @@
+import { artworkScope, styleArtwork, type ArtworkStyle } from "../lib/artworkScope.ts";
 import { assignPartFinish, finishTargets } from "../lib/partFinishes.ts";
 import { moveZones } from "../lib/zones.ts";
 import { withZoneDraft, type ZoneDraft } from "../lib/recipe.ts";
@@ -128,6 +129,9 @@ interface CatalogueSnapshot {
  * state (rulings §3).
  */
 interface EditorState {
+  partAdditive: boolean;
+  setPartAdditive: (enabled:boolean)=>void;
+  styleSelection: (style:ArtworkStyle, continuous?:boolean)=>void;
   recipe: DraftRecipe;
   /** The one selected thing, or nothing (E2 U1). */
   selection: Selection | null;
@@ -430,6 +434,7 @@ const resetModelState = {
   previewHiddenParts: [],
   selection: null,
   multiSelection: [],
+  partAdditive: false,
   hoveredPartIndex: null,
   isolatedPartIndex: null,
   copiedPartStyle: null,
@@ -492,6 +497,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   ...startEditorHistory(emptyRecipe()),
   selection: null,
   multiSelection: [],
+  partAdditive: false,
   hoveredPartIndex: null,
   isolatedPartIndex: null,
   copiedPartStyle: null,
@@ -558,6 +564,15 @@ export const useEditorStore = create<EditorState>((set) => ({
   clearVersionContext: () => set((s) => editorHistoryFields(applyDocumentDiscrete(history(s), withoutSourceVersion(s.recipe), null))),
   setSizeVariantId: (id, ratio = 1) =>
     set((s) => ({ ...discrete(s, (r) => ({ ...r, size_variant_id: id, layers: scaleLayers(r.layers, ratio) })), zoneDraft: null, zonePicking: false, paintZoneId: null })),
+  setPartAdditive: partAdditive => set({partAdditive}),
+  styleSelection: (style,continuous=false) => set(s=>{
+    const report = s.partsReport;
+    if (!report?.inspection || s.localModel || report.inspection.key!==s.recipe.artwork_key) return s;
+    const scope = artworkScope(s.recipe,report.groups,s.selection,s.multiSelection);
+    const recipe = styleArtwork(s.recipe,scope,style);
+    if (recipe===s.recipe) return s;
+    return continuous ? {recipe} : discrete(s,()=>recipe);
+  }),
   setPartFinish: (key, indices, finish) => set(s => {
     if (s.localModel || s.recipe.artwork_key !== key || s.partsReport?.inspection?.key !== key) return s;
     const targets = finishTargets(s.recipe, s.partsReport.groups, indices);
@@ -893,7 +908,8 @@ export const useEditorStore = create<EditorState>((set) => ({
     const current = s.multiSelection.length ? s.multiSelection : s.selection ? [s.selection] : [];
     const key = (item: Selection) => `${item.kind}:${item.id}`;
     const merged = [...current];
-    for (const item of range) if (!merged.some(existing => key(existing) === key(item))) merged.push(item);
+    const ids = new Set(current.map(key));
+    for (const item of range) if (!ids.has(key(item))) { ids.add(key(item)); merged.push(item); }
     const active = range[range.length - 1];
     return { selection: active, multiSelection: merged, matchedPartIndices: [], hoveredPartIndex: null, zoneDraft: null, zonePicking: false, zonePreviewVisible: true, paintZoneId: active.kind === "zone" && active.id === s.paintZoneId ? s.paintZoneId : null };
   }),

@@ -998,7 +998,8 @@ export function EditorModelScene({
             if (!part || markedGroupIndices.includes(part.sourceIndex)) return;
             event.stopPropagation();
             if (!primaryParts) useEditorStore.getState().setEditorTool("select");
-            select({ kind: "part", id: String(part.index) }, primaryParts && (event.nativeEvent.metaKey || event.nativeEvent.ctrlKey));
+            const multi = primaryParts && url.startsWith("display:") && (event.nativeEvent.shiftKey || useEditorStore.getState().partAdditive);
+            select({ kind: "part", id: String(part.index) }, multi || (primaryParts && (event.nativeEvent.metaKey || event.nativeEvent.ctrlKey)));
           }}
           onPointerOver={(event: ThreeEvent<PointerEvent>) => {
             if (calibration) return;
@@ -1105,11 +1106,11 @@ export function EditorModelScene({
           {/* A small inset letter can be completely occluded by the base.
               Show its footprint as an editor-only guide, never a material override. */}
           {showEditingGuides && !editingZone && primaryParts && url.startsWith("display:") &&
-            highlightedMesh && !highlightedMesh.userData.pointLayer && isolated==null &&
+            hoveredPartIndex!=null && !hover && highlightedMesh && !highlightedMesh.userData.pointLayer && isolated==null &&
             highlightedMesh.geometry.attributes.position.count < faceData.total*.45 &&
             <mesh geometry={highlightedMesh.geometry} position={model.position} scale={model.scale}
               raycast={()=>{}} renderOrder={998}>
-              <meshBasicMaterial color="#00bfac" transparent opacity={.54} depthTest={false}
+              <meshBasicMaterial color="#ffbb55" transparent opacity={.23} depthTest={false}
                 depthWrite={false} toneMapped={false} side={THREE.FrontSide}/>
             </mesh>}
           {pointIndex != null && model.children[pointIndex]?.userData.pointLayer && !hiddenIndices.includes(pointIndex) &&
@@ -1128,7 +1129,7 @@ export function EditorModelScene({
         <SelectionOutlinePass
           selectedObjects={selectedOutlineObjects}
           artwork={url.startsWith("display:")}
-          enabled={showEditingGuides && !editingZone && !calibration}
+          enabled={showEditingGuides && !editingZone && !calibration && !hover}
         />
         <BrandingMeshes
           surfaceMap={surfaceMap}

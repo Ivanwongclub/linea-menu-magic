@@ -260,11 +260,11 @@ export function PartsGroup({
                 select(target);
                 return;
               }
-              const additive = event.metaKey || event.ctrlKey;
+              const additive = event.metaKey || event.ctrlKey || (display && tool.partAdditive);
               const toolActive = tool.eyedropperArmed || tool.paintBucketArmed || tool.eraserArmed || tool.sameColourArmed || tool.isolateToolArmed;
               if (event.shiftKey && !toolActive) {
                 const selectedAnchor = tool.selection?.kind === "part" ? Number(tool.selection.id) : null;
-                const anchor = rangeAnchor.current ?? selectedAnchor ?? group.index;
+                const anchor = selectedAnchor ?? rangeAnchor.current ?? group.index;
                 const from = groups.findIndex(item => item.index === anchor);
                 const to = groups.findIndex(item => item.index === group.index);
                 if (from >= 0 && to >= 0) selectRange(groups.slice(Math.min(from, to), Math.max(from, to) + 1).map(item => ({ kind: "part" as const, id: String(item.index) })));

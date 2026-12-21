@@ -1,3 +1,4 @@
+import type { ArtworkStyle } from "../lib/artworkScope";
 import { useEffect, useId, useRef, useState } from "react";
 import { Lock, LockOpen } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -12,7 +13,7 @@ import { ValueSlider } from "./controls/ValueSlider";
 import { groupForMember, memberGradientColour, orderedGroupMembers } from "../lib/paintGroups";
 
 /** The model's colour changes independently of its material and surface finish. */
-export function ModelColourControl({ originalHex, sourceAppearance, global = false }: { originalHex: string | null | undefined; sourceAppearance: boolean; global?: boolean }) {
+export function ModelColourControl({ originalHex, sourceAppearance, global = false, scope }: { scope?: {label:string; multiple:boolean; canReset:boolean; write:(value:ArtworkStyle)=>void}; originalHex: string | null | undefined; sourceAppearance: boolean; global?: boolean }) {
   const { t } = useI18n();
   const pickerId = useId();
   const recipe = useEditorStore((s) => s.recipe);
@@ -23,13 +24,15 @@ export function ModelColourControl({ originalHex, sourceAppearance, global = fal
   const testId = (name: string) => global && selection ? undefined : name;
   const parts = useEditorStore((s) => s.partsReport?.groups);
   const setColourForTarget = useEditorStore((s) => s.setColourForTarget);
-  const setGradientForTarget = useEditorStore(s => s.setGradientForTarget);
+  const setGradient = useEditorStore(s => s.setGradientForTarget);
+  const setGradientForTarget: typeof setGradient = (item,value) => scope && value
+    ? scope.write({gradient:value}) : setGradient(item,value);
   const toggleColourLock = useEditorStore((s) => s.toggleColourLock);
-  const locked = isColourLocked(recipe, target);
+  const locked = !scope?.multiple && isColourLocked(recipe, target);
   const { data: finishes } = usePublicFinishes();
-  const setColour = (hex: string | null) => setColourForTarget(target, hex);
+  const setColour = (hex: string | null) => scope ? scope.write({colour:hex}) : setColourForTarget(target, hex);
   const override = colourOverride(recipe, target);
-  const canReset = hasColourOverride(recipe, target);
+  const canReset = scope?.canReset ?? hasColourOverride(recipe, target);
   const part = target?.kind === "part" ? parts?.find(part => String(part.index) === target.id) : undefined;
   const layer = target?.kind === "layer" ? recipe.layers.find(layer => layer.id === target.id) : undefined;
   const zone = target?.kind === "zone" ? recipe.zones?.find(zone => zone.id === target.id) : undefined;
@@ -74,11 +77,11 @@ export function ModelColourControl({ originalHex, sourceAppearance, global = fal
         </label>
         <span className="flex min-w-0 items-center gap-2">
           <span className="min-w-0 truncate text-xs text-muted-foreground" data-testid={testId("model-colour-target")} title={name}>
-            {target ? t("editor.colour.scopeSelected", { name }) : t("editor.colour.scopeAll")}
+            {scope?.label ?? (target ? t("editor.colour.scopeSelected", { name }) : t("editor.colour.scopeAll"))}
           </span>
-          <button type="button" data-testid={testId("model-colour-lock")} aria-pressed={locked} aria-label={t(locked ? "editor.colour.unlock" : "editor.colour.lock")} title={t(locked ? "editor.colour.unlock" : "editor.colour.lock")} onClick={() => toggleColourLock(target)} className={`flex h-6 w-6 shrink-0 items-center justify-center border border-foreground ${locked ? "bg-foreground text-background" : "text-foreground"}`}>
+          {!scope?.multiple && <button type="button" data-testid={testId("model-colour-lock")} aria-pressed={locked} aria-label={t(locked ? "editor.colour.unlock" : "editor.colour.lock")} title={t(locked ? "editor.colour.unlock" : "editor.colour.lock")} onClick={() => toggleColourLock(target)} className={`flex h-6 w-6 shrink-0 items-center justify-center border border-foreground ${locked ? "bg-foreground text-background" : "text-foreground"}`}>
             {locked ? <Lock className="h-3.5 w-3.5" strokeWidth={1.5} /> : <LockOpen className="h-3.5 w-3.5" strokeWidth={1.5} />}
-          </button>
+          </button>}
         </span>
       </div>
       <fieldset disabled={locked} className="m-0 min-w-0 space-y-2 border-0 p-0 disabled:opacity-50">

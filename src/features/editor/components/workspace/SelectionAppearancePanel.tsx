@@ -27,6 +27,8 @@ interface Props {
 /** Non-modal: selecting another part, orbiting and typing remain available. */
 export function SelectionAppearancePanel({ active = true, ...props }: Props) {
   const selection = useEditorStore(s => s.selection);
+  const artwork = useEditorStore(s=>!!s.recipe.artwork_key && !s.localModel);
+  if (artwork && (!selection || selection.kind==="part")) return active ? <ArtworkSelectionBadge/> : null;
   return selection ? <SelectedAppearance key={`${selection.kind}:${selection.id}`} selection={selection} active={active} {...props} /> : null;
 }
 
@@ -185,4 +187,29 @@ function IsolatePartButton({ index }: { index: number }) {
       {t(isolating ? "editor.parts.showAll" : "editor.parts.isolate")}
     </button>
   );
+}
+
+function ArtworkSelectionBadge() {
+  const {language} = useI18n();
+  const en = language==="en";
+  const hover = useEditorStore(s=>s.hoveredPartIndex);
+  const selection = useEditorStore(s=>s.selection);
+  const multi = useEditorStore(s=>s.multiSelection);
+  const additive = useEditorStore(s=>s.partAdditive);
+  const {wide,setTab} = useWorkspace();
+  const count = multi.length || (selection ? 1 : 0);
+  useEffect(()=>{
+    if (!wide && selection && !additive) setTab("properties");
+  },[wide,selection,additive,setTab]);
+  if (!count && hover==null && !additive) return null;
+  return <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
+    <div data-testid="canvas-scope" className="flex items-center gap-2 rounded-full border bg-white/95 px-3 py-1.5 text-xs font-medium shadow-sm">
+      {hover!=null && <span className="text-amber-800">{en?"Hover":"指向"} #{hover+1}</span>}
+      {count>0 && <span className="text-teal-900">{count===1 ? (en?"Selected #":"已選 #")+(Number(selection?.id)+1) : en?count+" selected":"已選 "+count+" 層"}</span>}
+      {additive && <span className="text-teal-800">{en?"Multi-select":"多選"}</span>}
+      {!!count && <button type="button" className="pointer-events-auto border-l pl-2" data-testid="clear-artwork-selection"
+        onClick={()=>{const s=useEditorStore.getState();s.setPartAdditive(false);s.select(null)}}>
+        {en?"Clear":"清除"}</button>}
+    </div>
+  </div>;
 }

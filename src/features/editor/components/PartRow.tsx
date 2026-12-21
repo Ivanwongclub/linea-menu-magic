@@ -64,7 +64,7 @@ export function PartRow({
         "flex items-center gap-2 border-b border-l-2 border-border px-2",
         selected ? (geometry ? "border-l-teal-700 bg-teal-100" : "border-l-foreground bg-secondary") : "border-l-transparent",
         geometry && "gap-1 px-1",
-        hovered && "border-l-foreground/50 bg-secondary/70 text-foreground",
+        hovered && !selected && "border-l-amber-500 bg-amber-50 text-foreground",
         isDragging && "opacity-40",
       )}
       data-testid={testId}

@@ -54,6 +54,7 @@ export function LayersDock({
   showHistory?: boolean;
 }) {
   const { t, language } = useI18n();
+  const additive = useEditorStore(s=>s.partAdditive);
   const body = useRef<HTMLDivElement>(null);
   // Parts closed, the rest open (E2 §3.4 item 3). Since U11 the sections are
   // the workspace's own state: remembered per user, reset by Reset workspace,
@@ -86,6 +87,11 @@ export function LayersDock({
     <LayerDragProvider><div className={artwork && wide ? "flex min-h-0 flex-1 flex-col" : "border border-border"} data-testid="layers-dock">
       <div className={artwork ? "flex items-center gap-1 border-b pl-4 pr-11 py-2" : "border-b border-border px-3 py-1.5"} data-testid="layers-dock-header">
         <h3 className="mr-auto text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{t("editor.layers.title")}</h3>
+        {artwork && !alternateModel && <button type="button" data-testid="multi-mode" aria-pressed={additive}
+          className="rounded-md border px-2 py-1 text-[11px] aria-pressed:bg-teal-900 aria-pressed:text-white"
+          title={language==="en"?"Click parts to add or remove · Shift for range":"點選部件加入或移除 · Shift 連選"}
+          onClick={()=>{const s=useEditorStore.getState();s.setEditorTool("select");s.setPartAdditive(!additive)}}>
+          {language==="en"?"Multi-select":"多選"}</button>}
         {artwork && showHistory && <>
           <button type="button" data-testid="dock-undo" disabled={!canUndo} className="rounded p-2 hover:bg-secondary disabled:opacity-30"
             title={t("editor.branding.undo")} aria-label={t("editor.branding.undo")} onClick={()=>useEditorStore.getState().undo()}><Undo2 size={16}/></button>

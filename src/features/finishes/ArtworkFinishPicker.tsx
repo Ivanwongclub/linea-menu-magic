@@ -9,14 +9,15 @@ import { FinishSwatch } from "./FinishSwatch";
 
 type Props = {
   artworkId?: string;
+  indices?: number[];
   finishes: PickerFinish[];
   selectedId: string | null;
   onSelect: (finish: PickerFinish) => void;
 };
 
-export function ArtworkFinishPicker({ finishes, selectedId, onSelect, artworkId }: Props) {
+export function ArtworkFinishPicker({ finishes, selectedId, onSelect, artworkId, indices }: Props) {
   const { language, t } = useI18n();
-  const trial = useFinishTrial();
+  const trial = useFinishTrial(indices);
   const [sample,setSample] = useState(false);
   const [query, setQuery] = useState("");
   const search = query.trim().toLowerCase();

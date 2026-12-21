@@ -1,3 +1,4 @@
+import { ArtworkAppearance } from "./ArtworkAppearance";
 import { ArtworkControls } from "./ArtworkControls";
 import { useEditorStore } from "../store/useEditorStore";
 import { useState, type ReactNode } from "react";
@@ -103,7 +104,7 @@ export function EditorPanel({
   const artwork = !!artworkOptions && !localModelName;
   const { isEditor } = useCatalogueEditorStatus();
   const Picker = artwork ? ArtworkFinishPicker : FinishSelectionPicker;
-  const custom = useEditorStore(s=>!!(s.recipe.base_colour_hex || s.recipe.base_gradient || s.recipe.base_colour));
+
   const activeModel = artworkOptions?.find(m=>m.key===product.id.slice(8) && m.chunks.length);
   const { t, language } = useI18n();
   const modelSizeMm = useEditorStore((s) => s.modelSizeMm);
@@ -224,6 +225,7 @@ export function EditorPanel({
           </PanelGroup>
         )}
 
+        {artwork && !alternateModel ? <ArtworkAppearance key={product.id} id={activeModel?.id}/> :
         <PanelGroup group={appearanceMode === "source" ? "source" : "finish"} title={t(appearanceMode === "source" ? "editor.panel.source" : "editor.panel.finish")}>
           {appearanceMode === "source" ? (
             <p className="text-xs text-muted-foreground">{t("editor.panel.sourceHint")}</p>
@@ -233,7 +235,7 @@ export function EditorPanel({
                 <div className="flex items-center gap-3">
                   <FinishSwatch finish={selectedFinish} className={artwork?"h-20 w-20 shrink-0 drop-shadow-md":"w-14 h-14 shrink-0 border border-border"} />
                   <div className="space-y-0.5 min-w-0">
-                    {artwork && <p className="text-[11px] tracking-widest text-muted-foreground">WINC　/　{selectedFinish.cyc_code}</p>}
+                    {artwork && <p className="text-[11px] tracking-widest text-muted-foreground">WINC / {selectedFinish.cyc_code}</p>}
                     <p className="text-sm font-medium text-foreground">{finishMarketingName(selectedFinish, language)}</p>
                     <p className="text-xs text-muted-foreground">{artwork && language !== "en" ? selectedFinish.marketing_name : finishAxisLine(selectedFinish, language)}</p>
                   </div>
@@ -249,6 +251,9 @@ export function EditorPanel({
               )}
             </>
           )}
+          {!product.is_metal && appearanceMode !== "source" && colourPalette}
+          {!artwork && <ModelColourControl global originalHex={originalColour} sourceAppearance={appearanceMode === "source"} />}
+        </PanelGroup>}
           {isEditor && activeModel && (
             <a href={`/admin/material-lab?artwork=${activeModel.id}&finish=${encodeURIComponent(selectedFinish?.cyc_code ?? "")}`}
               target="_blank" rel="noopener noreferrer" data-testid="open-material-lab"
@@ -256,12 +261,6 @@ export function EditorPanel({
               <Aperture size={16} /> Material &amp; Finish Lab <ArrowUpRight size={14} />
             </a>
           )}
-          {!product.is_metal && appearanceMode !== "source" && colourPalette}
-          {!artwork && <ModelColourControl global originalHex={originalColour} sourceAppearance={appearanceMode === "source"} />}
-          {artwork && custom && selectedFinish && <button type="button" className="w-full rounded border py-2 text-xs" onClick={()=>onSelectFinish(selectedFinish)}>
-            {language==="en"?"Remove custom colour · Restore finish":"移除自訂顏色 · 還原表面處理"}
-          </button>}
-        </PanelGroup>
         {sourceAvailable && materialNames && <p className="text-xs text-muted-foreground" role="status" data-testid="model-material-status">{t("editor.viewport.materialsLoaded", { names: materialNames })}</p>}
         {!!materialWarnings?.length && <p className="text-xs text-amber-700" data-testid="model-material-warnings">{materialWarnings.join(" · ")}</p>}
 
@@ -277,12 +276,6 @@ export function EditorPanel({
           markedGroupIndices={local || alternateModel ? [] : product.model_branding_group_indices ?? []}
         />}
 
-        {artwork && <details className="space-y-3 border border-border p-4 text-xs">
-          <summary className="cursor-pointer">{language==="en"?"Advanced · Custom colour":"進階 · 自訂顏色"}</summary>
-          <p className="text-muted-foreground">{language==="en"?"Overrides the finish on the whole model. Select a finish to restore its original appearance.":"自訂顏色會覆蓋整件模型的表面效果。重新選擇表面處理即可還原。"}</p>
-          {colourPalette}
-          <ModelColourControl global originalHex={originalColour} sourceAppearance={false} />
-        </details>}
         {/* Outline is edge chrome, not fill: keep it out of finish/colour. */}
         <PanelGroup group="outline" title={t("editor.outline.title")}>
           <OutlineModule alternateModel={alternateModel} />
@@ -295,6 +288,7 @@ export function EditorPanel({
 
         {/* E2 U6: one panel for whatever is selected. Since U5 it is reached
             without scrolling past the layers, which is standing ruling 3. */}
+        {artwork && !alternateModel && !workspace.wide && workspace.tab==="properties" && <ArtworkAppearance key={product.id} id={activeModel?.id}/>}
         {showsTab(workspace, "properties") && <PropertiesPanel faceDiameterMm={faceDiameterMm} alternateModel={alternateModel} />}
 
         {/* E2 U11: on a phone the verdict's lines live here, not in the strip,

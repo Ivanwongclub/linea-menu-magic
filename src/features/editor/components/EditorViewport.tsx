@@ -572,8 +572,9 @@ export function EditorViewport({
   // orbited and zoomed into comes back to frame without losing the angle.
   const onResetView = useCallback(() => controlsRef.current?.reset(), []);
   const onEmptyDoubleClick = useCallback((event: MouseEvent) => {
-    if (event.type !== "dblclick") return;
     const state = useEditorStore.getState();
+    if (event.type !== "dblclick" && !(event.type==="click" && state.recipe.artwork_key &&
+      state.selection?.kind==="part" && !state.partAdditive && !event.metaKey && !event.ctrlKey && !event.shiftKey)) return;
     if (state.zoneDraft || state.zonePicking) return;
     state.select(null);
     state.setPaintZone(null);

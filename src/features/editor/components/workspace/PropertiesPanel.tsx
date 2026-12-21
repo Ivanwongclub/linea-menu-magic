@@ -34,6 +34,8 @@ export function PropertiesPanel({ faceDiameterMm, alternateModel = false }: { fa
   const partIndex = selection?.kind === "part" ? Number(selection.id) : null;
   const group = selection?.kind === "group" ? groups?.find(group => group.id === selection.id) : undefined;
   const isMulti = multiSelection.length > 1;
+  const artwork = useEditorStore(s=>!!s.recipe.artwork_key && !s.localModel);
+  const partsOnly = artwork && !alternateModel && partIndex!=null && multiSelection.every(m=>m.kind==="part");
 
   const title = group ? group.name : layer
     ? isLogoLayer(layer)
@@ -56,7 +58,10 @@ export function PropertiesPanel({ faceDiameterMm, alternateModel = false }: { fa
         )}
       </div>
 
-      {isMulti ? <BulkSelectionPanel /> : !selection && (
+      {isMulti ? (partsOnly ? <details>
+        <summary className="cursor-pointer text-xs">{t("editor.properties.part")} · {multiSelection.length} · {t("editor.zones.title")}</summary>
+        <BulkSelectionPanel/>
+      </details> : <BulkSelectionPanel />) : !selection && (
         <p className="text-xs text-muted-foreground" data-testid="properties-empty">
           {t("editor.properties.empty")}
         </p>
