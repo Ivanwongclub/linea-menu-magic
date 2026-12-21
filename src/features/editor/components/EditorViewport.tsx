@@ -782,7 +782,7 @@ export function EditorViewport({
       {detailLayer && inspectBox && !inspectBox.isEmpty() && (
         <div className="absolute left-1/2 top-16 z-20 flex -translate-x-1/2 gap-1 whitespace-nowrap rounded-lg border bg-white/95 p-1 text-xs text-teal-950 shadow-sm">
           <button type="button" data-testid="detail-zoom" className="rounded px-2 py-1.5 hover:bg-stone-100"
-            onClick={() => inspecting ? frameModel(detailLayer.placement.face) : inspect()}>
+            onClick={() => inspecting ? onResetView() : inspect()}>
             {inspecting ? (en ? "Full view" : "全景") : (en ? "Zoom detail" : "放大細節")}
           </button>
           {recessed && <button type="button" data-testid="inspect-ink" aria-pressed={lift && inspecting}

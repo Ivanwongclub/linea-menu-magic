@@ -566,6 +566,13 @@ main {
   animation: page-enter var(--duration-enter) var(--ease-out-expo) both;
 }
 
+/* A transformed route would pin the focus canvas below the fixed header. */
+main:has([data-editor-workspace]) { animation: none; }
+main:has([data-editor-workspace][data-focused="true"]) ~ footer,
+header:has(~ main [data-editor-workspace][data-focused="true"]) {
+  display: none;
+}
+
 /* ── Global reduced motion override ─────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   *,

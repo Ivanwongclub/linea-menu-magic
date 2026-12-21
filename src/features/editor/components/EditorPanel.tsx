@@ -1,7 +1,7 @@
 import { ArtworkAppearance } from "./ArtworkAppearance";
 import { ArtworkControls } from "./ArtworkControls";
 import { useEditorStore } from "../store/useEditorStore";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -117,6 +117,19 @@ export function EditorPanel({
   // is true for all three and the panel is the column it has always been.
   const workspace = useWorkspace();
   const layers = useEditorStore((s) => s.recipe.layers);
+  const selected = useEditorStore(s => s.selection);
+  const draft = useEditorStore(s => s.zoneDraft?.id);
+  const multiple = useEditorStore(s => s.multiSelection.length > 1);
+  const subject = draft ?? (selected && selected.kind + "/" + selected.id);
+  const contextual = artwork && !alternateModel && !!subject && !draft && !multiple && selected?.kind === "layer";
+  const [section, setSection] = useState<"layout" | "style" | "product">("layout");
+  const showLayout = section === "layout" || (!workspace.wide && section === "product");
+  const panel = useRef<HTMLDivElement>(null);
+  const en = language === "en";
+  useEffect(() => {
+    setSection("layout");
+    if (artwork && subject) panel.current?.parentElement?.scrollTo({ top: 0 });
+  }, [artwork, subject, multiple]);
   const baseColour = useEditorStore(s => s.recipe.base_colour);
   const baseHex = useEditorStore(s => s.recipe.base_colour_hex);
   const setBaseColour = useEditorStore((s) => s.setBaseColour);
@@ -169,9 +182,21 @@ export function EditorPanel({
   return (
     // No height of its own: the workspace's scroll container is the parent, and
     // a panel that filled it would leave nothing to scroll.
-    <div className="min-w-0" data-testid="editor-panel">
-      {artwork && <div hidden={!showsTab(workspace, "properties")} ref={placementHost} className="empty:hidden p-3 pb-0 text-xs" data-testid="placement-dock"/>}
-      <div className="p-4 space-y-4">
+    <div ref={panel} className="min-w-0" data-testid="editor-panel">
+      {contextual && showsTab(workspace, "properties") && (
+        <div role="group" aria-label={t("editor.properties.title")} data-testid="inspector-tabs"
+          className="sticky top-0 z-10 flex gap-1 border-b bg-background p-2 text-xs">
+          {(["layout", "style", ...(workspace.wide ? ["product" as const] : [])] as const).map(key =>
+            <button type="button" key={key} data-testid={"inspect-"+key} aria-pressed={key === "layout" ? showLayout : section === key}
+              className="flex-1 rounded-md px-2 py-2 font-medium text-slate-600 hover:bg-slate-100 aria-pressed:bg-teal-900 aria-pressed:text-white"
+              onClick={() => {setSection(key); panel.current?.parentElement?.scrollTo({top:0});}}>
+              {key === "layout" ? (en ? "Layout" : "排版") : key === "style" ? (en ? "Style" : "效果") : t("editor.panel.product")}
+            </button>)}
+        </div>
+      )}
+      {artwork && <div hidden={!showsTab(workspace, "properties") || (contextual && !showLayout)} ref={placementHost} className="empty:hidden p-3 pb-0 text-xs" data-testid="placement-dock"/>}
+      <div className={contextual && (!workspace.wide || section !== "product") && showsTab(workspace,"properties") ? "px-3 pb-3 space-y-3" : "p-4 space-y-4"}>
+        <div className="space-y-4" hidden={contextual && workspace.wide && section !== "product"}>
         {showsTab(workspace, "layers") && (
           <>
         <PanelGroup group="product" title={t("editor.panel.product")}>
@@ -290,10 +315,14 @@ export function EditorPanel({
           </>
         )}
 
+        </div>
         {/* E2 U6: one panel for whatever is selected. Since U5 it is reached
             without scrolling past the layers, which is standing ruling 3. */}
-        {artwork && !alternateModel && !workspace.wide && workspace.tab==="properties" && <ArtworkAppearance key={product.id} id={activeModel?.id}/>}
-        {showsTab(workspace, "properties") && <PropertiesPanel faceDiameterMm={faceDiameterMm} alternateModel={alternateModel} />}
+        {artwork && !alternateModel && !contextual && !workspace.wide && workspace.tab==="properties" && <ArtworkAppearance key={product.id} id={activeModel?.id}/>}
+        {showsTab(workspace, "properties") && (!artwork || selected || multiple) &&
+          <div hidden={contextual && section !== "style"}>
+            <PropertiesPanel faceDiameterMm={faceDiameterMm} alternateModel={alternateModel} />
+          </div>}
 
         {/* E2 U11: on a phone the verdict's lines live here, not in the strip,
             so there is only ever one copy of them on the page. */}

@@ -42,7 +42,7 @@ export interface DocumentBarProps {
  */
 export function DocumentBar({ name, saveStatus, designsLink = false, onLoadLatest, onOverwrite, side, onDock, onCollapse, onReset }: DocumentBarProps) {
   const { t } = useI18n();
-  const { setExportHost } = useWorkspace();
+  const { setExportHost, focusControls } = useWorkspace();
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   const [overwriteBusy, setOverwriteBusy] = useState(false);
@@ -95,6 +95,7 @@ export function DocumentBar({ name, saveStatus, designsLink = false, onLoadLates
         >
           <MoreHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} />
         </BarButton>
+        {focusControls}
         <div ref={setExportHost} className="ml-1 flex empty:hidden" />
       </div>
 

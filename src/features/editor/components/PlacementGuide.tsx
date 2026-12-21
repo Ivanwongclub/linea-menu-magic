@@ -55,7 +55,17 @@ export function PlacementGuide({logoSources,rules,docked,layer,en,groups,front,e
   const authorised=(side:LayoutFace,part?:number)=>!rules||rules.areas.some(a=>
     (a.face??"front")===side && a.mode==="allow" && (side==="front"||(layer.kind==="text"&&layerRelief(layer).type==="emboss")||a.multiProcess) && allowed(a,operation(layer)) &&
     (part===undefined || a.part===undefined || a.part===part));
-  const preview=face!==(layer.placement.face??"front");
+  const applied = layer.placement.face ?? "front";
+  const preview = face !== applied;
+  const showFace = (side: LayoutFace) => {
+    cancelSearch();
+    setBusy(false);
+    setView(side);
+    setOptions([]);
+    setResult("");
+    setHint(undefined);
+    front(side);
+  };
   const candidate={...layer,placement:{...layer.placement,targetPart:choice,face,
     ...(multiFace?{surfaceFit:true,conform:true}:{})}};
   const trialCanvas=useRef<HTMLCanvasElement>(null);
@@ -284,35 +294,54 @@ export function PlacementGuide({logoSources,rules,docked,layer,en,groups,front,e
   return <div data-testid="layout-guide" className={(docked?"w-full ":"mb-2 max-h-[65vh] w-80 max-w-full overflow-auto shadow-lg ")+"rounded-xl border border-slate-200 bg-white p-3 text-slate-900"}>
     <div className="mb-2 flex items-center justify-between gap-1">
       <strong className="text-sm text-teal-950">{layer.kind==="logo"?(en?"Logo placement":"Logo 定位"):(en?"Lettering":"文字排版")}</strong>
-      {ready && <span data-testid="fit-status" data-valid={String(valid)} className={"rounded-full px-2 py-1 text-[11px] "+(valid?"bg-teal-50 text-teal-800":"bg-amber-50 text-amber-900")}>
+      {ready && !preview && <span data-testid="fit-status" data-valid={String(valid)} className={"rounded-full px-2 py-1 text-[11px] "+(valid?"bg-teal-50 text-teal-800":"bg-amber-50 text-amber-900")}>
         {valid?(en?"Within area":"範圍內"):valid===false?(en?"Needs space":"空間不足"):(en?"Checking":"檢查中")}</span>}
     </div>
     {!!missing.length&&<p role="alert" className="text-xs text-red-800">{en?"Missing glyphs · Change font or text":"缺少字形，請改字體或文字"} · {missing.join(" ")}</p>}
+    {multiFace && <div className="mb-3" data-testid="process-faces">
+      <div className="mb-1.5 flex items-center justify-between gap-1 text-[11px]">
+        <span>{en?"Applied":"已套用"} · <b>{labels[applied]}</b></span>
+        <button type="button" data-testid="return-face" className="rounded px-1 py-1 text-teal-800 hover:bg-teal-50"
+          onClick={()=>{choose(layer.placement.targetPart);showFace(applied);}}>
+          {preview ? (en?"Return to layer":"返回圖層") : (en?"Face view":"正視加工面")} ↗
+        </button>
+      </div>
+      <div className="grid grid-cols-3 gap-1" role="group" aria-label={en?"Process face":"加工面"}>
+        {faces.map(side=>{
+          const count=layers.filter(l=>l.visible && (l.placement.face??"front")===side).length;
+          const available=authorised(side);
+          return <button key={side} type="button" data-testid={"face-"+side}
+            aria-pressed={face===side} disabled={busy||!available}
+            title={!available?(en?"Processing unavailable":"未開放加工"):labels[side]}
+            className="flex items-center justify-center gap-1 rounded-md border py-1.5 text-xs hover:bg-teal-50 disabled:opacity-45 aria-pressed:border-teal-800 aria-pressed:bg-teal-50 aria-pressed:font-semibold aria-pressed:text-teal-900"
+            onClick={()=>showFace(side)}>
+            {labels[side]}
+            {!available ? " ×" : count>0 && <span className="rounded-full bg-teal-900 px-1.5 text-[10px] text-white">{count}</span>}
+          </button>;
+        })}
+      </div>
+      {preview && <div role="status" data-testid="face-preview-status" className="mt-1 rounded bg-amber-50 px-2 py-1.5 text-amber-950">
+        {en?"Preview":"預覽"} · {labels[face]} · {layer.kind==="logo"?(en?"Auto fit to apply":"自動定位以套用"):(en?"Smart Layout to apply":"智能排版以套用")}
+      </div>}
+    </div>}
     {multiFace&&layoutFonts&&!!extent&&<JointLayout logoSources={logoSources} en={en} layers={layers} context={layoutFonts} extent={extent} rules={rules} front={front} active={layer.id} choice={choice}/>}
     {overlap && <p role="status" data-testid="overlap-warning" className="mb-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
       {en?"Possible overlap · Move a layer or auto-fit the logo.":"圖文可能重疊 · 請移動圖層或自動定位 Logo。"}
     </p>}
-    {ready && valid===false && <p role="status" className="mb-2 text-[11px] leading-relaxed text-amber-900">
+    {ready && !preview && valid===false && <p role="status" className="mb-2 text-[11px] leading-relaxed text-amber-900">
       {layer.kind==="logo"?(en?"Logo loaded but hidden. Try Auto fit or select a wider part.":"已載入 Logo，暫未顯示。請自動定位或選擇較闊的部件。"):(en?"Text hidden until it fits. Choose a path or try Smart Layout.":"文字暫未顯示。請選擇路徑或試用智能排版。")}
     </p>}
     {docked && layer.kind==="text" && <LayerTextInput layer={layer} testId="path-text" className="mb-2 w-full rounded-lg border bg-stone-50 px-3 py-2 text-base"/>}
-    {layer.kind==="text" && <PathChoices en={en} disabled={!ready || busy} rows={split>0} active={activePath} choose={smart}/>}
+    {layer.kind==="text" && <PathChoices en={en} disabled={!ready || busy || !authorised(face,choice)} rows={split>0} active={activePath} choose={smart}/>}
     {layer.kind==="logo" && <div className="flex items-center justify-between gap-2 pb-2">
       <span>{en?"Width":"寬度"} {layer.content.width_mm.toFixed(2)} mm · {layer.placement.rotation_deg}°</span>
-      <button type="button" data-testid="fit-logo" onClick={()=>fitLogo()} className="rounded-md bg-teal-900 px-3 py-2 text-white">{en?"Auto fit logo":"自動定位 Logo"}</button>
+      <button type="button" data-testid="fit-logo" disabled={busy||!authorised(face,choice)} onClick={()=>fitLogo()} className="rounded-md bg-teal-900 px-3 py-2 text-white">{en?"Auto fit logo":"自動定位 Logo"}</button>
     </div>}
     <button type="button" data-testid="safe-area" aria-expanded={open} onClick={()=>toggle(!open)} className="mb-2 flex w-full items-center justify-between rounded-md bg-stone-100 px-3 py-2 font-medium">
       {en?"Safe area":"安全範圍"}<span>{open?"−":"+"}</span>
     </button>
     {!docked&&groups.length>0&&<button type="button" onClick={()=>collapse(true)}
       aria-label={en?"Collapse layout":"收起排版"} className="float-right ml-1 rounded border px-2 py-1">−</button>}
-    {multiFace && <div className="mb-2 flex flex-wrap w-fit gap-0.5 rounded-lg bg-slate-100 p-1" aria-label={en?"Process face":"加工面"}>
-      {faces.map(side=><button key={side} type="button" data-testid={"face-"+side}
-        aria-pressed={face===side} disabled={busy||!authorised(side)}
-        className="rounded-md px-2.5 py-1 text-slate-600 aria-pressed:bg-white aria-pressed:font-semibold aria-pressed:text-teal-800 aria-pressed:shadow-sm"
-        onClick={()=>{setView(side);setOptions([]);setResult("");setHint(undefined);front(side);toggle(false)}}>
-        {labels[side]}</button>)}
-    </div>}
     {!authorised(face,choice)&&<p role="status">{en?"Process unavailable here. Choose another face or part.":"此位置未授權加工，請改選其他面或部件。"}</p>}
     {data&&<div data-testid="safe-map" hidden={!open} className="relative mx-auto mb-2 w-40 rounded-lg bg-slate-100">
       <canvas aria-label={en?"Projected usable surface":"可排版表面投影"} className="w-full" ref={canvas} width={n} height={n}/>
@@ -329,9 +358,9 @@ export function PlacementGuide({logoSources,rules,docked,layer,en,groups,front,e
         <option value="">{en?"Auto · visible parts":"自動 · 可見部件"}</option>
         {groups.map((g,i)=><option key={i} value={i} disabled={!g.visible||!authorised(face,i)}>#{i+1} {g.name.replace(/^#\d+\s*/,"")}</option>)}
       </select>
-      {layer.kind==="text"&&<button type="button" data-testid="smart-layout" disabled={!ready || busy} onClick={()=>smart()} className="flex-1 rounded-md bg-teal-900 px-2 py-2 text-white disabled:opacity-50">{busy?(en?"Finding…":"排版中…"):(en?"Smart Layout":"智能排版")}</button>}
+      {layer.kind==="text"&&<button type="button" data-testid="smart-layout" disabled={!ready || busy || !authorised(face,choice)} onClick={()=>smart()} className="flex-1 rounded-md bg-teal-900 px-2 py-2 text-white disabled:opacity-50">{busy?(en?"Finding…":"排版中…"):(en?"Smart Layout":"智能排版")}</button>}
     </div>}
-    {(preview||choice!==layer.placement.targetPart)&&!result&&<div>{layer.kind==="logo"?(en?"Preview · apply with Auto fit logo":"預覽中 · 按自動定位套用"):en?"Preview · apply with Smart Layout":"預覽中 · 按智能排版套用"}</div>}
+    {!preview&&choice!==layer.placement.targetPart&&!result&&<div>{layer.kind==="logo"?(en?"Preview · apply with Auto fit logo":"預覽中 · 按自動定位套用"):en?"Preview · apply with Smart Layout":"預覽中 · 按智能排版套用"}</div>}
     {(directional || (canScaleLogo && (valid===false || !!hint || !!progress))) && <div className="mb-1">
       {!faces.some(f=>f===face)&&<span className="font-semibold">{labels[face]}</span>}
       {progress ? <button data-testid="layout-search" type="button" onClick={()=>{cancelSearch();setProgress("");}} className="flex w-full items-center justify-between rounded-lg bg-slate-100 px-2 py-2">
@@ -388,7 +417,7 @@ export function PlacementGuide({logoSources,rules,docked,layer,en,groups,front,e
       ? "✓ "+labels[layer.placement.face??"front"]+" · "+description(layer)+" · "+layer.style.text_size_mm.toFixed(2)+" mm"
       : result}</div>}
     <div className="flex flex-wrap items-center gap-1 text-[11px]">
-      {(layer.kind==="logo" || layer.placement.surfaceFit)&&!preview&&<button className="rounded px-2 py-1 hover:bg-slate-100" onClick={()=>front(face)}>{en?"Face view":"正視加工面"}</button>}
+      {!multiFace&&(layer.kind==="logo" || layer.placement.surfaceFit)&&!preview&&<button className="rounded px-2 py-1 hover:bg-slate-100" onClick={()=>front(face)}>{en?"Face view":"正視加工面"}</button>}
     </div>
   </div>;
 }

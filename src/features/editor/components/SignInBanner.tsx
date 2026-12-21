@@ -6,7 +6,7 @@ import { useI18n } from "@/features/i18n/I18nProvider";
 
 export function SignInBanner() {
   const { t } = useI18n();
-  const { setExportHost } = useWorkspace();
+  const { setExportHost, focusControls } = useWorkspace();
   const location = useLocation();
   const next = encodeURIComponent(location.pathname + location.search);
   return (
@@ -18,6 +18,7 @@ export function SignInBanner() {
           {t("editor.signIn.cta")}
         </Button>
       </Link>
+      {focusControls}
       <div ref={setExportHost} className="flex shrink-0 empty:hidden" />
     </div>
   );

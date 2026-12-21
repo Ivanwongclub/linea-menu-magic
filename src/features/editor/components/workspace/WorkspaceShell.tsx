@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Layers, PanelRightOpen } from "lucide-react";
+import { Layers, PanelRightOpen, Maximize, Minimize, Columns2 } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { useWorkspaceLayout } from "../../hooks/useWorkspaceLayout";
@@ -50,7 +50,7 @@ interface WorkspaceShellProps {
 export function WorkspaceShell({ banner, viewport, panel, layerPanel, strip, document }: WorkspaceShellProps) {
   // Anonymous previews have no DocumentBar, but need the same editing shortcuts.
   useUndoShortcuts();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   // Calibration screenshots are measured in pixels: they always get the
   // default layout, and the chrome that would change it is not drawn.
   const calibration = useSearchParams()[0].get("calibration") === "1";
@@ -96,10 +96,53 @@ export function WorkspaceShell({ banner, viewport, panel, layerPanel, strip, doc
     [layout.side, setWidth],
   );
 
+  const en = language === "en";
+  const [focus, setFocus] = useState(false);
+  const [panels, setPanels] = useState(false);
+  const toggleFocus = useCallback(() => {
+    setPanels(false);
+    setFocus(value => !value);
+  }, []);
+  const canFocus = !calibration && !!(document || banner);
+  useEffect(() => {
+    if (!canFocus) return;
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+          window.document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]') ||
+          (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false])'))) return;
+      if (event.key.toLowerCase() === "f" || (focus && event.key === "Escape")) {
+        event.preventDefault();
+        toggleFocus();
+      }
+    };
+    window.addEventListener("keydown", keyboard);
+    return () => window.removeEventListener("keydown", keyboard);
+  }, [canFocus, focus, toggleFocus]);
+  const focused = canFocus && focus;
+  useEffect(() => {
+    if (!focused) return;
+    const body = window.document.body;
+    const previous = body.style.overflow;
+    body.style.overflow = "hidden";
+    return () => {body.style.overflow = previous;};
+  }, [focused]);
+  const hidePanels = focused && !panels;
+  const focusText = focused ? (en ? "Exit focus" : "離開專注") : (en ? "Focus" : "專注設計");
+  const focusControls = canFocus && <>
+    {focused && <button data-testid="focus-panels" type="button" aria-pressed={panels}
+      title={en?"Panels":"操作面板"} aria-label={en?"Panels":"操作面板"} className="rounded-md p-2 hover:bg-stone-100 aria-pressed:bg-teal-100"
+      onClick={()=>setPanels(show=>!show)}><Columns2 size={15}/></button>}
+    <button type="button" data-testid="focus-mode" aria-pressed={focused} aria-keyshortcuts="F" title={focusText+" (F)"} aria-label={focusText}
+      onClick={toggleFocus} className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1.5 text-xs hover:bg-stone-100 aria-pressed:bg-teal-50 aria-pressed:text-teal-900">
+      {focused ? <Minimize size={15}/> : <Maximize size={15}/>}<span className="hidden sm:inline">{focusText}</span>
+    </button>
+  </>;
   const [exportHost, setExportHost] = useState<HTMLDivElement | null>(null);
   return (
-    <WorkspaceProvider value={{ exportHost, setExportHost, wide, tab: layout.tab, setTab, sections: layout.sections, toggleSection }}>
-      <div className="flex flex-col h-[calc(100vh-var(--site-header-height))]">
+    <WorkspaceProvider value={{ focusControls, exportHost, setExportHost, wide, tab: layout.tab, setTab, sections: layout.sections, toggleSection }}>
+      <div data-testid="design-workspace" data-editor-workspace="" data-focused={focused} className={cn("flex flex-col bg-background",
+        focused ? "fixed inset-0 z-50 h-[100dvh]" : "h-[calc(100vh-var(--site-header-height))]",
+      )}>
         {banner}
         {/* Suppressed under calibration with the rest of the chrome: the bar has
             height, and every render baseline is measured in pixels. */}
@@ -127,7 +170,7 @@ export function WorkspaceShell({ banner, viewport, panel, layerPanel, strip, doc
         >
           {wide && layerPanel && !calibration && (
             <aside aria-label={t("editor.layers.title")} data-testid="workspace-layers"
-              className={cn("relative flex min-h-0 shrink-0 flex-col border-border bg-background",
+              className={cn("relative flex min-h-0 shrink-0 flex-col border-border bg-background", hidePanels && "hidden",
                 layout.side==="right" ? "border-r" : "border-l",
                 layersFolded ? "w-10" : "w-[clamp(256px,21vw,320px)]")}>
               <button type="button" aria-label={t("editor.layers.title")} title={t("editor.layers.title")}
@@ -147,7 +190,7 @@ export function WorkspaceShell({ banner, viewport, panel, layerPanel, strip, doc
             <div
               data-testid="workspace-rail"
               className={cn(
-                "flex shrink-0 items-center justify-center border-border bg-background",
+                "flex shrink-0 items-center justify-center border-border bg-background", hidePanels && "hidden",
                 "border-t py-1 lg:w-10 lg:flex-col lg:border-t-0 lg:py-2",
                 layout.side === "left" ? "lg:border-r" : "lg:border-l",
               )}
@@ -168,7 +211,7 @@ export function WorkspaceShell({ banner, viewport, panel, layerPanel, strip, doc
               data-testid="workspace-panel"
               style={{ ["--workspace-panel-width" as string]: `${layout.widthPx}px` }}
               className={cn(
-                "relative flex w-[var(--workspace-panel-width)] shrink-0 flex-col border-border bg-background",
+                "relative flex w-[var(--workspace-panel-width)] shrink-0 flex-col border-border bg-background", hidePanels && "hidden",
                 layout.side === "left" ? "border-r" : "border-l",
               )}
             >
@@ -195,10 +238,12 @@ export function WorkspaceShell({ banner, viewport, panel, layerPanel, strip, doc
               )}
             </div>
           ) : (
+            <div className={hidePanels ? "hidden" : "contents"}>
             <BottomSheet rowRef={row} snap={layout.snap} onSnap={setSnap} tab={layout.tab} onTab={setTab}>
               {layout.tab==="layers" && layerPanel}
               {panel}
             </BottomSheet>
+            </div>
           )}
         </div>
 

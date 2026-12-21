@@ -66,6 +66,19 @@ export default async function ({ page, base, admin, editor, h }) {
     assert.equal(await storedLayout(), null, "nothing is stored until something is moved");
     out.opened = { panelWidth: Math.round(firstBoxes.panel.width), side: "right" };
 
+    // Focus is temporary. Opening the panels and exiting must leave the saved dock alone.
+    const focus = page.getByTestId("focus-mode");
+    await focus.click();
+    await panel.waitFor({ state: "hidden" });
+    assert.equal((await page.getByTestId("design-workspace").boundingBox()).y, 0);
+    assert.ok((await viewport.boundingBox()).width > firstBoxes.viewport.width);
+    await page.getByTestId("focus-panels").click();
+    await panel.waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await focus.getAttribute("aria-pressed"), "false");
+    assert.equal(await storedLayout(), null);
+    assert.deepEqual(await layoutOf(), { side: "right", collapsed: false, width: DEFAULT_WIDTH });
+
     /* ---- 2. the other edge, and it is remembered ---- */
     await menuItem(page, "workspace-dock");
     await page.waitForFunction(() => document.querySelector('[data-testid="workspace"]')?.getAttribute("data-side") === "left", null, { timeout: 10000 });

@@ -1,3 +1,14 @@
+# P13.1–13.4 · Designer workspace and multi-face workflow
+
+Local dev only. P3.3 remains deferred to pre-release. No change to source geometry, approved Lab recipes, CMS access or processing thresholds.
+
+- Use the shared geometry-based home pose for catalogue and CMS designs, even with surface-fitted lettering on a side. Reset returns to the overview. Explicit processing views and zoom remain available. Preserve the orbit or inspected face across dock changes. In the previous version the first fitted inscription could make a broad part look like a line, notably #015, #018–022 and #063.
+- When one text or Logo layer is selected, show Layout, Style and Product on desktop. Phone Properties has Layout and Style with product settings available under Layers. Keep panels mounted while switching. The depth editor wraps at narrow widths.
+- Focus mode temporarily hides site navigation and side panels. F toggles, Escape exits, and a separate button restores the panels in focus mode. Keep export, undo where available, and the safety strip. Do not change the user's stored workspace.
+- Show the assigned face and visible artwork counts. Previewing another face leaves the recipe unchanged. Return to the layer or run Smart Layout or Auto fit after verifying the operation and part. Confirmed preview, return and successful back placement on #049. A synthetic two-chunk perforated plate entered through a mocked CMS response. Verified front-only permissions disabled five alternatives.
+- Local Chrome guest checks used public display chunks with verified digests and local trial recipes. P12 member screenshots and P13 guest captures differ in viewport and sample ink. The offline demo uses four full-precision display meshes, the shared ten finishes and separate lighting. It is for internal viewing and does not publish or save. Production accounts and publication were not exercised.
+- 78/78 Editor checks for home direction, original face count (27,558,797 total), trial size, two glyphs and one Logo. 59 at 24 mm and 19 at 28–96 mm. Rechecked #020 against reassembled source layers, #054 after a development reload and reviewed all contact sheets. 601 unit tests passed. The local browser covered guest toggles and mobile layouts. The signed-in workspace regression scenario was extended but not run against a membership backend this round.
+
 # P12.1–12.4 · Artwork inspection and designer workspace
 
 Local dev only. P3.3 remains a pre-release task. No change to the ten Lab profiles, product geometry, visibility rules or processing thresholds.

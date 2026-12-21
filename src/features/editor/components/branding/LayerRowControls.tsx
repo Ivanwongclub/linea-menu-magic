@@ -36,8 +36,8 @@ export function ReliefRow({ layer, source }: { layer: Layer; source?: LogoSource
   const rasterOnly = source?.kind === "raster";
 
   return (
-    <div className="flex items-center gap-2 border-t border-border px-1.5 py-1.5" data-testid="layer-relief" data-layer-id={layer.id} data-type={relief.type}>
-      <div role="radiogroup" aria-label={t("editor.branding.relief")} className="flex border border-border" data-testid="relief-type">
+    <div className="flex flex-wrap items-center gap-2 border-t border-border px-1.5 py-1.5" data-testid="layer-relief" data-layer-id={layer.id} data-type={relief.type}>
+      <div role="radiogroup" aria-label={t("editor.branding.relief")} className="flex flex-wrap border border-border" data-testid="relief-type">
         {RELIEF_TYPES.map((option) => {
           const active = relief.type === option.value;
           const disabled = rasterOnly && option.value !== "printed";
@@ -74,7 +74,7 @@ export function ReliefRow({ layer, source }: { layer: Layer; source?: LogoSource
       </div>
       {/* Printed ink has no depth to quote. */}
       {relief.type !== "printed" && (
-        <>
+        <div className="ml-auto flex items-center gap-2">
           <span className={cn(FIELD_LABEL, "ml-auto")} id={`depth-label-${layer.id}`}>
             {t("editor.branding.depth")}
           </span>
@@ -90,7 +90,7 @@ export function ReliefRow({ layer, source }: { layer: Layer; source?: LogoSource
             onChange={(depth_mm) => updateLayer(layer.id, { relief: { depth_mm } })}
             onCommit={commit}
           />
-        </>
+        </div>
       )}
     </div>
   );

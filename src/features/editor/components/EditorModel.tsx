@@ -845,14 +845,23 @@ export function EditorModelScene({
 
   const home = useMemo(() => url.startsWith("display:")
     ? artworkHome(faceData.meshes, url.slice(8)) : null, [faceData.meshes, url]);
-  const inspectText = layers.find(l=>l.visible && l.placement.surfaceFit)?.placement;
+  // A saved side inscription must not replace the catalogue home pose.
+  // Exact processing views are requested explicitly by PlacementGuide.
+  const inspectText = home ? undefined : layers.find(l=>l.visible && l.placement.surfaceFit)?.placement;
   const inspectFace = inspectText ? inspectText.face??"front":undefined;
+  const previousFrame = useRef<{ model: typeof model; isolated: typeof isolated; bounds: THREE.Box3 }>();
   // Frame on load (R1, Phase 3): three-quarter view, distance solved so the
   // projected bounding box fills TARGET_VIEWPORT_FILL of the limiting
   // viewport dimension. saveState() makes this the double-click home.
   useEffect(() => {
     if (fixture) return;
     const perspective = camera as THREE.PerspectiveCamera;
+    const previous = previousFrame.current;
+    previousFrame.current = {model, isolated, bounds: bounds.clone()};
+    const orbit = controlsRef.current;
+    const keepView = home && orbit && previous?.model === model && previous.isolated === isolated &&
+      previous.bounds.equals(bounds) &&
+      (camera.position.distanceToSquared(orbit.position0) > 1e-7 || orbit.target.distanceToSquared(orbit.target0) > 1e-7);
     const focus = isolated == null ? undefined : model.children[isolated];
     const frame = focus ? new THREE.Box3().setFromObject(focus) : bounds;
     const center = frame.getCenter(new THREE.Vector3());
@@ -868,6 +877,13 @@ export function EditorModelScene({
     const distance = home && !focus && !inspectFace
       ? home.distance * model.scale.x / Math.min(1, Math.max(0.001, perspective.aspect))
       : Math.max(0.001, fitDistance(perspective, center, corners, direction, Math.max(frame.getSize(new THREE.Vector3()).length(), 1) * 2));
+    // Resizing the docks must not cancel a face view, detailed inspection or
+    // manual orbit. Reset still uses the home distance for the new aspect.
+    if (keepView) {
+      orbit.position0.copy(center).addScaledVector(direction, distance);
+      orbit.target0.copy(center);
+      return;
+    }
     camera.position.copy(center).addScaledVector(direction, distance);
     camera.lookAt(center);
     gl.domElement.dataset.cameraHome = `${direction.x.toFixed(3)},${direction.y.toFixed(3)},${direction.z.toFixed(3)}`;
