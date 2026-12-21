@@ -1,6 +1,8 @@
-import type { BufferAttribute, Group, Texture } from "three";
+import type { BufferAttribute, BufferGeometry, Group, Texture } from "three";
 import type { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { checkpoint, type ExportJob } from "./exportJob.ts";
+
+export type BakedImage = Blob | Promise<Blob>;
 
 type View = { buffer: number; byteOffset: number; byteLength: number };
 type Manifest = {
@@ -12,16 +14,36 @@ type Manifest = {
 const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 const padding = (size: number) => (4 - (size % 4)) % 4;
 
+// Packed float vectors dominate large models. Scan contiguous components
+// directly without a method call and a component switch for every scalar.
+function vectorBounds(a: Float32Array, width: 2 | 3) {
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < a.length; i += width) {
+    minX = Math.min(minX, a[i]);
+    maxX = Math.max(maxX, a[i]);
+    minY = Math.min(minY, a[i + 1]);
+    maxY = Math.max(maxY, a[i + 1]);
+    if (width === 3) {
+      minZ = Math.min(minZ, a[i + 2]);
+      maxZ = Math.max(maxZ, a[i + 2]);
+    }
+  }
+  return width === 3
+    ? { max: [maxX, maxY, maxZ], min: [minX, minY, minZ] }
+    : { max: [maxX, maxY], min: [minX, minY] };
+}
+
 // Three r162 writes synchronous geometry first and asynchronously encodes
 // images afterwards. Detach those geometry buffers before its two whole-file
 // FileReader copies. Keep its accessors, normalization, materials and nodes.
 export async function writeProGlb(
   exporter: GLTFExporter,
   model: Group,
-  png: Map<Texture, Blob>,
+  png: ReadonlyMap<Texture, BakedImage>,
   job?: ExportJob,
 ) {
-  const images = new Map<number, Blob>();
+  const images = new Map<number, BakedImage>();
   const geometry: Uint8Array[] = [];
   exporter.register((writer) => ({
     beforeParse() {
@@ -30,6 +52,7 @@ export async function writeProGlb(
       const api = writer as unknown as {
         json: {
           images?: { mimeType: string }[];
+          accessors?: object[];
           bufferViews?: (View & { target: number; byteStride: number })[];
         };
         byteOffset: number;
@@ -41,6 +64,7 @@ export async function writeProGlb(
           count: number,
           target: number,
         ) => { id: number; byteLength: number };
+        processAccessor: (attr: BufferAttribute, geometry?: BufferGeometry, start?: number, count?: number) => number | null;
         processImage: (image: unknown, ...options: unknown[]) => number;
       };
       // A packed, unnormalized little-endian Float32 stream already has
@@ -72,8 +96,23 @@ export async function writeProGlb(
         api.byteOffset += byteLength;
         return { id, byteLength };
       };
+      const accessor = api.processAccessor.bind(api);
+      api.processAccessor = (attr, geometry, start, count) => {
+        const width = attr.itemSize;
+        if (!littleEndian || !geometry || geometry.index === attr || !attr.isBufferAttribute ||
+            attr.normalized || !(attr.array instanceof Float32Array) || (width !== 2 && width !== 3) ||
+            !attr.count || start !== undefined || count !== undefined ||
+            attr.array.length !== attr.count * width) {
+          return accessor(attr, geometry, start, count);
+        }
+        const view = api.processBufferView(attr, 5126, 0, attr.count, 34962);
+        return (api.json.accessors ??= []).push({
+          bufferView: view.id, componentType: 5126, count: attr.count,
+          ...vectorBounds(attr.array, width), type: width === 3 ? "VEC3" : "VEC2",
+        }) - 1;
+      };
       const original = api.processImage.bind(api);
-      const encoded = new Map<unknown, Blob>();
+      const encoded = new Map<unknown, BakedImage>();
       png.forEach((blob, map) => encoded.set(map.image, blob));
       api.processImage = (image, ...options) => {
         const blob = encoded.get(image);
@@ -94,7 +133,11 @@ export async function writeProGlb(
   const stub = await exporter.parseAsync(model, { binary: true, onlyVisible: true });
   if (!(stub instanceof ArrayBuffer)) throw Error("Incomplete GLB");
   await checkpoint(job, "pack", 87);
-  return assembleGlb(stub, geometry, images, job);
+  // Resolve the last lossless encode before allocating geometry snapshots.
+  const complete = new Map<number, Blob>();
+  for (const [index, image] of images) complete.set(index, await image);
+  job?.signal.throwIfAborted();
+  return assembleGlb(stub, geometry, complete, job);
 }
 
 export async function assembleGlb(

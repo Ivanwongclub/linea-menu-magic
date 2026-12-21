@@ -1,7 +1,8 @@
+import { batchBakeDraws, readbackRows } from "./exportDraws.ts";
 import { dilateRows, waitForDraw } from "./exportRows.ts";
 import { checkpoint, type ExportJob } from "./exportJob.ts";
 import { pngEncoder } from "./exportPng.ts";
-import { writeProGlb } from "./exportGlb.ts";
+import { writeProGlb, type BakedImage } from "./exportGlb.ts";
 import * as T from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { atlasSteps } from "./exportAtlas.ts";
@@ -144,7 +145,7 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
 
 type Item={mesh:T.Mesh; source:T.MeshStandardMaterial; geometry:T.BufferGeometry};
 
-async function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{dispose():void}>, png:Map<T.Texture,Blob>, job?:ExportJob) {
+async function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{dispose():void}>, png:Map<T.Texture,BakedImage>, job?:ExportJob) {
   await checkpoint(job,"layout",6);
   for(const item of items) item.geometry.computeBoundingBox();
   const steps=atlasSteps(items.map(i=>i.geometry));
@@ -191,22 +192,24 @@ async function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{di
       proxy.frustumCulled=false;
       scene.add(proxy);
     }
+    const batchBytes=batchBakeDraws(scene,owned);
     renderer.setRenderTarget(target);
     renderer.setClearColor(0,0);
     const directional=items.some(i=>(i.source as T.MeshPhysicalMaterial).anisotropy>0);
     const channels=directional?4:3;
-    const rows=size===8192 ? 1024 : size;
+    const rows=readbackRows(size,batchBytes);
     const pad=planar.includes(1);
     const stride=size*4;
     let buffer=new ArrayBuffer(stride*(rows+(pad && rows<size ? 2 : 0)));
     const encoder=pngEncoder(job?.signal);
+    owned.add(encoder);
     async function read(channel:number) {
       await checkpoint(job,"finish",25+52*channel/channels);
       if(channel===0) renderer.render(scene,camera);
       const gl=renderer.getContext();
       await waitForDraw(gl,job?.signal);
       let nonempty=false;
-      let blob:Blob|undefined;
+      let blob:BakedImage|undefined;
       for(let y=0;y<size;y+=rows) {
         const first=pad && y ? y-1 : y;
         const last=pad && y+rows<size ? y+rows+1 : y+rows;
@@ -230,6 +233,19 @@ async function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{di
             throw error;
           }
         }
+        // The final readback has no consumer for the returned buffer.
+        // Let GLTFExporter scan geometry while the worker compresses it.
+        if(final && channel+1===channels) {
+          const pending=encoding.then(result=>{
+            if(!result.blob) throw new Error("Incomplete texture");
+            return result.blob;
+          }).finally(()=>encoder.dispose());
+          // Cancellation or writer failure can end the job before it awaits
+          // the map. The writer still receives the original rejection.
+          void pending.catch(()=>{});
+          blob=pending;
+          break;
+        }
         const result=await encoding;
         job?.signal.throwIfAborted();
         buffer=result.data.data.buffer;
@@ -247,11 +263,7 @@ async function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{di
       return texture;
     }
     const maps:T.DataTexture[]=[];
-    try {
-      for(let channel=0;channel<channels;channel++) maps.push(await read(channel));
-    } finally {
-      encoder.dispose();
-    }
+    for(let channel=0;channel<channels;channel++) maps.push(await read(channel));
     const [base,orm,normal,direction]=maps;
     const outputs=new Map<T.Material,T.MeshStandardMaterial>();
     items.forEach(({mesh,source,geometry},i)=>{
@@ -309,7 +321,7 @@ export async function exportPro(root:T.Group,selection?:readonly DesignExportSel
     });
     const cut=selection ? null : openings(root);
     if(cut) owned.add(cut.texture);
-    const png=new Map<T.Texture,Blob>();
+    const png=new Map<T.Texture,BakedImage>();
     const directions=items.length ? await bake(items,cut,owned,png,job) : new Map<T.Material,T.Texture>();
     for(const {geometry} of items) {
       geometry.dispose();

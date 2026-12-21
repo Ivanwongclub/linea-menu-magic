@@ -1,7 +1,7 @@
-# Export Pro · P7.4–P7.6
+# Export Pro · P7.7–P7.8
 
-- Local dev only. P6 Lab recipes and mesh precision remain fixed. P3.3 is deferred to the pre-production review.
-- Implemented bounded 8K readback, row-major edge padding and cancellable GPU fence polling for shared artwork exports, including CMS uploads.
-- Checked against e4d6cafe in local Chrome. All 78 paired GLBs matched SHA-256 (one finish per artwork, all ten represented). Renderer RSS samples fell on 78/78. Download start was faster on 67, tied on one and slower on ten. The synthetic CMS response for a new ID reused #004 geometry and produced the same GLB. Live upload was outside this local pass.
-- Three-run medians for #067 and #068 respectively: 12.193 → 8.246 s and 10.855 → 12.424 s. Peak RSS 1719 → 1249 and 1775 → 931 MiB. One Esc trial each at 25% took 851 → 560 and 1329 → 266 ms. No downloads or workers remained after cancellation. Offline retry passed.
-- Next: investigate variability on #068 and #066 (single run 24.629 → 29.361 s), keep the bounded readback, repeat on target hardware before release. No merge, push or deployment.
+Local dev only. P6 Lab recipes and mesh precision remain fixed. No merge, push or deployment. P3.3 remains for pre-production.
+
+- Baseline 4cf6c658. See docs/export-pro-acceptance.md for thresholds and repeat policy. Shared scheduling, packed float bounds, final lossless encode overlap and bounded UV bake draws apply to future CMS uploads.
+- 134 paired Chrome runs across 78 models. All GLBs matched the previous SHA-256. 64 faster, 14 slower. Sampled renderer RSS fell for 36, tied for 4 and rose for 38. All ten prior regressions improved in median time. Simulated CMS IDs 901 and 902 matched 004 and 008. Cancellation and retry passed for 066 and 068.
+- Keep release on hold. Investigate 024 export time and 033 renderer memory, rerun affected gates, then verify real CMS publication and target hardware before release.

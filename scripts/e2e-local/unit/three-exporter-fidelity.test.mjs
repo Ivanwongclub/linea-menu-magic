@@ -1093,3 +1093,71 @@ test("cancelling before or during packing prevents GLB delivery and allows retry
     restore();
   }
 });
+
+test("Export Pro resolves a pending final PNG, propagates errors and honors late cancellation", async () => {
+  const restore = installFileReader();
+  try {
+    const { writeProGlb } = await import("../../../src/features/editor/lib/exportGlb.ts");
+    const scene = new THREE.Group();
+    const texture = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    scene.add(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial({ map: texture })));
+    const encode = (image, job) => writeProGlb(new GLTFExporter(), scene, new Map([[texture, image]]), job);
+    const image = new Blob([new Uint8Array([1, 3, 5, 7, 9])], { type: "image/png" });
+    const reference = await encode(image);
+    const delayed = await encode(Promise.resolve(image));
+    assert.deepEqual(await delayed.arrayBuffer(), await reference.arrayBuffer());
+    const failure = Promise.reject(new Error("PNG failed"));
+    void failure.catch(() => {});
+    await assert.rejects(encode(failure), /PNG failed/);
+    const abort = new AbortController();
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const result = encode(pending, {
+      signal: abort.signal,
+      report: ({percent}) => {
+        if (percent === 87) {
+          abort.abort();
+          finish(image);
+        }
+      },
+    });
+    await assert.rejects(result, { name: "AbortError" });
+  } finally {
+    restore();
+  }
+});
+
+test("unseen multi-part artwork batches only consecutive compatible bake proxies", async () => {
+  const { batchBakeDraws, readbackRows } = await import("../../../src/features/editor/lib/exportDraws.ts");
+  const scene = new THREE.Scene();
+  const shared = new THREE.MeshStandardMaterial();
+  const alternate = new THREE.MeshStandardMaterial();
+  const inputs = [];
+  for (let i = 0; i < 600; i++) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute([i,0,0, i,1,0, i,0,1], 3));
+    g.setAttribute("exportUV", new THREE.Float32BufferAttribute([0,0,4, 1,0,4, 0,1,4], 3));
+    const proxy = new THREE.Mesh(g, i === 150 ? alternate : shared);
+    if (i === 300) proxy.matrix.makeTranslation(0, 1, 0);
+    if (i === 450) g.setDrawRange(0, 3);
+    inputs.push(g);
+    scene.add(proxy);
+  }
+  const owned = new Set();
+  const bytes = batchBakeDraws(scene, owned);
+  assert.ok(bytes > 0 && bytes <= 16 * 1024 * 1024);
+  assert.equal(readbackRows(8192, 0), 1024);
+  assert.equal(readbackRows(4096, bytes), 4096);
+  assert.ok(readbackRows(8192, bytes) * 8192 * 4 + bytes <= 32 * 1024 * 1024);
+  assert.equal(scene.children.length, 7);
+  assert.equal(owned.size, 4);
+  assert.equal(scene.children[1].material, alternate);
+  assert.equal(scene.children[3].matrix.elements[13], 1);
+  assert.equal(scene.children[5].geometry, inputs[450]);
+  for (const name of ["position", "exportUV"]) {
+    const flatten = g => Array.from(g.attributes[name].array);
+    assert.deepEqual(scene.children.flatMap(m => flatten(m.geometry)), inputs.flatMap(flatten));
+  }
+  assert.ok(inputs.every(g => !owned.has(g) && g.attributes.position.count === 3));
+  owned.forEach(g => g.dispose());
+});
