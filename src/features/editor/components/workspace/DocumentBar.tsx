@@ -1,3 +1,4 @@
+import { useWorkspace } from "./WorkspaceContext";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronLeft, MoreHorizontal, PanelLeft, PanelRight, PanelRightClose, Redo2, RotateCcw, Undo2 } from "lucide-react";
@@ -41,6 +42,7 @@ export interface DocumentBarProps {
  */
 export function DocumentBar({ name, saveStatus, designsLink = false, onLoadLatest, onOverwrite, side, onDock, onCollapse, onReset }: DocumentBarProps) {
   const { t } = useI18n();
+  const { setExportHost } = useWorkspace();
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   const [overwriteBusy, setOverwriteBusy] = useState(false);
@@ -55,7 +57,7 @@ export function DocumentBar({ name, saveStatus, designsLink = false, onLoadLates
   return (
     <div
       data-testid="document-bar"
-      className="relative flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-1.5"
+      className="relative flex shrink-0 items-center gap-1 sm:gap-2 border-b border-border bg-background px-3 py-1.5"
     >
       {designsLink && (
         <Link
@@ -64,7 +66,7 @@ export function DocumentBar({ name, saveStatus, designsLink = false, onLoadLates
           className="flex shrink-0 items-center gap-1 text-[11px] tracking-[0.05em] text-muted-foreground transition-colors hover:text-foreground"
         >
           <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.5} />
-          {t("editor.document.allDesigns")}
+          <span className="sr-only sm:not-sr-only">{t("editor.document.allDesigns")}</span>
         </Link>
       )}
 
@@ -93,6 +95,7 @@ export function DocumentBar({ name, saveStatus, designsLink = false, onLoadLates
         >
           <MoreHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} />
         </BarButton>
+        <div ref={setExportHost} className="ml-1 flex empty:hidden" />
       </div>
 
       {menuOpen && (

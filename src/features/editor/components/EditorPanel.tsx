@@ -170,7 +170,7 @@ export function EditorPanel({
     // No height of its own: the workspace's scroll container is the parent, and
     // a panel that filled it would leave nothing to scroll.
     <div className="min-w-0" data-testid="editor-panel">
-      {artwork && workspace.wide && <div ref={placementHost} className="empty:hidden p-3 pb-0 text-xs" data-testid="placement-dock"/>}
+      {artwork && <div hidden={!showsTab(workspace, "properties")} ref={placementHost} className="empty:hidden p-3 pb-0 text-xs" data-testid="placement-dock"/>}
       <div className="p-4 space-y-4">
         {showsTab(workspace, "layers") && (
           <>

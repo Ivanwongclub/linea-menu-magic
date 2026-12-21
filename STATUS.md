@@ -1,3 +1,14 @@
+# P12.1–12.4 · Artwork inspection and designer workspace
+
+Local dev only. P3.3 remains a pre-release task. No change to the ten Lab profiles, product geometry, visibility rules or processing thresholds.
+
+- Front conforming recesses follow surface depth. Stencil helpers stay out of fill and outline updates. Shadow lift is a reversible canvas inspection aid and never changes export colours. Selecting small artwork frames the actual layer on its processing face. Restore the full view to leave detail mode.
+- Printed Logo Smart Layout ranks safe candidates by surrounding depth before falling back at the same size. With 設計 and a diamond, both versions fit 59/78 at 24 mm and the remaining 19 at larger trial sizes up to 96 mm. Only #043, #052 and #072 changed Logo location. Cycles close-ups showed a visibly clearer #043, #052 moved off the existing engraving and the small shift on #072 made little visual difference. The heuristic cannot certify visibility from every angle or replace factory clearance and minimum stroke specifications.
+- A compact floating toolbox replaces the full-height rail. Background lives with view controls, Export in the member document bar or guest banner. On a 390 px phone the placement guide sits under Properties instead of covering the work. Missing visible Logo assets block partial exports.
+- Tested on local Supabase with a real local account. Created #049, added Chinese recessed lettering and SVG, arranged, saved, changed to 設計師, named and pinned the group, signed in again, checked persistence, simulated private asset failure, recovered, previewed and downloaded. Full GLB had 32 product meshes and seven artwork meshes, group-only had seven artwork meshes. Checked with Blender 4.5.10. Guest export requires login.
+- Fresh two-chunk CMS-style geometry exercised the shared loader and placement path. No production sign-in or CMS publication. The isolated local migration omitted a grant to the reserved storage admin role. Confirm background processing separately on the target stack.
+- All 78 saved fixtures reopened in Chrome with two glyphs, one Logo and matching product triangle counts (27,558,797 total). Reviewed contact sheets. Thin initial views on #015, #018–022 and #063 still warrant switching to the relevant processing face. Blender review was targeted, not 78 new renders. #076 passed on a longer screenshot wait. Local auth timed out under simultaneous workloads, then passed sequentially. No load-test claim.
+
 # P11.1–11.3 · Blender materials and Designer review
 
 Local dev only. P3.3 deferred. Kept the ten approved Lab recipes, original meshes, visibility, access and processing rules. No catalogue IDs in the production logic.

@@ -559,8 +559,10 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
       const walls = cached(`${key}|${reliefKey(relief)}|walls`, () => recessWallGeometry(outlines, relief));
       const floor = cached(`${key}|${reliefKey(relief)}|floor`, () => recessFloorGeometry(outlines, relief));
       const mask = new THREE.Mesh(opening, materials.mask);
+      mask.userData.recessHelper = true;
       mask.renderOrder = ORDER.mask;
       const punch = new THREE.Mesh(opening, materials.punch);
+      punch.userData.recessHelper = true;
       punch.renderOrder = ORDER.punch;
       // The fill of axis-design §3: colour on the floor and the walls, the
       // part's own plating left on the rim (which is the part, not ours).
@@ -688,7 +690,11 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
         spin.setFromAxisAngle(Z, placed.rotationZ);
         let z = faceZ;
         let conformed = false;
-        if(surfaceMap && layer.placement.surfaceFit && layer.placement.conform){
+        // A tangent plane can bury half a recessed glyph on a curved face.
+        // Follow the verified depth field with the mask, walls and floor
+        // together. This changes only added lettering, never the part mesh.
+        const fitRecess = relief.type === "deboss" && layer.placement.face === "front";
+        if(surfaceMap && (layer.placement.surfaceFit || fitRecess) && layer.placement.conform){
           const projection=surfaceMap(layer.placement.face);
           z=surfaceZ(projection,placed.x,placed.y,faceZ);
           conformPiece(holder,projection,placed.x,placed.y,z,placed.rotationZ,relief.type==="emboss"?relief.depth_mm:Infinity);

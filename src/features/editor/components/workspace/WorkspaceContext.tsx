@@ -17,6 +17,8 @@ import { DEFAULT_SECTIONS, type SheetTab, type WorkspaceSections } from "../../l
 export interface WorkspaceContextValue {
   /** True above `lg`: two columns, no sheet. */
   wide: boolean;
+  exportHost?: HTMLDivElement | null;
+  setExportHost?: (node: HTMLDivElement | null) => void;
   /** Which segment of the sheet is showing. Ignored when `wide`. */
   tab: SheetTab;
   /** How the strip hands the buyer its lines on a phone: by selecting Check. */

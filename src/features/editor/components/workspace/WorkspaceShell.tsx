@@ -96,8 +96,9 @@ export function WorkspaceShell({ banner, viewport, panel, layerPanel, strip, doc
     [layout.side, setWidth],
   );
 
+  const [exportHost, setExportHost] = useState<HTMLDivElement | null>(null);
   return (
-    <WorkspaceProvider value={{ wide, tab: layout.tab, setTab, sections: layout.sections, toggleSection }}>
+    <WorkspaceProvider value={{ exportHost, setExportHost, wide, tab: layout.tab, setTab, sections: layout.sections, toggleSection }}>
       <div className="flex flex-col h-[calc(100vh-var(--site-header-height))]">
         {banner}
         {/* Suppressed under calibration with the rest of the chrome: the bar has

@@ -3,11 +3,12 @@ import { useSyncExternalStore } from "react";
 import { loading, subscribeLoad } from "../lib/artworkLoading";
 import { PlacementGuide } from "./PlacementGuide";
 import { scaleContour, crossesPlane } from "../lib/zones";
-import { zoneTextPreview } from "../lib/recipe";
+import { reviewSize } from "../lib/layoutReview";
+import { layerRelief, zoneTextPreview } from "../lib/recipe";
 import { useQuery as useRegionQuery } from "@tanstack/react-query";
 import { rulesSchema, previewRules, type Rules } from "../lib/processingRules";
 import { finishNames, type FinishPreview } from "../lib/materials/approvedPreview";
-import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, Suspense, useId, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { PartNavigation } from "./PartNavigation";
 import { useCanvasParts } from "../store/canvasParts";
@@ -371,6 +372,10 @@ export function EditorViewport({
   const setPartsReport = useEditorStore((s) => s.setPartsReport);
   const [occlusionState, setOcclusionState] = useState<"idle" | "pending" | "ready">("idle");
   const [bakeStats, setBakeStats] = useState<{ mainThreadMs: number; totalMs: number } | null>(null);
+  // ExportManager snapshots the scene at open. Never snapshot a partial
+  // design while a private SVG or raster is unavailable after sign-in.
+  const waitingForLogo = layers.some(l => l.visible && l.kind === "logo" &&
+    (!logoSources[l.id] || !textReport?.logos.some(mark => mark.layerId === l.id)));
   const [exportPanelOpen, setExportPanelOpen] = useState(false);
   const selectedItems = useEditorStore((s) => s.multiSelection);
   const paintGroups = useEditorStore((s) => s.recipe.paint_groups) ?? EMPTY_EXPORT_PAINT_GROUPS;
@@ -440,7 +445,16 @@ export function EditorViewport({
   // Double-click is reserved for selecting/clearing an item. Zoom to fit keeps the
   // direction the buyer turned to and solves the distance again, so a model
   // orbited and zoomed into comes back to frame without losing the angle.
-  const onResetView = useCallback(() => { useCanvasParts.setState({focus:null});controlsRef.current?.reset() }, []);
+  const [detail, setDetail] = useState<string | null>(null);
+  const [lift, setLift] = useState(false);
+  const filterId = "ink-" + useId().replace(/[^a-zA-Z0-9]/g, "");
+  const restoreLimits = useRef<(() => void) | null>(null);
+  const endInspection = useCallback(() => {
+    restoreLimits.current?.();
+    restoreLimits.current = null;
+  }, []);
+  useLayoutEffect(() => endInspection, [endInspection, url]);
+  const onResetView = useCallback(() => { endInspection(); setDetail(null); setLift(false); useCanvasParts.setState({focus:null});controlsRef.current?.reset() }, [endInspection]);
   const onEmptyDoubleClick = useCallback((event: MouseEvent) => {
     const state = useEditorStore.getState();
     if (event.type !== "dblclick" && !(event.type==="click" && state.recipe.artwork_key &&
@@ -541,6 +555,9 @@ export function EditorViewport({
   }, [invalidateLocalImport, setLocalModel]);
 
   const frameModel = useCallback((view?:LayoutFace) => {
+    endInspection();
+    setDetail(null);
+    setLift(false);
     useCanvasParts.setState({focus:null});
     const controls = controlsRef.current;
     const bounds = partsReport?.bounds;
@@ -555,7 +572,57 @@ export function EditorViewport({
     camera.lookAt(centre);
     camera.updateProjectionMatrix();
     controls.update();
-  }, [partsReport]);
+  }, [partsReport, endInspection]);
+
+  const detailLayer = display && !alternate && !calibration && selectedLayer?.visible ? selectedLayer : null;
+  const inspectBox = detailLayer && textReport?.layerBoxes.get(detailLayer.id);
+  const recessed = detailLayer && layerRelief(detailLayer).type === "deboss";
+  const inspecting = !!detailLayer && detail === detailLayer.id;
+  const inspect = useCallback(() => {
+    const controls = controlsRef.current;
+    if (!controls || !detailLayer || !inspectBox || inspectBox.isEmpty()) return;
+    const camera = controls.object as PerspectiveCamera;
+    const centre = inspectBox.getCenter(camera.position.clone());
+    const radius = inspectBox.min.distanceTo(inspectBox.max) / 2;
+    if (!Number.isFinite(radius) || radius <= 0) return;
+    const direction = toModel(centre.clone().set(0, 0, 1), detailLayer.placement.face);
+    const half = Math.tan(camera.getEffectiveFOV() * Math.PI / 360) * Math.min(1, camera.aspect);
+    const distance = radius + radius / (.52 * half);
+    useCanvasParts.setState({focus:null});
+    endInspection();
+    const {minDistance} = controls;
+    const near = camera.near;
+    const limit = Math.min(minDistance, distance * .35);
+    const clip = Math.min(near, distance / 100);
+    controls.minDistance = limit;
+    camera.near = clip;
+    camera.updateProjectionMatrix();
+    restoreLimits.current = () => {
+      if (controls.minDistance === limit) controls.minDistance = minDistance;
+      if (camera.near === clip) camera.near = near;
+      camera.updateProjectionMatrix();
+    };
+    setAutoRotate(false);
+    controls.target.copy(centre);
+    camera.position.copy(centre).addScaledVector(direction, distance);
+    camera.lookAt(centre);
+    controls.update();
+    setDetail(detailLayer.id);
+    setLift(false);
+  }, [inspectBox, detailLayer, endInspection]);
+  // Frame once per selection. Never chase a moving handle or resize the recipe.
+  const lastInspection = useRef<string>();
+  useEffect(() => {
+    if (regionInteracting) return;
+    if (detail && detail !== detailLayer?.id) frameModel();
+    if (!detailLayer) { lastInspection.current = undefined; return; }
+    if (!inspectBox || inspectBox.isEmpty()) return;
+    const small = reviewSize(detailLayer, Math.max(displayRules?.minText ?? 1, sizePrimaryMm / 24)).small;
+    const key = JSON.stringify([url, detailLayer.id, detailLayer.placement.face, small]);
+    if (lastInspection.current === key || outside.some(l => l.id === detailLayer.id)) return;
+    lastInspection.current = key;
+    if (small) inspect();
+  }, [detail, detailLayer, displayRules, frameModel, inspect, inspectBox, outside, regionInteracting, sizePrimaryMm, url]);
 
   const multiFace=display && !url?.startsWith("display:example-");
   const eye=useCallback(()=>controlsRef.current?.object.position,[]);
@@ -580,6 +647,22 @@ export function EditorViewport({
     setBakeStats(null);
     setAutoRotate(true);
   }
+
+  const exportButton = !calibration && exportFormat && <button type="button" data-testid="design-export-open" aria-expanded={exportPanelOpen}
+      className="inline-flex h-7 items-center gap-1.5 rounded-md bg-teal-900 px-3 text-xs font-medium text-white hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-teal-500"
+      onClick={() => {
+        if (display && !memberId) {
+          toast.info(en ? "Please sign in to download." : "請登入會員後下載。");
+          return;
+        }
+        if (waitingForLogo) {
+          toast.warning(en ? "Logo unavailable. Wait for it to load or reopen the design." : "Logo 尚未載入。請稍候或重新開啟設計。");
+          return;
+        }
+        setExportPanelOpen(open => !open);
+      }}>
+      <Download className="h-3.5 w-3.5" />{en?"Export":"匯出"}
+    </button>;
 
   const viewportTools = !calibration && (
     <ViewportTools
@@ -696,6 +779,31 @@ export function EditorViewport({
       data-occlusion-main-ms={bakeStats ? Math.round(bakeStats.mainThreadMs) : undefined}
       data-occlusion-total-ms={bakeStats ? Math.round(bakeStats.totalMs) : undefined}
     >
+      {detailLayer && inspectBox && !inspectBox.isEmpty() && (
+        <div className="absolute left-1/2 top-16 z-20 flex -translate-x-1/2 gap-1 whitespace-nowrap rounded-lg border bg-white/95 p-1 text-xs text-teal-950 shadow-sm">
+          <button type="button" data-testid="detail-zoom" className="rounded px-2 py-1.5 hover:bg-stone-100"
+            onClick={() => inspecting ? frameModel(detailLayer.placement.face) : inspect()}>
+            {inspecting ? (en ? "Full view" : "全景") : (en ? "Zoom detail" : "放大細節")}
+          </button>
+          {recessed && <button type="button" data-testid="inspect-ink" aria-pressed={lift && inspecting}
+            className="rounded px-2 py-1.5 aria-pressed:bg-teal-800 aria-pressed:text-white"
+            onClick={() => { if (!inspecting) inspect(); setLift(!(lift && inspecting)); }}>
+            {lift && inspecting ? (en ? "Shadows lifted · preview only" : "暗位提亮 · 僅預覽") : (en ? "Lift shadows" : "提亮暗位")}
+          </button>}
+        </div>
+      )}
+      <svg width="0" height="0" aria-hidden className="absolute">
+        <defs><filter id={filterId} colorInterpolationFilters="sRGB">
+          <feGaussianBlur stdDeviation="4" result="soft" />
+          <feComposite in="SourceGraphic" in2="soft" operator="arithmetic" k2="1.9" k3="-.9" />
+          <feComponentTransfer>
+            {(["R","G","B"] as const).map(channel => {
+              const Channel = ("feFunc" + channel) as "feFuncR" | "feFuncG" | "feFuncB";
+              return <Channel key={channel} type="gamma" amplitude="1" exponent=".56" offset="0" />;
+            })}
+          </feComponentTransfer>
+        </filter></defs>
+      </svg>
       <ViewportBoundary modelUrl={url}
         key={url?.startsWith("display:") ? "artwork:"+modelAttempt : `${url}:${modelAttempt}`}
         onFailure={() => {
@@ -715,6 +823,7 @@ export function EditorViewport({
         )}
       >
         <Canvas
+          style={inspecting && lift && recessed ? {filter:"url(#"+filterId+")"} : undefined}
           events={display ? artworkEvents : createPointerEvents}
           camera={{ fov: 35, position: [20, 20, 60] }}
           dpr={[1, 2]}
@@ -838,7 +947,7 @@ export function EditorViewport({
       {!calibration && !alternate && <EditorToolbox />}
       {(eyedropperArmed || paintBucketArmed || eraserArmed) && <style>{`[data-testid="editor-viewport"], [data-testid="editor-viewport"] canvas { cursor: ${eyedropperArmed ? eyedropperCursor : paintBucketArmed ? bucketCursor : eraserCursor} !important; }`}</style>}
       {(localModel || !calibration) && (
-        <div className="absolute top-3 left-14 z-10 flex max-w-[calc(100%_-_4.5rem)] flex-col items-start gap-2">
+        <div className="absolute top-16 left-3 z-10 flex max-w-[calc(100%_-_1.5rem)] flex-col items-start gap-2">
           <div className="flex min-w-0 flex-col items-start gap-2">
           {localModel && (
             <div className="flex items-center gap-2 border border-border bg-background/90 px-2.5 py-1.5 text-xs text-foreground" data-testid="local-model-banner">
@@ -879,7 +988,7 @@ export function EditorViewport({
         </div>}
       {viewportTools}
       {!alternate && showEditingGuides && crossing.length > 0 &&
-        <div data-testid="zone-crossing" role="status" className="pointer-events-none absolute left-3 top-2 z-20 max-w-[90%] truncate rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+        <div data-testid="zone-crossing" role="status" className="pointer-events-none absolute left-3 top-28 z-20 max-w-[90%] truncate rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
           {en ? "Text spans both sides · " : "文字跨越分界 · "}{crossing.join("、")}
         </div>}
       {!alternate && showEditingGuides && zoneDraft && (dock ? createPortal(<ZoneCreationPanel key={zoneDraft.id} docked/>,dock) : <ZoneCreationPanel key={zoneDraft.id} />)}
@@ -888,16 +997,17 @@ export function EditorViewport({
         <button
           type="button"
           aria-pressed={sourceAppearance}
-          className="absolute left-3 top-3 z-10 border border-border bg-background/90 px-2.5 py-1.5 text-xs aria-pressed:border-foreground aria-pressed:font-semibold"
+          className="absolute right-3 top-3 z-10 border border-border bg-background/90 px-2.5 py-1.5 text-xs aria-pressed:border-foreground aria-pressed:font-semibold"
           onClick={() => setModelAppearance(sourceAppearance ? (isMetal || !colour ? "finish" : "colour") : "source")}
         >
           {t("editor.viewport.sourceMaterials")}
         </button>
       )}
-      {!calibration && (exportFormat || (!localModel && modelChoice.formats.length > 0)) && (
-        <div className="absolute right-3 top-3 z-30 flex flex-col items-end gap-2">
-          <div className="flex items-center gap-2 border border-border bg-background/95 p-2">
-            {!localModel && !versionContext && <ModelFormatSelect formats={modelChoice.formats} active={modelChoice.active} unavailable={modelChoice.formatsUnavailable} onChange={(format) => {
+      {exportButton && (workspace.exportHost ? createPortal(exportButton, workspace.exportHost) :
+        <div className="absolute right-3 top-3 z-30">{exportButton}</div>)}
+      {!calibration && !localModel && !versionContext && (modelChoice.formats.length > 1 || modelChoice.formatsUnavailable) && (
+        <div className="absolute right-3 top-14 z-20">
+          <ModelFormatSelect formats={modelChoice.formats} active={modelChoice.active} unavailable={modelChoice.formatsUnavailable} onChange={(format) => {
               const store = useEditorStore.getState();
               store.cancelZoneDraft();
               store.setEditorTool("select");
@@ -906,20 +1016,7 @@ export function EditorViewport({
               store.resetPreviewParts();
               modelChoice.select(format);
               setExportPanelOpen(false);
-            }} />}
-            {exportFormat && <button type="button" data-testid="design-export-open" aria-expanded={exportPanelOpen}
-              className="inline-flex items-center gap-1.5 border border-border bg-background px-2 py-1.5 text-xs text-foreground hover:border-foreground"
-              onClick={() => {
-                if (display && !memberId) {
-                  toast.info(en ? "Please sign in to download." : "請登入會員後下載。");
-                  return;
-                }
-                setExportPanelOpen(open => !open);
-              }}>
-              <Download className="h-3.5 w-3.5" />{en?"Export":"匯出"}
-            </button>}
-          </div>
-
+            }} />
         </div>
       )}
       </div>
@@ -928,7 +1025,7 @@ export function EditorViewport({
           format={exportFormat} name={display?"WINC-artwork":localModel?.name ?? exportName ?? modelStoragePath?.split("/").pop() ?? "wincyc-design"}
           report={partsReport} selected={selectedExport.unsupported?[]:selectedExport.selection} groups={paintGroups}
           hidden={alternate?previewHiddenParts:viewHiddenGroups} layers={safeLayers}
-          blocked={!!(unchecked || preview || outside.length || importing || zoneDraft)}
+          blocked={!!(waitingForLogo || unchecked || preview || outside.length || importing || zoneDraft)}
           close={()=>setExportPanelOpen(false)}/>
       )}
     </>

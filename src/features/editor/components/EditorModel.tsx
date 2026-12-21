@@ -925,7 +925,7 @@ export function EditorModelScene({
       const seen = new Set<THREE.Mesh>();
       root.traverse((object) => {
         const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh || !mesh.visible || seen.has(mesh)) return;
+        if (!mesh.isMesh || !mesh.visible || mesh.userData.recessHelper || seen.has(mesh)) return;
         const id = brandingLayerId(mesh);
         if (!id) return;
         const settings = outlineForLayer({ outlineLayers }, id);
@@ -939,6 +939,9 @@ export function EditorModelScene({
 
   useEffect(() => {
     const applyFill = (mesh: THREE.Mesh, hide: boolean) => {
+      // Stencil and depth passes must stay colourless, including on cleanup.
+      // Export Pro reads the mask before discarding these helper meshes.
+      if (mesh.userData.recessHelper) return;
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const material of materials) {
         if (material) material.colorWrite = !hide;

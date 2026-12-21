@@ -63,6 +63,8 @@ export function ViewportTools({
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
+  const viewportBackgroundHex = useEditorStore((s) => s.viewportBackgroundHex);
+  const setViewportBackgroundHex = useEditorStore((s) => s.setViewportBackgroundHex);
   const { t } = useI18n();
   const paintZoneId = useEditorStore((s) => s.zoneTool === "brush" ? s.paintZoneId : null);
   const brushRadiusMm = useEditorStore((s) => s.brushRadiusMm);
@@ -73,7 +75,7 @@ export function ViewportTools({
   const setBaseColour = useEditorStore((s) => s.setBaseColour);
 
   return (
-    <div className="absolute bottom-3 right-3 z-10 flex items-center gap-2" data-testid="viewport-toolbar">
+    <div className="absolute bottom-3 right-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-end gap-1.5" data-testid="viewport-toolbar">
       {paintZoneId && (
         <label
           className="flex items-center gap-1.5 border border-border bg-background/90 px-2.5 py-1.5 text-xs tracking-wide text-foreground"
@@ -96,7 +98,13 @@ export function ViewportTools({
         </label>
       )}
 
-      <div className="flex items-center border border-border bg-background/90">
+      <div className="flex items-center overflow-hidden rounded-lg border border-border bg-background/95 shadow-sm">
+        <label title={t("editor.tools.canvasBackground")} className="flex h-[30px] cursor-pointer items-center gap-1 border-r px-2">
+          <input type="color" aria-label={t("editor.tools.canvasBackground")} data-testid="viewport-background"
+            value={viewportBackgroundHex} onChange={event => setViewportBackgroundHex(event.currentTarget.value)}
+            className="h-5 w-5 cursor-pointer rounded border bg-transparent p-0" />
+          <span className="hidden text-[10px] text-muted-foreground lg:inline">{t("editor.tools.canvasBackgroundShort")}</span>
+        </label>
         <ToolButton testId="view-reset" label={t("editor.viewport.resetView")} onClick={onResetView}>
           <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
         </ToolButton>

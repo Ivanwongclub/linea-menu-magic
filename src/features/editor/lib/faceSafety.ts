@@ -1,3 +1,4 @@
+import { enclosedInk } from "./inkVisibility.ts";
 import type { LayoutFace } from "./layoutFaces.ts";
 import type { BufferGeometry } from "three";
 import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
@@ -263,6 +264,7 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
       for(const arc_position_deg of [0,180,90,270])
         paths.push({...layer.placement,edge:undefined,layout:"circle",arc_position_deg,radius_mm,direction:arc_position_deg===180?"ccw":"cw"});
     }
+    let recessed: Layer | undefined;
     for(const placement of paths) {
       if(path && placement.layout!==path)continue;
       if(smart && scaled.kind==="text" && placement.layout==="circle"){
@@ -294,10 +296,21 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
         if (boxesFit(map,boxes,margin,target,dx,dy)){
           const fit={...candidate,placement:{...placement,centre_mm:{x:dx,y:dy}}};
 
+          // Rank only verified placements. Keep the original size and all
+          // safety constraints if every candidate lies in a deep pocket.
+          if (logo && smart && layer.relief?.type === "printed" &&
+              enclosedInk(map, Math.round(mid+x*map.scale), Math.round(mid+y*map.scale))) {
+            recessed ??= fit;
+            continue;
+          }
           if(offer(fit))return choices?.[0]??fit;
           if(choices?.length===2 && layer.kind==="text")break;
         }
       }
+    }
+    if (recessed && !choices?.length) {
+      offer(recessed);
+      return recessed;
     }
     // Retain a verified tight contour only when no gentler path fits at this size.
     if(sharp && !choices?.length && offer(sharp))return sharp;
