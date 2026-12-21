@@ -929,7 +929,7 @@ export function EditorViewport({
         <ExportManager key={url} source={exportContentRef} en={en} display={display} memberId={memberId}
           format={exportFormat} name={display?"WINC-artwork":localModel?.name ?? exportName ?? modelStoragePath?.split("/").pop() ?? "wincyc-design"}
           report={partsReport} selected={selectedExport.unsupported?[]:selectedExport.selection} groups={paintGroups}
-          hidden={alternate?previewHiddenParts:viewHiddenGroups} visible={safeLayers.filter(l=>l.visible).map(l=>l.id)}
+          hidden={alternate?previewHiddenParts:viewHiddenGroups} layers={safeLayers}
           blocked={!!(unchecked || preview || outside.length || importing || zoneDraft)}
           close={()=>setExportPanelOpen(false)}/>
       )}

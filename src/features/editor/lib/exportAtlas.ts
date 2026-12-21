@@ -1,11 +1,13 @@
 import { Vector3, type BufferGeometry } from "three";
 
+export const atlasSize = (count: number) => count <= 65536 ? 2048 : count <= 1048576 ? 4096 : 8192;
+
 // Unique UV islands, with continuous projection on large flat caps. Allocate more pixels to large faces without
 // welding vertices, reordering faces or changing the source coordinates.
 export function allocateAtlas(geometries: BufferGeometry[]) {
   const count = geometries.reduce((n,g)=>n+g.attributes.position.count/3,0);
   if (!Number.isInteger(count) || !count) throw new Error("No triangles to bake.");
-  const size = count <= 65536 ? 2048 : count <= 1048576 ? 4096 : 8192;
+  const size = atlasSize(count);
   const minimum = count*16 <= size*size ? 4 : 2;
   if (count*minimum*minimum > size*size) throw new Error("Export smaller selections to preserve every face.");
   const area = new Float32Array(count);

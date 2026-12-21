@@ -85,5 +85,5 @@ export function prepareExport(root: Group, request: ScopeRequest) {
     });
   }
   content?.updateMatrixWorld(true);
-  return { content: triangles ? content : null, triangles, parts: parts.size, layers: layers.size, zone };
+  return { content: triangles ? content : null, triangles, parts: parts.size, layers: layers.size, partIds: parts, layerIds: layers, zone };
 }

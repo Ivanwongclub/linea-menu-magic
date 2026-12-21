@@ -10,17 +10,19 @@ import { ProceduralStudio } from "./ProceduralStudio";
 
 export function ExportPreview({
   content,
+  decoded,
   en,
   host,
   display,
 }: {
   display: boolean;
   content: Group;
+  decoded?: Group;
   en: boolean;
   host: RefObject<HTMLDivElement>;
 }) {
   const [reset, setReset] = useState(0);
-  const [back, setBack] = useState(false);
+  const [angle, setAngle] = useState(0);
   const [aspect, setAspect] = useState(1);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -38,11 +40,12 @@ export function ExportPreview({
     (ctrl: Controls | null) => {
       if (!ctrl) return;
       ctrl.object.position.copy(centre);
-      ctrl.object.position.z += back ? -distance : distance;
+      ctrl.object.position.x += distance * Math.sin(angle);
+      ctrl.object.position.z += distance * Math.cos(angle);
       ctrl.target.copy(centre);
       ctrl.update();
     },
-    [centre, back, distance],
+    [centre, angle, distance],
   );
   return (
     <div ref={panel} className="relative h-full w-full bg-[#efefec]" data-testid="export-preview">
@@ -56,7 +59,7 @@ export function ExportPreview({
         >
           <color attach="background" args={["#efefec"]} />
           <ProceduralStudio config={display ? BALANCED_CALIBRATION_STUDIO : undefined} />
-          <primitive object={content} dispose={null} />
+          <primitive object={decoded ?? content} dispose={null} />
           <OrbitControls
             key={reset}
             makeDefault
@@ -70,14 +73,14 @@ export function ExportPreview({
         </Canvas>
       </div>
       <div className="absolute left-4 top-4 rounded-md bg-white/90 px-3 py-2 text-xs font-medium text-teal-950">
-        {en ? "Export preview" : "匯出預覽"}
+        {decoded ? "GLB" : en ? "Editor" : "編輯器"}
       </div>
       <div className="absolute bottom-4 right-4 flex gap-1 rounded-lg bg-white p-1 text-xs shadow-sm">
         <button
           type="button"
           className="flex items-center gap-1 rounded px-3 py-2 hover:bg-stone-100"
           onClick={() => {
-            setBack(false);
+            setAngle(0);
             setReset((x) => x + 1);
           }}
         >
@@ -86,9 +89,20 @@ export function ExportPreview({
         </button>
         <button
           type="button"
+          data-testid="preview-angle"
           className="rounded px-3 py-2 hover:bg-stone-100"
           onClick={() => {
-            setBack(true);
+            setAngle((24 * Math.PI) / 180);
+            setReset((x) => x + 1);
+          }}
+        >
+          {en ? "Angle" : "斜角"} 24°
+        </button>
+        <button
+          type="button"
+          className="rounded px-3 py-2 hover:bg-stone-100"
+          onClick={() => {
+            setAngle(Math.PI);
             setReset((x) => x + 1);
           }}
         >

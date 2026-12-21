@@ -982,3 +982,56 @@ test("export manager prunes hidden ancestors and stale picks before any format i
   scene.visible = false;
   assert.equal(prepareExport(scene, { scope: "all" }).content, null);
 });
+
+test("Pro comparison reads the download blob, restores mm and owns only the decoded resources", async () => {
+  const { readProFile, releaseProFile, proSizeRange } = await import("../../../src/features/editor/lib/exportReview.ts");
+  const restore = installFileReader();
+  try {
+    const source = fixtureScene();
+    source.children[0].userData[EXPORT_PART_ID_USER_DATA_KEY] = 4;
+    source.children[1].userData.logo = "hidden";
+    const plan = prepareExport(source, { scope: "all", visibleLayers: new Set() });
+    assert.deepEqual([...plan.partIds], [4]);
+    assert.equal(plan.layerIds.size, 0);
+    const result = await exportDesign(plan.content, "glb", "pro-test");
+    const file = await readProFile(result, plan.content);
+    assert.equal(file.result.blob, result.blob);
+    const bounds = new THREE.Box3().setFromObject(file.scene).getSize(new THREE.Vector3());
+    assert.ok(Math.abs(bounds.x - 20) < 0.0001);
+    assert.equal(file.scene.getObjectByName("logo-layer"), undefined);
+    let disposed = 0;
+    file.scene.traverse(o => { if (o.isMesh) o.geometry.addEventListener("dispose", () => disposed++); });
+    source.children[0].geometry.addEventListener("dispose", () => assert.fail("disposed original model"));
+    releaseProFile(file);
+    assert.equal(disposed, 1);
+    assert.equal(source.children[0].parent, source);
+    for (const n of [1, 65536, 65537, 1048576, 1048577, 8782363]) {
+      const [min, max] = proSizeRange(n);
+      assert.ok(min > 0 && min < max && max > 96*n/1e6);
+    }
+  } finally {
+    restore();
+  }
+});
+
+test("readback reconstructs an orthonormal basis for skewed, mirrored and degenerate brush islands", async () => {
+  const { restoreAtlasTangents } = await import("../../../src/features/editor/lib/exportReview.ts");
+  for (const sign of [-1, 0, 1]) {
+    const g = new THREE.BufferGeometry();
+    const points = new THREE.Float32BufferAttribute([0,0,0, 3,0,0, 2,0.02,0],3);
+    g.setAttribute("position", points);
+    g.setAttribute("normal",new THREE.Float32BufferAttribute([0,0,1, 0,0,1, 0,0,1],3));
+    g.setAttribute("uv",new THREE.Float32BufferAttribute([0,0, 1,0, 0,sign],2));
+    restoreAtlasTangents(g);
+    const t=g.attributes.tangent;
+    assert.equal(g.attributes.position,points);
+    for (let j=0;j<3;j++) {
+      assert.equal(t.getX(j),1);
+      assert.equal(t.getY(j),0);
+      assert.equal(t.getZ(j),0);
+      assert.equal(t.getW(j),sign||1);
+    }
+    restoreAtlasTangents(g);
+    assert.equal(g.attributes.tangent,t);
+  }
+});

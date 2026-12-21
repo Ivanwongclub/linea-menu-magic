@@ -100,7 +100,18 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
       vec3 base=diffuseColor.rgb;
       #ifdef USE_ANISOTROPY
         vec2 dir=vec2(dot(material.anisotropyT,t),dot(material.anisotropyT,b));
-        vec3 direction=vec3(dir*.5+.5,material.anisotropy);
+        // Convert the studio's directional GGX lobes to a single glTF
+        // roughness plus tangent direction. Radial sampling blends axes
+        // near the hub. Straight grooves retain the narrower lobe to
+        // avoid spreading the softbox across the brushed face.
+        float width=max(pow2(material.roughness),0.001);
+        float broad=max(width,material.alphaT);
+        float aspect=sqrt(width/broad);
+        ${shader.uniforms.r5BrushMode?.value === 1
+          ? "material.roughness=max(0.053,material.roughness*aspect);"
+          : "material.roughness=sqrt(sqrt(width*broad));"}
+        float strength=material.anisotropy*sqrt(aspect);
+        vec3 direction=vec3(dir/max(length(dir),1e-6)*.5+.5,strength);
       #else
         vec3 direction=vec3(1.,.5,0.);
       #endif
@@ -109,7 +120,7 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
         float oxide=clamp(r5Mix,0.,1.);
         base=mix(base,g1Oxide,oxide);
         m*=1.-oxide;
-        ${shader.fragmentShader.includes("float recessed =") ? "base*=1.-.48*recessed;" : ""}
+        ${shader.uniforms.recessShadow ? "base*=visibility;" : ""}
       ` : ""}
       vec3 tangentNormal=vec3(dot(normal,t),dot(normal,b),dot(normal,n));
       if(!(dot(tangentNormal,tangentNormal)>.01)) tangentNormal=vec3(0.,0.,1.);
