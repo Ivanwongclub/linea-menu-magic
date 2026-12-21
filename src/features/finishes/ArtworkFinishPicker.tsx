@@ -1,3 +1,4 @@
+import { useFinishTrial } from "../editor/store/finishHover";
 import { SurfaceImage } from "@/features/editor/components/SurfaceImage";
 import { useState } from "react";
 import { Check, Search } from "lucide-react";
@@ -15,6 +16,7 @@ type Props = {
 
 export function ArtworkFinishPicker({ finishes, selectedId, onSelect, artworkId }: Props) {
   const { language, t } = useI18n();
+  const trial = useFinishTrial();
   const [sample,setSample] = useState(false);
   const [query, setQuery] = useState("");
   const search = query.trim().toLowerCase();
@@ -43,7 +45,7 @@ export function ArtworkFinishPicker({ finishes, selectedId, onSelect, artworkId 
         <div className="grid grid-cols-2 gap-3">
           {visible.map(f => {
             const active = f.id === selectedId;
-            return <button key={f.id} type="button" aria-pressed={active} onClick={() => onSelect(f)}
+            return <button key={f.id} data-testid={"artwork-finish-"+f.cyc_code} type="button" {...trial.events(f.id)} aria-pressed={active} onClick={() => {trial.clear();onSelect(f)}}
               className="group relative flex flex-col items-center justify-between border border-border bg-[#f8f8f6] px-2 pb-3 pt-2 text-center transition-colors hover:border-stone-500 focus-visible:outline-offset-[-4px] aria-pressed:border-foreground aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-foreground">
               <span className="absolute left-3 top-3 text-[11px] tabular-nums tracking-widest text-stone-600">{f.cyc_code}</span>
               {active && <span className="absolute right-2 top-2 grid h-5 w-5 place-items-center rounded-full bg-foreground text-background"><Check size={13} /></span>}

@@ -1,3 +1,4 @@
+import { useFinishHover } from "../store/finishHover";
 import {toModel} from "../lib/layoutFaces";
 import { artworkDirection, artworkHome } from "../lib/artworkInspection";
 import { displayBatches, visibleRuns } from "../lib/displayBatch";
@@ -127,7 +128,7 @@ export function EditorModel(props: EditorModelProps) {
 export type PartBoundsMm = { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number };
 
 export interface PartsReport {
-  inspection?: { key:string; meshes:THREE.Mesh[]; largest:number };
+  inspection?: { key:string; meshes:THREE.Mesh[]; largest:number; gl:THREE.WebGLRenderer; studio:THREE.Scene };
   fixture?: ReturnType<typeof placementFixture>;
   groups: (PartIdentity & { name: string; faces: number; visible: boolean; bounds: PartBoundsMm; materials?: ReturnType<typeof describeSourceMaterials>; renderedMaterials?: ReturnType<typeof describeSourceMaterials> })[];
   hasSourceAppearance?: boolean;
@@ -235,7 +236,7 @@ export function EditorModelScene({
   const zoneDraft = useEditorStore(s => s.zoneDraft);
   const zonePicking = useEditorStore(s => s.zonePicking);
   const editingZone = zoneDraft ?? (selection?.kind === "zone" ? zones?.find(zone => zone.id === selection.id) : null);
-  const { camera, gl, raycaster, size: viewport } = useThree();
+  const { camera, gl, scene:studio, raycaster, size: viewport } = useThree();
 
   const preserveSource = !calibration && (explicitSource || (localModel ? localModel.appearanceMode === "source" : (materialOverride || hasSourceAppearance(source)) && (!modelAppearanceMode || modelAppearanceMode === "source")));
   const twoTone = !preserveSource && !!(isMetal && finish?.two_tone);
@@ -435,13 +436,17 @@ export function EditorModelScene({
     artworkSurface?.relief.texture.dispose();
     artworkSurface?.geometry.forEach((g,i) => { if(g !== artworkSurface.meshes[i].geometry) g.dispose(); });
   }, [artworkSurface]);
-  const useBase = !baseColourHex && !baseGradient &&
+  const hover = useFinishHover(s=>primaryParts && !calibration && s.trial && url==="display:"+s.trial.artwork ? s.trial : undefined);
+  const hoverParts = useMemo(()=>hover?.indices && new Set(hover.indices),[hover]);
+  const baseFinish = hover && !hoverParts ? hover.id : approvedFinish;
+  const useBase = (!!hover && !hoverParts || !baseColourHex && !baseGradient) &&
       !zoneStyles?.some(z => z.gradient || !z.preserveMaterial || (z.opacity ?? 1) !== 1);
   const palette = useMemo(() => {
     const finishes = new Map<string, THREE.Material>();
     if (!approvedFinish || !artworkSurface) return finishes;
     const names = new Set(Object.values(partFinishes ?? {}));
-    if (useBase) names.add(approvedFinish);
+    if (useBase) names.add(baseFinish);
+    if (hoverParts) names.add(hover.id);
     for (const name of names) {
       // Some factory sheets have only one side, others mix winding directions.
       // Show and pick the supplied triangles from either side without rebuilding them.
@@ -460,7 +465,7 @@ export function EditorModelScene({
       finishes.set(name,result);
     }
     return finishes;
-  }, [approvedFinish,artworkSurface,baseColourHex,baseGradient,zoneStyleKey,partFinishes,useBase]);
+  }, [approvedFinish,artworkSurface,baseColourHex,baseGradient,zoneStyleKey,partFinishes,useBase,baseFinish,hover,hoverParts]);
   const materials = useMemo(()=>Array.from(palette.values()), [palette]);
   const slots = useMemo(()=>new Map(materials.map((m,i)=>[m,i])),[materials]);
   useEffect(() => () => materials.forEach(m=>m.dispose()), [materials]);
@@ -470,8 +475,9 @@ export function EditorModelScene({
     materials.forEach(m=>applyModelOpacity(m,baseOpacity));
     const original = meshes.map(m=>m.material);
     meshes.forEach((m,i)=>{
-      if (partMaterials[i]) return;
-      const selected = palette.get(partFinishes?.[i] ?? (useBase ? approvedFinish : ""));
+      const trial = hoverParts?.has(i);
+      if (partMaterials[i] && !trial) return;
+      const selected = palette.get(trial ? hover.id : partFinishes?.[i] ?? (useBase ? baseFinish : ""));
       if (!selected) return;
       m.geometry.setAttribute("g1ProductMm",geometry[i].attributes.position);
       m.geometry.setAttribute("g1ProductNormal",geometry[i].attributes.normal);
@@ -484,7 +490,7 @@ export function EditorModelScene({
         m.geometry.deleteAttribute("g1ProductNormal");
       });
     };
-  }, [artworkSurface,approvedFinish,palette,slots,materials,partFinishes,partMaterials,baseOpacity,material,preserveSource,sourceMaterials,useBase]);
+  }, [artworkSurface,approvedFinish,palette,slots,materials,partFinishes,partMaterials,baseOpacity,material,preserveSource,sourceMaterials,useBase,baseFinish,hover,hoverParts]);
   const surfaceMap=useFaceCheck(model, renderedSizeMm, hiddenIndices, layers, !calibration && primaryParts, placement, processingRules,multiFace);
   useLayoutEffect(() => {
     if (!finishPreview || finishPreview.url !== url || calibration || !primaryParts) return;
@@ -644,7 +650,7 @@ export function EditorModelScene({
     const box = new THREE.Box3().setFromObject(model);
     onPartsReport?.({
       inspection: url.startsWith("display:") ? {
-        key:url.slice(8), meshes,
+        key:url.slice(8), meshes, gl, studio,
         largest:counts.reduce((best,n,i)=>n>counts[best]?i:best,0),
       } : undefined,
       fixture: placement,
@@ -670,7 +676,7 @@ export function EditorModelScene({
       overlaps,
       totalFaces: total,
     });
-  }, [model, url, faceData, placement, parts, zoneRuns, zones, hiddenIndices, onPartsReport, authoredMaterials, source, material, sourceMaterials, preserveSource, localModel?.warnings, materialOverride, partMaterials]);
+  }, [gl, studio, model, url, faceData, placement, parts, zoneRuns, zones, hiddenIndices, onPartsReport, authoredMaterials, source, material, sourceMaterials, preserveSource, localModel?.warnings, materialOverride, partMaterials]);
 
   /**
    * The occlusion bake, in its worker (6b R4): once per file, hidden set and
