@@ -107,8 +107,8 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
         if(!multiFace || fixture || !permitted(layer) || layer.kind!=="text")return null;
         return trialFit(getMap(layer.placement.face),layer,fonts[layer.content.font.key],rules,extent,size,part(layer));
       },
-      fitArtwork: (layer,smart,choices) =>
-      fitLayer(face(layer),layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined,rules?.margin??.5,rules?.minText??1,part(layer),smart,choices),
+      fitArtwork: (layer,smart,choices,path) =>
+      fitLayer(face(layer),layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined,rules?.margin??.5,rules?.minText??1,part(layer),smart,choices,path),
       suggestPlacement: layer => tooSmall(layer)?null:
       suggestCentre(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, part(layer)) });
     return () => {

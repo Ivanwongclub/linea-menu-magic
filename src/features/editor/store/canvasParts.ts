@@ -5,6 +5,7 @@ import { useEditorStore } from "./useEditorStore";
 
 type Menu = { x:number; y:number; hits:number[] };
 type CanvasParts = {
+  host?: HTMLDivElement|null;
   focus: {index:number} | null;
   box: boolean;
   cycle: {index:number;position:number;total:number} | null;

@@ -140,15 +140,15 @@ export function LayersDock({
                 type="button"
                 data-testid="add-logo" aria-label={t("editor.branding.addLogo")}
                 disabled={uploading}
-                title={t("editor.branding.logoFormats")}
+                aria-busy={uploading} title={t("editor.branding.logoFormats")}
                 onClick={() => {
                   if (!open.branding) toggleSection("branding");
                   fileInput.current?.click();
                 }}
-                className="flex items-center gap-1 text-xs tracking-[0.05em] text-foreground underline-offset-4 hover:underline disabled:text-muted-foreground"
+                className="flex items-center gap-1 rounded-md bg-teal-900 px-2 py-1.5 text-xs text-white hover:bg-teal-800 disabled:opacity-60"
               >
                 <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.5} />
-                {artwork ? "Logo" : t("editor.branding.addLogo")}
+                {uploading ? "…" : artwork ? (language==="en"?"Upload logo":"上載 Logo") : t("editor.branding.addLogo")}
               </button>
               <input
                 ref={fileInput}
@@ -166,7 +166,7 @@ export function LayersDock({
               {logoError}
             </p>
           )}
-          <p className={artwork ? "sr-only" : "pb-2 text-[11px] text-muted-foreground"} data-testid={signedIn ? "logo-formats" : "logo-anonymous-note"}>
+          <p className={artwork ? "mb-2 rounded-md bg-teal-50 px-2 py-1.5 text-[11px] leading-relaxed text-teal-950" : "pb-2 text-[11px] text-muted-foreground"} data-testid={signedIn ? "logo-formats" : "logo-anonymous-note"}>
             {t("editor.branding.logoFormats")}
           </p>
           {artwork && !layers.length ? null : rootLayers.length || !layers.length ? <LayerList layers={rootLayers} logoSources={logoSources} /> : <p className="text-xs text-muted-foreground">{t("editor.groups.allBrandingGrouped")}</p>}

@@ -192,7 +192,7 @@ function narrowFits(map: FaceMap, layer: Extract<Layer,{kind:"text"}>, font: Fon
 
 // Explicit Find fit only. Test native font outlines, not proxy canvas text.
 // Preserve size first, then try smaller settings down to the released floor.
-export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, margin: number, minimum: number, target?: number, smart=false, choices?:Layer[]):Layer|null {
+export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, margin: number, minimum: number, target?: number, smart=false, choices?:Layer[], path?:"straight"|"circle"|"edge"):Layer|null {
   const size = layer.kind === "logo" ? layer.content.width_mm : layer.style.text_size_mm;
   const floor = layer.kind === "logo" ? Math.min(size,Math.max(.1,map.size/map.scale*.025)) : minimum;
   if (!(size>0) || (layer.kind==="text" && (!font || !layer.content.value.trim()))) return null;
@@ -234,7 +234,7 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
     const radius=N/map.scale*.34;
     const paths:Layer["placement"][]=[{...layer.placement,edge:undefined}];
     let sharp: Layer | null = null;
-    if(smart && !stacked && scaled.kind==="text"){
+    if(smart && !stacked && scaled.kind==="text" && (!path || path==="edge")){
       const edge=fitEdge(map,scaled,font,margin,target);
       if(edge && edge.placement.edge && !gentleEdge(edge.placement.edge))sharp=edge;
       else if(edge && offer(edge))return choices?.[0]??edge;
@@ -247,6 +247,7 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
         paths.push({...layer.placement,edge:undefined,layout:"circle",arc_position_deg,radius_mm,direction:arc_position_deg===180?"ccw":"cw"});
     }
     for(const placement of paths) {
+      if(path && placement.layout!==path)continue;
       if(smart && scaled.kind==="text" && placement.layout==="circle"){
         const glyphs=layoutText(font!.data as unknown as TypefaceMetrics,{...scaled,placement});
         if(glyphs.reduce((l,g)=>l+g.advanceMm,0)+Math.max(0,glyphs.length-1)*scaled.style.letter_spacing_mm>Math.PI*placement.radius_mm)continue;
@@ -267,12 +268,12 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
     }
     // Retain a verified tight contour only when no gentler path fits at this size.
     if(sharp && !choices?.length && offer(sharp))return sharp;
-    if(n===floor && smart && !stacked && scaled.kind==="text" && !choices?.length){
+    if(n===floor && smart && !stacked && scaled.kind==="text" && !choices?.length && (!path || path==="edge")){
       const vertical=fitSideEdge(map,scaled,font,margin,target);
       if(vertical && offer(vertical))return vertical;
     }
     if(n===floor){
-      if(smart && scaled.kind==="text" && font && !choices?.length){
+      if(smart && scaled.kind==="text" && font && !choices?.length && !path){
         const fine=narrowFits(map,scaled,font,margin,target,offer);
         if(fine)return choices?.[0]??fine;
       }

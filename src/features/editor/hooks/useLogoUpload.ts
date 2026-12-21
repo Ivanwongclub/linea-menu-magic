@@ -46,7 +46,16 @@ export function useLogoUpload({ faceDiameterMm, minDepthMm }: { faceDiameterMm: 
   const { t } = useI18n();
   const { user, primaryBrand } = useAuth();
   const { isStaff } = useDesignerStaffStatus();
-  const addLayer = useEditorStore((s) => s.addLayer);
+  const insert = useEditorStore((s) => s.addLayer);
+  const addLayer: typeof insert = (layer,pending)=>{
+    const s=useEditorStore.getState();
+    // Fit before insertion so a valid placement and upload share one undo step.
+    if (layer.kind==="logo" && s.recipe.artwork_key && !s.localModel && s.faceCheck?.(layer)===false) {
+      const fit=s.fitArtwork?.(layer,true);
+      if(fit && s.faceCheck(fit)===true) return insert(fit,pending);
+    }
+    insert(layer,pending);
+  };
   const fileInput = useRef<HTMLInputElement>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -55,11 +64,11 @@ export function useLogoUpload({ faceDiameterMm, minDepthMm }: { faceDiameterMm: 
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    const { hydratedFor, localModel } = useEditorStore.getState();
+    const { hydratedFor, localModel,recipe:{artwork_key} } = useEditorStore.getState();
     const localModelUrl = localModel?.url;
     const isCurrentContext = () => {
       const current = useEditorStore.getState();
-      return current.hydratedFor === hydratedFor && current.localModel?.url === localModelUrl;
+      return current.recipe.artwork_key===artwork_key && current.hydratedFor === hydratedFor && current.localModel?.url === localModelUrl;
     };
     setLogoError(null);
     setUploading(true);
@@ -95,6 +104,7 @@ export function useLogoUpload({ faceDiameterMm, minDepthMm }: { faceDiameterMm: 
         return;
       }
 
+      if (file.type !== "image/svg+xml" && (file.type || !/\.svg$/i.test(file.name))) return reject({reason:"unsupportedType",type:file.type||file.name});
       if (file.size > MAX_LOGO_BYTES) return reject({ reason: "tooLarge", limitKb: MAX_LOGO_BYTES / 1024 });
       const svg = await file.text();
       if (!isCurrentContext()) return;

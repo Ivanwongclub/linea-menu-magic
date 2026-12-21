@@ -1,4 +1,4 @@
-import { MousePointer2 } from "lucide-react";
+import { MousePointer2, PanelsTopLeft, Layers, Brush } from "lucide-react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { useEditorStore } from "../../store/useEditorStore";
 import { ZONE_STOPS, snapPlanePosition, zoneAxisRange, runsLength, type ZoneMethod, type ZonePlane } from "../../lib/zones";
@@ -33,10 +33,16 @@ export function ZoneRegionControls({ zone, prefix = "zone-region", creating = fa
   return <div className="space-y-3" data-testid={`${prefix}-controls`}>
     <div>
       <h4 className="mb-1 text-xs font-medium">{t("editor.zones.where")}</h4>
-      <div className="grid grid-cols-3 border border-border" role="group" aria-label={t("editor.zones.where")}>
-        {METHODS.map(method => <button type="button" key={method} data-testid={creating ? `add-zone-${method}` : `${prefix}-method-${method}`} aria-pressed={zone.method === method} onClick={() => changeMethod(method)} className={`px-1 py-2 text-[11px] ${zone.method === method ? "bg-foreground text-background" : "text-muted-foreground hover:bg-secondary"}`}>{t(METHOD_LABELS[method])}</button>)}
+      <div className="grid grid-cols-3 gap-1" role="group" aria-label={t("editor.zones.where")}>
+        {METHODS.map(method => {
+          const Icon=method==="plane"?PanelsTopLeft:method==="groups"?Layers:Brush;
+          return <button type="button" key={method} data-testid={creating ? `add-zone-${method}` : `${prefix}-method-${method}`} aria-pressed={zone.method === method} onClick={() => changeMethod(method)} className="flex flex-col items-center justify-center gap-1 rounded-md border px-1 py-2 text-[11px] hover:bg-secondary aria-pressed:border-teal-800 aria-pressed:bg-teal-50 aria-pressed:text-teal-950"><Icon size={17}/>{t(METHOD_LABELS[method])}</button>})}
       </div>
     </div>
+    {creating && <p className="text-[11px] text-stone-600" data-testid="zone-instructions">{zone.method==="plane"
+      ? en?"Drag the divider or choose a percentage.":"拖動分界線，或選擇分割比例。"
+      : zone.method==="groups" ? en?"Click parts on the model or in the list.":"在模型或清單點選部件。"
+      : en?"Draw on the model or mark a closed outline.":"在模型塗畫或圈出封閉輪廓。"}</p>}
     {zone.method === "plane" && plane && bounds && <>
       <div className="grid grid-cols-3 gap-1" role="group" aria-label={t("editor.zones.axis")}>
         {(["x", "y", "z"] as const).map(axis => <button type="button" key={axis} data-testid={`${prefix}-axis-${axis}`} aria-pressed={plane.axis === axis} onClick={() => { const [min, max] = zoneAxisRange(bounds, axis); changePlane({ axis, at_mm: (min + max) / 2 }); }} className={`border px-1 py-2 text-xs ${plane.axis === axis ? "border-foreground bg-secondary font-medium text-foreground" : "border-border text-muted-foreground"}`}>{axis.toUpperCase()} <span className="text-[10px]">{t(`editor.zones.axis.${axis}`)}</span></button>)}

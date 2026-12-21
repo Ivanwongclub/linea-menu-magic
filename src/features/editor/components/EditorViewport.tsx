@@ -8,6 +8,7 @@ import { useQuery as useRegionQuery } from "@tanstack/react-query";
 import { rulesSchema, template, type Rules } from "../lib/processingRules";
 import { finishNames, type FinishPreview } from "../lib/materials/approvedPreview";
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { PartNavigation } from "./PartNavigation";
 import { useCanvasParts } from "../store/canvasParts";
 import { CanvasPartMenu } from "./CanvasPartMenu";
@@ -243,6 +244,7 @@ export function EditorViewport({
   const hydratedFor = useEditorStore((s) => s.hydratedFor);
   const alternate = localModel || versionContext ? null : modelChoice.alternate;
   const path = versionContext ? versionContext.model.storage_path : alternate?.storage_path ?? modelStoragePath;
+  const host=useCanvasParts(s=>s.host);
   const display = !localModel && !!path?.startsWith("display:");
   const managed = !display && !!path && !alternate && !localModel && !versionContext;
   const regions = useRegionQuery({
@@ -714,6 +716,14 @@ export function EditorViewport({
 
   const multiFace=display && !displayRules && !url?.startsWith("display:example-");
   const eye=useCallback(()=>controlsRef.current?.object.position,[]);
+  const editing=selectedLayer??outside[0];
+  const dock=display && !alternate && !calibration ? host : null;
+  const guidePanel=!unchecked && editing && partsReport && !zoneDraft
+    ? <PlacementGuide docked={!!dock} multiFace={multiFace} front={frameModel} eye={eye} key={editing.id} layer={editing} groups={display?partsReport.groups:[]} en={en}/> : null;
+  const dockItem = zoneDraft?.id ?? editing?.id;
+  useEffect(()=>{
+    if(dock && dockItem)dock.scrollIntoView({block:"nearest"});
+  },[dock,dockItem]);
 
   // Reset local readbacks before committing a different model. A passive effect
   // here could erase the new child's layout reports after they have arrived.
@@ -954,13 +964,13 @@ export function EditorViewport({
       )}
       {!calibration && !alternate && !!partsReport?.groups.length && (
         <div className={`absolute ${trayAbove ? "top-3" : "bottom-3"} left-16 z-20 max-w-[70%] text-xs`}>
-          {!unchecked && (selectedLayer || outside.length>0) && <PlacementGuide multiFace={multiFace} front={frameModel} eye={eye} key={(selectedLayer??outside[0]).id} layer={selectedLayer??outside[0]} groups={display?partsReport.groups:[]} en={en}/>}
+          {dock && guidePanel ? createPortal(guidePanel,dock) : guidePanel}
           {unchecked && <p role="status" className="bg-amber-100 p-2">{en?"Checking regions · export unavailable":"未能核實加工區 · 暫停匯出"}</p>}
           {prototype && <p className="bg-amber-100 p-2 text-amber-950">{partsReport.fixture === "button"
             ? (en ? "24 mm prototype · simulated holes" : "24 mm 原型 · 模擬孔位")
             : (en ? "32 mm prototype" : "32 mm 原型")}</p>}
           {sharedPolo && <p className="bg-amber-100 p-2 text-amber-950">{en ? "Shared Polo model · confirm SKU before production" : "共用 Polo 模型 · 生產前請核對產品"}</p>}
-          {notice && <div role="status" className="mb-1 bg-amber-100 p-2 text-amber-950">{notice}
+          {notice && !(dock && outside.length===1 && outside[0]===editing && !zoneDraft) && <div role="status" className="mb-1 bg-amber-100 p-2 text-amber-950">{notice}
             {!!outside.length && <button className="ml-2 underline" type="button" onClick={fitFirst}>{en ? "Auto fit" : "自動排版"}</button>}
           </div>}
           {!display && <details className="max-w-64 border border-border bg-background/95 p-2">
@@ -1029,7 +1039,7 @@ export function EditorViewport({
         <div data-testid="zone-crossing" role="status" className="pointer-events-none absolute left-3 top-2 z-20 max-w-[90%] truncate rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
           {en ? "Text spans both sides · " : "文字跨越分界 · "}{crossing.join("、")}
         </div>}
-      {!alternate && showEditingGuides && zoneDraft && <ZoneCreationPanel key={zoneDraft.id} />}
+      {!alternate && showEditingGuides && zoneDraft && (dock ? createPortal(<ZoneCreationPanel key={zoneDraft.id} docked/>,dock) : <ZoneCreationPanel key={zoneDraft.id} />)}
       {!alternate && !calibration && !zoneDraft && <SelectionAppearancePanel active={showEditingGuides} originalHex={originalHex} sourceAppearance={sourceAppearance} />}
       {!calibration && canShowSourceMaterials && (
         <button

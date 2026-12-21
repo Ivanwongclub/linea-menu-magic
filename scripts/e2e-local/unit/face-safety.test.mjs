@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PlaneGeometry, RingGeometry } from "three";
 import { FontLoader } from "three/examples/jsm/loaders/FontLoader.js";
-import { analyseFace, fitsFace, suggestCentre } from "../../../src/features/editor/lib/faceSafety.ts";
+import { analyseFace, fitLayer, fitsFace, suggestCentre } from "../../../src/features/editor/lib/faceSafety.ts";
 import { edgeMarginMm, layerDimensions } from "../../../src/features/editor/lib/layerMeasurements.ts";
 import { manufacturingWarnings } from "../../../src/features/editor/lib/manufacturing.ts";
 import { newLogoLayer, newTextLayer, scaleLayers } from "../../../src/features/editor/lib/recipe.ts";
@@ -79,4 +79,26 @@ test("synthetic shapes never inherit masks from a retired factory model", () => 
       assert.equal(fitsFace(map,logo),false);
     }
   }
+});
+
+test("each manual text path respects its shape, margin and minimum size", () => {
+  const map = analyseFace([new PlaneGeometry(24,24)],24);
+  const text = newTextLayer("a",24,"WINC");
+  for (const path of ["straight","circle","edge"]) {
+    const fit = fitLayer(map,text,font,.5,1,undefined,true,undefined,path);
+    assert.ok(fit,path);
+    assert.equal(fit.placement.edge ? "edge" : fit.placement.layout,path);
+    assert.ok(fit.style.text_size_mm >= 1);
+    assert.ok(fitsFace(map,fit,font,.5));
+    assert.equal(fitLayer(map,text,font,15,1,undefined,true,undefined,path),null);
+  }
+});
+
+test("logo auto-fit avoids holes and preserves the source proportions", () => {
+  const map = analyseFace([new RingGeometry(4,12,96)],24);
+  const logo = newLogoLayer("a",24,1.25);
+  const fit = fitLayer(map,logo,undefined,.5,1,undefined,true);
+  assert.ok(fit && fitsFace(map,fit,undefined,.5));
+  assert.equal(fit.content.aspect,1.25);
+  assert.equal(fitsFace(map,logo),false);
 });

@@ -18,6 +18,7 @@ import { processThresholds } from "../lib/manufacturing";
 import { LayersDock } from "./workspace/LayersDock";
 import { PropertiesPanel } from "./workspace/PropertiesPanel";
 import { ManufacturingLines } from "./ManufacturingStrip";
+import { useCanvasParts } from "../store/canvasParts";
 import { showsTab, useWorkspace } from "./workspace/WorkspaceContext";
 import { OutputDock, type OutputSection } from "./workspace/OutputDock";
 import { VersionsSection } from "./workspace/VersionsSection";
@@ -78,6 +79,8 @@ function formatSize(v: EditorSizeVariant): string {
  * owns none of its own geometry — width, side, scroll and borders belong to
  * `WorkspaceShell`, which is what the buyer moves around.
  */
+function placementHost(host:HTMLDivElement|null) { useCanvasParts.setState({host}); }
+
 export function EditorPanel({
   product,
   pendingSave, onSwitchArtwork,
@@ -167,6 +170,7 @@ export function EditorPanel({
     // No height of its own: the workspace's scroll container is the parent, and
     // a panel that filled it would leave nothing to scroll.
     <div className="min-w-0" data-testid="editor-panel">
+      {artwork && workspace.wide && <div ref={placementHost} className="empty:hidden p-3 pb-0 text-xs" data-testid="placement-dock"/>}
       <div className="p-4 space-y-4">
         {showsTab(workspace, "layers") && (
           <>

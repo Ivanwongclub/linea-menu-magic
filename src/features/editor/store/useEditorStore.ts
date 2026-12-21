@@ -163,7 +163,7 @@ interface EditorState {
   guide: ((layer:Layer)=>{map:import("../lib/faceSafety").FaceMap;margin:number;target?:number;boxes:ReturnType<typeof import("../lib/faceSafety").placementBoxes>}) | null;
   traceEdge: ((layer:Layer)=>Layer|null) | null;
   trialFit: ((layer:Layer,size:number)=>Layer|null)|null;
-  fitArtwork: ((layer: Layer,smart?:boolean,choices?:Layer[]) => Layer | null) | null;
+  fitArtwork: ((layer: Layer,smart?:boolean,choices?:Layer[],path?:"straight"|"circle"|"edge") => Layer | null) | null;
   suggestPlacement: ((layer: Layer) => { x: number; y: number } | null) | null;
   faceCheck: FaceCheck | null;
   faceBlocked: boolean;

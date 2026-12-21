@@ -7,6 +7,7 @@ import { usePublicFinishes } from "../../hooks/usePublicFinishes";
 import { ValueSlider } from "../controls/ValueSlider";
 import { cn } from "@/lib/utils";
 import { PositionAndCurve } from "./PositionAndCurve";
+import { useCanvasParts } from "../../store/canvasParts";
 import { LayerTextInput } from "./LayerTextInput";
 
 /**
@@ -209,6 +210,10 @@ function LayerLook({ layer }: { layer: Layer }) {
 }
 
 export function LayerProperties({ layer, faceDiameterMm }: { layer: Layer; faceDiameterMm: number }) {
+  const docked=useCanvasParts(s=>!!s.host);
+  const guide=useEditorStore(s=>s.guide);
+  const fonts=useEditorStore(s=>s.layoutFonts);
+  const hasGuide=docked && guide && layer.kind==="text" && fonts?.ready.includes(layer.content.font.key);
   const { t } = useI18n();
   const updateLayer = useEditorStore((s) => s.updateLayer);
   const commit = useEditorStore((s) => s.commit);
@@ -226,7 +231,7 @@ export function LayerProperties({ layer, faceDiameterMm }: { layer: Layer; faceD
   return (
     <div className="space-y-4 pt-1" data-testid="text-layer-editor">
       <LayerLook layer={layer} />
-      <div className="space-y-1">
+      {!hasGuide && <><div className="space-y-1">
         <label htmlFor={`text-${layer.id}`} className={FIELD_LABEL}>
           {t("editor.branding.text")}
         </label>
@@ -266,6 +271,7 @@ export function LayerProperties({ layer, faceDiameterMm }: { layer: Layer; faceD
           })}
         </div>
       </div>
+      </>}
       <div className="space-y-1 min-w-0">
         <span id={`font-${layer.id}`} className={FIELD_LABEL}>
           {t("editor.branding.font")}
