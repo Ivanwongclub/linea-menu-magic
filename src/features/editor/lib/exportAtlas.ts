@@ -5,6 +5,15 @@ export const atlasSize = (count: number) => count <= 65536 ? 2048 : count <= 104
 // Unique UV islands, with continuous projection on large flat caps. Allocate more pixels to large faces without
 // welding vertices, reordering faces or changing the source coordinates.
 export function allocateAtlas(geometries: BufferGeometry[]) {
+  const steps = atlasSteps(geometries);
+  let result = steps.next();
+  while (!result.done) result = steps.next();
+  return result.value;
+}
+
+// Yield only between batches. The area totals and quadtree allocation
+// remain in source order, so scheduling cannot move an island.
+export function* atlasSteps(geometries: BufferGeometry[]) {
   const count = geometries.reduce((n,g)=>n+g.attributes.position.count/3,0);
   if (!Number.isInteger(count) || !count) throw new Error("No triangles to bake.");
   const size = atlasSize(count);
@@ -17,6 +26,7 @@ export function allocateAtlas(geometries: BufferGeometry[]) {
     const p=g.attributes.position;
     if (g.index || p.count%3) throw new Error("Expected unshared triangle vertices.");
     for (let j=0;j<p.count;j+=3) {
+      if (i > 0 && i % 250000 === 0) yield 6 + 4*i/count;
       a.fromBufferAttribute(p,j);
       b.fromBufferAttribute(p,j+1).sub(a);
       c.fromBufferAttribute(p,j+2).sub(a);
@@ -68,10 +78,12 @@ export function allocateAtlas(geometries: BufferGeometry[]) {
   const budget=(size*size*(1-caps.length/4)-count*minimum**2)/Math.max(remaining,1e-12);
   i=0;
   const planar=new Uint8Array(count);
-  const islands=geometries.map(g=>{
+  const islands: Float32Array[]=[];
+  for(const g of geometries){
     const p=g.attributes.position, planes=caps.filter(c=>c.g===g);
     const coords=new Float32Array(g.attributes.position.count*2);
     for(let j=0;j<coords.length;j+=6) {
+      if (i > 0 && i % 250000 === 0) yield 10 + 10*i/count;
       const v=j/2;
       const cap=planes.length ? planes.find(c=>p.getZ(v)===c.z && p.getZ(v+1)===c.z && p.getZ(v+2)===c.z) : undefined;
       if(cap) {
@@ -93,7 +105,7 @@ export function allocateAtlas(geometries: BufferGeometry[]) {
       coords[j+2]=(x+side-pad)/size;
       coords[j+5]=(y+side-pad)/size;
     }
-    return coords;
-  });
+    islands.push(coords);
+  }
   return {size,islands,planar};
 }

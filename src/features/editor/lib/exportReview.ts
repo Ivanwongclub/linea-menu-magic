@@ -8,6 +8,7 @@ import {
   type Mesh,
   type Texture,
 } from "three";
+import { checkpoint, type ExportJob } from "./exportJob.ts";
 import type { DesignExportResult } from "./exportScene.ts";
 import { atlasSize } from "./exportAtlas.ts";
 
@@ -24,6 +25,13 @@ export function proSizeRange(triangles: number) {
 // frame skews the brush direction on narrow UV triangles. Reconstruct the
 // same orthogonal UV basis as the baker, on decoded geometry only.
 export function restoreAtlasTangents(g: BufferGeometry) {
+  const batches = tangentBatches(g);
+  while (!batches.next().done) {
+    /* synchronous callers */
+  }
+}
+
+function* tangentBatches(g: BufferGeometry) {
   const { position: p, normal, uv, tangent } = g.attributes;
   if (tangent || g.index || !p || !normal || !uv || p.count % 3) return;
   const result = new BufferAttribute(new Int16Array(4 * p.count), 4, true);
@@ -36,6 +44,7 @@ export function restoreAtlasTangents(g: BufferGeometry) {
     t = new Vector3(),
     b = new Vector3();
   for (let i = 0; i < p.count; i += 3) {
+    if (i && i % 750000 === 0) yield;
     a.fromBufferAttribute(p, i);
     e1.fromBufferAttribute(p, i + 1).sub(a);
     e2.fromBufferAttribute(p, i + 2).sub(a);
@@ -61,7 +70,11 @@ export function restoreAtlasTangents(g: BufferGeometry) {
   g.setAttribute("tangent", result);
 }
 
-export async function readProFile(result: DesignExportResult, source: Group): Promise<ProReview> {
+export async function readProFile(
+  result: DesignExportResult,
+  source: Group,
+  job?: ExportJob,
+): Promise<ProReview> {
   const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
   // GLTFLoader can resolve even if an embedded image could not be decoded.
   // Never present a white fallback mesh as a successful material review.
@@ -70,19 +83,34 @@ export async function readProFile(result: DesignExportResult, source: Group): Pr
   loading.onError = () => {
     imageFailed = true;
   };
-  const { scene } = await new GLTFLoader(loading).parseAsync(await result.blob.arrayBuffer(), "");
-  if (imageFailed) {
+  const loader = new GLTFLoader(loading);
+  const buffer = await result.blob.arrayBuffer();
+  job?.signal.throwIfAborted();
+  const { scene } = await loader.parseAsync(buffer, "");
+  try {
+    if (imageFailed) throw new Error("GLB texture decoding failed");
+    await checkpoint(job, "review", 98);
+    const meshes: Mesh[] = [];
+    scene.traverse((node) => {
+      if ((node as Mesh).isMesh) meshes.push(node as Mesh);
+    });
+    let last = performance.now();
+    for (const mesh of meshes) {
+      const batches = tangentBatches(mesh.geometry);
+      while (!batches.next().done) await checkpoint(job, "review", 98);
+      if (performance.now() - last > 60) {
+        await checkpoint(job, "review", 98);
+        last = performance.now();
+      }
+    }
+    scene.scale.multiplyScalar(1000);
+    scene.updateMatrixWorld(true);
+    await checkpoint(job, "review", 99);
+    return { scene, source, result };
+  } catch (error) {
     releaseProFile({ scene, source, result });
-    throw new Error("GLB texture decoding failed");
+    throw error;
   }
-  scene.traverse((node) => {
-    const mesh = node as Mesh;
-    if (mesh.isMesh) restoreAtlasTangents(mesh.geometry);
-  });
-  // The GLB itself stays in metres. Preview shares the editor's mm camera.
-  scene.scale.multiplyScalar(1000);
-  scene.updateMatrixWorld(true);
-  return { scene, source, result };
 }
 
 // Dispose only the independently decoded file, never the editor or its materials.

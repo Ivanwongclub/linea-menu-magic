@@ -1035,3 +1035,61 @@ test("readback reconstructs an orthonormal basis for skewed, mirrored and degene
     assert.equal(g.attributes.tangent,t);
   }
 });
+
+test("batched GLB is byte-identical for indexed geometry and subarrays, with no source detachment", async () => {
+  const restore = installFileReader();
+  try {
+    const { writeProGlb } = await import("../../../src/features/editor/lib/exportGlb.ts");
+    const scene = fixtureScene();
+    const g = scene.children[0].geometry;
+    const original = g.attributes.position.array.slice();
+    const storage = new Float32Array(original.length + 8).fill(42);
+    storage.set(original, 3);
+    g.setAttribute("position", new THREE.BufferAttribute(storage.subarray(3, 3 + original.length), 3));
+    const expected = await new GLTFExporter().parseAsync(scene, {binary:true});
+    const blob = await writeProGlb(new GLTFExporter(), scene, new Map());
+    assert.deepEqual(await blob.arrayBuffer(), expected);
+    assert.deepEqual(g.attributes.position.array, original);
+  } finally {
+    restore();
+  }
+});
+
+test("GLB retains logo bytes, baked maps and alignment when an image is not word sized", async () => {
+  const { assembleGlb } = await import("../../../src/features/editor/lib/exportGlb.ts");
+  const json = JSON.stringify({
+    buffers: [{byteLength:4}],
+    bufferViews: [{buffer:0, byteOffset:0, byteLength:4}, {buffer:0, byteOffset:4, byteLength:4}],
+    images: [{mimeType:"image/png"}, {mimeType:"image/png",bufferView:1}],
+  });
+  const length = Math.ceil(json.length / 4) * 4;
+  const stub = new ArrayBuffer(28 + length + 4);
+  new DataView(stub).setUint32(12,length,true);
+  new Uint8Array(stub,20,length).fill(32).set(new TextEncoder().encode(json));
+  new Uint8Array(stub,28+length).set([5,6,7,8]);
+  const blob = await assembleGlb(stub,[new Uint8Array([1,2,3,4])],new Map([[0,new Blob([new Uint8Array([9,10,11])])]]));
+  const bytes = await blob.arrayBuffer();
+  const manifest = glbJson(bytes);
+  assert.equal(manifest.buffers[0].byteLength,12);
+  assert.deepEqual(manifest.images.map(image=>manifest.bufferViews[image.bufferView].byteOffset), [8,4]);
+  assert.deepEqual([...new Uint8Array(bytes,bytes.byteLength-12)], [1,2,3,4,5,6,7,8,9,10,11,0]);
+});
+
+test("cancelling before or during packing prevents GLB delivery and allows retry", async () => {
+  const restore = installFileReader();
+  try {
+    const {writeProGlb} = await import("../../../src/features/editor/lib/exportGlb.ts");
+    const {checkpoint} = await import("../../../src/features/editor/lib/exportJob.ts");
+    const scene = fixtureScene();
+    const controller = new AbortController();
+    const seen = [];
+    const job = {signal:controller.signal,report:({percent})=>{seen.push(percent);controller.abort()}};
+    await assert.rejects(writeProGlb(new GLTFExporter(),scene,new Map(),job),{name:"AbortError"});
+    await assert.rejects(checkpoint(job,"prepare",3),{name:"AbortError"});
+    assert.deepEqual(seen,[87]);
+    const result = await writeProGlb(new GLTFExporter(),scene,new Map());
+    assert.equal(glbJson(await result.arrayBuffer()).meshes.length,2);
+  } finally {
+    restore();
+  }
+});

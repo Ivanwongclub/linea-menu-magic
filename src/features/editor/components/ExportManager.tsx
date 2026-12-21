@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { checkpoint, type ExportProgress } from "../lib/exportJob";
 import { proSizeRange, readProFile, releaseProFile, type ProReview } from "../lib/exportReview";
 import type { Layer } from "../lib/recipe";
 import { ExportOmissions } from "./ExportOmissions";
@@ -59,6 +60,22 @@ export function ExportManager({
   const [mode, setMode] = useState<"pro" | "basic" | "png" | "jpeg">(display ? "pro" : "basic");
   const [view, setView] = useState<PreviewImageMode>("front");
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<ExportProgress | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const running = useRef<AbortController | null>(null);
+  const cancel = () => {
+    if (!running.current) return;
+    running.current.abort();
+    setCancelling(true);
+  };
+  const stages = {
+    prepare: tr("Preparing model", "準備模型"),
+    layout: tr("Mapping surfaces", "整理表面"),
+    finish: tr("Baking finishes", "生成材質貼圖"),
+    pack: tr("Packing GLB", "組裝 GLB"),
+    review: tr("Opening preview", "讀取預覽"),
+    ready: tr("Starting download", "準備下載"),
+  };
   const [status, setStatus] = useState("");
   const host = useRef<HTMLDivElement>(null);
   const [snapshot] = useState(() => {
@@ -138,6 +155,7 @@ export function ExportManager({
     active.current = true;
     return () => {
       active.current = false;
+      running.current?.abort();
     };
   }, []);
   useEffect(
@@ -150,10 +168,17 @@ export function ExportManager({
     setReview(null);
     setActual(null);
     setShowFile(false);
-  }, [plan]);
+    setStatus("");
+  }, [plan, mode]);
   const processExport = async (inspect = false) => {
     const content = plan?.content;
-    if (!content || blocked || busy) return;
+    if (!content || blocked || busy || running.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    running.current = controller;
+    const job = { signal, report: setProgress };
+    setCancelling(false);
+    if (pro) setProgress({ stage: "prepare", percent: 0 });
     setBusy(true);
     setStatus("");
     try {
@@ -162,6 +187,7 @@ export function ExportManager({
         if (error || !memberId || data.user?.id !== memberId || data.user.is_anonymous)
           throw Error(tr("Sign in again to download.", "請重新登入後下載。"));
       }
+      signal.throwIfAborted();
       if (!active.current || !source.current || source.current !== snapshot.root)
         throw Error(tr("Reopen the preview.", "請重新開啟預覽。"));
       const base = name.replace(/\.(obj|stl|glb)$/i, "") + "-" + scope;
@@ -179,27 +205,42 @@ export function ExportManager({
               display ? BALANCED_CALIBRATION_STUDIO : undefined,
             )
         : pro
-          ? (current?.result ?? (await (await import("../lib/exportPro")).exportPro(content)))
+          ? (current?.result ?? (await (await import("../lib/exportPro")).exportPro(content, undefined, job)))
           : await exportDesign(content, format, base);
+      signal.throwIfAborted();
       if (!active.current || source.current !== snapshot.root) return;
       if (pro) setActual({ source: content, size: result.blob.size });
       if (inspect && "warnings" in result) {
-        const file = await readProFile(result, content);
-        if (!active.current || source.current !== snapshot.root) {
+        await checkpoint(job, "review", 97);
+        const file = await readProFile(result, content, job);
+        if (signal.aborted || !active.current || source.current !== snapshot.root) {
           releaseProFile(file);
+          signal.throwIfAborted();
           return;
         }
         setReview(file);
         setShowFile(true);
+        setStatus(tr("100% · Preview ready", "100% · 預覽完成"));
         return;
       }
+      if (pro) await checkpoint(job, "ready", 99);
+      if (!active.current || source.current !== snapshot.root) return;
       const link = document.createElement("a");
       link.download = mode === "pro" && !plan.zone ? "WINC-Export-Pro-" + scope + ".glb" : result.filename;
       link.href = URL.createObjectURL(result.blob);
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-      setStatus([link.download, ...("warnings" in result ? result.warnings : [])].join(" · "));
+      setStatus(
+        [...(pro ? ["100%"] : []), link.download, ...("warnings" in result ? result.warnings : [])].join(
+          " · ",
+        ),
+      );
     } catch (error) {
+      if (!active.current) return;
+      if (signal.aborted) {
+        setStatus(tr("Cancelled. Your design is unchanged.", "已取消，設計保持不變。"));
+        return;
+      }
       setStatus(
         inspect
           ? tr(
@@ -211,7 +252,11 @@ export function ExportManager({
             : tr("Export failed", "匯出失敗"),
       );
     } finally {
-      setBusy(false);
+      running.current = null;
+      if (active.current) {
+        setProgress(null);
+        setBusy(false);
+      }
     }
   };
   const style =
@@ -226,18 +271,60 @@ export function ExportManager({
       <DialogContent
         data-testid="design-export-panel"
         onKeyDown={(e) => e.stopPropagation()}
+        onEscapeKeyDown={(e) => {
+          if (progress) {
+            e.preventDefault();
+            cancel();
+          }
+        }}
         className="flex max-h-[94dvh] w-[96vw] max-w-[1100px] flex-col gap-0 overflow-auto rounded-xl border-0 p-0 text-left"
       >
-        <header className="border-b px-5 py-4">
-          <DialogTitle className="text-lg font-semibold text-teal-950">
-            {tr("Export Manager", "匯出管理")}
-          </DialogTitle>
-          <DialogDescription className="mt-1 text-xs">
-            {tr(
-              "Hidden layers are excluded. Drag to rotate the preview.",
-              "隱藏圖層不會匯出。拖動預覽可旋轉，滾輪可縮放。",
-            )}
-          </DialogDescription>
+        <header className={`shrink-0 border-b bg-white px-5 py-4 ${progress ? "sticky top-0 z-10" : ""}`}>
+          {progress && (
+            <div className="flex items-center gap-4 pr-6" data-testid="export-progress">
+              <div className="min-w-0 flex-1">
+                <div className="mb-2 flex items-center justify-between gap-2 font-semibold text-teal-950">
+                  <span role="status" className="text-sm">
+                    {cancelling ? tr("Cancelling…", "正在取消…") : stages[progress.stage]}
+                  </span>
+                  <span className="tabular-nums">{progress.percent}%</span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label="Export Pro"
+                  aria-valuenow={progress.percent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="h-2 overflow-hidden rounded-full bg-stone-100"
+                >
+                  <div
+                    className="h-full rounded-full bg-teal-700"
+                    style={{ width: progress.percent + "%" }}
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="export-cancel"
+                className={style}
+                disabled={cancelling}
+                onClick={cancel}
+              >
+                {tr("Cancel", "取消匯出")}
+              </button>
+            </div>
+          )}
+          <div className={progress ? "sr-only" : "pr-6"}>
+            <DialogTitle className="text-lg font-semibold text-teal-950">
+              {tr("Export Manager", "匯出管理")}
+            </DialogTitle>
+            <DialogDescription className="mt-1 text-xs">
+              {tr(
+                "Hidden layers are excluded. Drag to rotate the preview.",
+                "隱藏圖層不會匯出。拖動預覽可旋轉，滾輪可縮放。",
+              )}
+            </DialogDescription>
+          </div>
         </header>
         <div className="grid min-h-0 md:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col bg-[#efefec]">
@@ -272,6 +359,21 @@ export function ExportManager({
                     </button>
                   )}
                 </div>
+                {current && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    data-testid="release-pro"
+                    onClick={() => {
+                      setReview(null);
+                      setShowFile(false);
+                      setStatus("");
+                    }}
+                    className="rounded-md px-2 py-2 text-teal-900 hover:bg-teal-50"
+                  >
+                    {tr("Release preview", "釋放預覽記憶體")}
+                  </button>
+                )}
                 <span className="tabular-nums text-stone-600" data-testid="export-file-size">
                   {size != null
                     ? tr("Actual", "實際") + " " + (size / 1e6).toFixed(2)
@@ -320,7 +422,9 @@ export function ExportManager({
           </div>
           <div className="border-l p-5 md:h-[min(77dvh,660px)] md:overflow-auto">
             <fieldset disabled={busy} className="space-y-1.5">
-              <legend className="mb-2 text-xs font-semibold text-stone-500">{tr("INCLUDE", "匯出範圍")}</legend>
+              <legend className="mb-2 text-xs font-semibold text-stone-500">
+                {tr("INCLUDE", "匯出範圍")}
+              </legend>
               {options.map(([id, Icon, english, chinese, disabled]) => (
                 <button
                   key={id}
@@ -332,7 +436,11 @@ export function ExportManager({
                   onClick={() => {
                     setScope(id);
                     setStatus("");
-                    if (id === "selection" && snapshot.selected.some((s) => s.kind === "zone") && mode === "pro")
+                    if (
+                      id === "selection" &&
+                      snapshot.selected.some((s) => s.kind === "zone") &&
+                      mode === "pro"
+                    )
                       setMode("basic");
                   }}
                 >
@@ -463,7 +571,10 @@ export function ExportManager({
             )}
             {blocked && (
               <p role="alert" className="mb-2 text-xs text-amber-800">
-                {tr("Resolve placement or finish editing before export.", "請先處理超出範圍的圖文或完成編輯。")}
+                {tr(
+                  "Resolve placement or finish editing before export.",
+                  "請先處理超出範圍的圖文或完成編輯。",
+                )}
               </p>
             )}
             <button

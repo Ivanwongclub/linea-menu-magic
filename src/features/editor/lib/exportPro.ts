@@ -1,6 +1,9 @@
+import { checkpoint, type ExportJob } from "./exportJob.ts";
+import { pngEncoder } from "./exportPng.ts";
+import { writeProGlb } from "./exportGlb.ts";
 import * as T from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
-import { allocateAtlas } from "./exportAtlas.ts";
+import { atlasSteps } from "./exportAtlas.ts";
 import { createGlbExportScene, createSelectedExportScene, EXPORT_PART_ID_USER_DATA_KEY,
   type DesignExportResult, type DesignExportSelection } from "./exportScene.ts";
 
@@ -140,9 +143,17 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
 
 type Item={mesh:T.Mesh; source:T.MeshStandardMaterial; geometry:T.BufferGeometry};
 
-function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{dispose():void}>) {
+async function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{dispose():void}>, png:Map<T.Texture,Blob>, job?:ExportJob) {
+  await checkpoint(job,"layout",6);
   for(const item of items) item.geometry.computeBoundingBox();
-  const {size,islands,planar}=allocateAtlas(items.map(i=>i.geometry));
+  const steps=atlasSteps(items.map(i=>i.geometry));
+  let step=steps.next();
+  while(step.done===false) {
+    await checkpoint(job,"layout",step.value);
+    step=steps.next();
+  }
+  const {size,islands,planar}=step.value;
+  await checkpoint(job,"layout",20);
   const renderer=new T.WebGLRenderer({antialias:false});
   const target=new T.WebGLRenderTarget(size,size,{depthBuffer:false});
   const camera=new T.Camera(), scene=new T.Scene(), pass={value:0};
@@ -155,10 +166,11 @@ function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{dispose(
       throw new Error("Surface bake failed. Please use standard GLB.");
     };
     let triangle=0;
-    items.forEach(({mesh,source,geometry},i)=>{
+    for(const [i,{mesh,source,geometry}] of items.entries()){
       const uv=islands[i];
       const attr=new Float32Array(uv.length*1.5);
       for(let j=0,k=0;j<uv.length;j+=6) {
+        if (triangle && triangle%500000===0) await checkpoint(job,"layout",20+5*triangle/planar.length);
         const extent=Math.round((uv[j+2]-uv[j])*size);
         const side=planar[triangle++] ? 0 : extent+(extent>=5?3:1);
         for(let n=0;n<6;n+=2) {
@@ -177,13 +189,19 @@ function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{dispose(
       proxy.matrix.copy(mesh.matrixWorld);
       proxy.frustumCulled=false;
       scene.add(proxy);
-    });
+    }
     renderer.setRenderTarget(target);
     renderer.setClearColor(0,0);
-    function read(channel:number) {
-      pass.value=channel;
-      renderer.render(scene,camera);
-      const bytes=new Uint8Array(size*size*4);
+    const directional=items.some(i=>(i.source as T.MeshPhysicalMaterial).anisotropy>0);
+    const channels=directional?4:3;
+    // Reuse one RGBA readback buffer. Encode each lossless map before
+    // requesting the next instead of retaining four raw 8K textures.
+    let bytes=new Uint8Array(size*size*4);
+    const encoder=pngEncoder(job?.signal);
+    async function read(channel:number) {
+      await checkpoint(job,"finish",25+52*channel/channels);
+      if(channel===0) renderer.render(scene,camera);
+
       renderer.readRenderTargetPixels(target,0,0,size,size,bytes);
       if(renderer.getContext().isContextLost() || !bytes.some(v=>v!==0)) throw new Error("GPU bake failed. Export smaller selections.");
       // Dilate the perimeter by one texel for bilinear filtering.
@@ -207,15 +225,40 @@ function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{dispose(
           }
         }
       }
-      const texture=new T.DataTexture(bytes,size,size);
+      await checkpoint(job,"finish",25+52*(channel+.5)/channels);
+      const encoding=encoder.encode(new ImageData(new Uint8ClampedArray(bytes.buffer),size,size));
+      // Submit the next GPU pass while the worker owns the previous
+      // pixels. Do not read it until the same buffer has come back.
+      if(channel+1<channels) {
+        pass.value=channel+1;
+        try {
+          renderer.render(scene,camera);
+          renderer.getContext().flush();
+        } catch(error) {
+          void encoding.catch(()=>{});
+          throw error;
+        }
+      }
+      const {blob,data}=await encoding;
+      bytes=new Uint8Array(data.data.buffer);
+      job?.signal.throwIfAborted();
+      // GLTFExporter still generates the sampler and material references.
+      // Only the full PNG is included in the assembled file.
+      const texture=new T.DataTexture(new Uint8Array(4),1,1);
+      png.set(texture,blob);
       texture.colorSpace=channel===0?T.SRGBColorSpace:T.NoColorSpace;
       texture.magFilter=texture.minFilter=T.LinearFilter;
       texture.needsUpdate=true;
       owned.add(texture);
       return texture;
     }
-    const base=read(0), orm=read(1), normal=read(2);
-    const direction=items.some(i=>(i.source as T.MeshPhysicalMaterial).anisotropy>0) ? read(3) : null;
+    const maps:T.DataTexture[]=[];
+    try {
+      for(let channel=0;channel<channels;channel++) maps.push(await read(channel));
+    } finally {
+      encoder.dispose();
+    }
+    const [base,orm,normal,direction]=maps;
     const outputs=new Map<T.Material,T.MeshStandardMaterial>();
     items.forEach(({mesh,source,geometry},i)=>{
       const clean=new T.BufferGeometry();
@@ -242,9 +285,10 @@ function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{dispose(
   }
 }
 
-export async function exportPro(root:T.Group,selection?:readonly DesignExportSelection[]):Promise<DesignExportResult> {
+export async function exportPro(root:T.Group,selection?:readonly DesignExportSelection[],job?:ExportJob):Promise<DesignExportResult> {
   const owned=new Set<{dispose():void}>();
   try {
+    await checkpoint(job,"prepare",3);
     const model=createGlbExportScene(selection ? createSelectedExportScene(root,selection) : root);
     // Bake in editor millimetres. The final GLB root converts to metres once.
     model.scale.multiplyScalar(1000);
@@ -261,13 +305,25 @@ export async function exportPro(root:T.Group,selection?:readonly DesignExportSel
       if(source.polygonOffset && typeof part!=="number") object.position.z+=.001;
       if(!(source instanceof T.MeshStandardMaterial) || source.map ||
         (typeof part!=="number" && !source.userData.shaderPatch)) return;
-      const geometry=object.geometry.index ? object.geometry.toNonIndexed() : object.geometry.clone();
+      // Borrow immutable source attributes, never attach exportUV to the editor.
+      const geometry=object.geometry.index ? object.geometry.toNonIndexed() : new T.BufferGeometry();
+      if(!object.geometry.index) {
+        for(const key of Object.keys(object.geometry.attributes)) geometry.setAttribute(key,object.geometry.getAttribute(key));
+      }
       owned.add(geometry);
       items.push({mesh:object,geometry,source});
     });
     const cut=selection ? null : openings(root);
     if(cut) owned.add(cut.texture);
-    const directions=items.length ? bake(items,cut,owned) : new Map<T.Material,T.Texture>();
+    const png=new Map<T.Texture,Blob>();
+    const directions=items.length ? await bake(items,cut,owned,png,job) : new Map<T.Material,T.Texture>();
+    for(const {geometry} of items) {
+      geometry.dispose();
+      geometry.deleteAttribute("exportUV");
+      owned.delete(geometry);
+    }
+    items.length=0;
+    await checkpoint(job,"pack",78);
     model.traverse(o=>{o.userData={};});
     model.scale.multiplyScalar(.001);
     const exporter=new GLTFExporter();
@@ -282,9 +338,8 @@ export async function exportPro(root:T.Group,selection?:readonly DesignExportSel
         (def.extensions??={})[name]={anisotropyStrength:1,anisotropyTexture:{index:api.processTexture(texture)}};
       }
     }));
-    const bytes=await exporter.parseAsync(model,{binary:true,onlyVisible:true});
-    if(!(bytes instanceof ArrayBuffer)) throw new Error("Incomplete GLB");
-    return {blob:new Blob([bytes],{type:"model/gltf-binary"}),filename:"WINC-Export-Pro.glb",warnings:[]};
+    const blob=await writeProGlb(exporter,model,png,job);
+    return {blob,filename:"WINC-Export-Pro.glb",warnings:[]};
   } finally {
     owned.forEach(o=>o.dispose());
   }
