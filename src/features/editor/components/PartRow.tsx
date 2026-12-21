@@ -1,7 +1,7 @@
 import { PartThumbnail } from "./PartThumbnail";
 import type { BufferGeometry } from "three";
 import { useState, type MouseEvent } from "react";
-import { Check, Pencil, X, Focus, Eye, EyeOff, Grid2X2, GripVertical } from "lucide-react";
+import { Star, Check, Pencil, X, Focus, Eye, EyeOff, Grid2X2, GripVertical } from "lucide-react";
 import { useDraggable } from "@dnd-kit/core";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,7 @@ import { DOCK_ROW_PX } from "../lib/rowWindow";
 import { useEditorStore } from "../store/useEditorStore";
 
 export function PartRow({
+  favorite, onFavorite,
   testId,
   geometry,
   index,
@@ -26,6 +27,8 @@ export function PartRow({
   isolated,
   onToggle,
 }: {
+  favorite?: boolean;
+  onFavorite?: () => void;
   testId: string;
   geometry?: BufferGeometry;
   index?: number;
@@ -44,7 +47,7 @@ export function PartRow({
   isolated?: boolean;
   onToggle: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [draft, setDraft] = useState<string | null>(null);
   const saveRename = () => { if (draft !== null) onRename?.(draft); setDraft(null); };
   const wireframeOn = useEditorStore((s) => index != null && (s.outlineParts[String(index)]?.enabled ?? false));
@@ -93,6 +96,9 @@ export function PartRow({
           <span className="shrink-0 text-[10px] text-muted-foreground">{detail}</span>
         </>
       )}
+      {onFavorite && draft === null && <button type="button" data-testid="part-favorite" aria-pressed={favorite}
+        className="shrink-0 p-1 text-stone-500 aria-pressed:text-amber-600" onClick={onFavorite}
+        aria-label={(language==="en"?"Favorite layer ":"收藏圖層 ")+name}><Star size={14} fill={favorite?"currentColor":"none"}/></button>}
       {onRename && (draft === null
         ? <button type="button" data-testid="part-rename" aria-label={t("editor.parts.rename", { name })} onClick={() => setDraft(name)}><Pencil size={14} /></button>
         : <><button type="button" data-testid="part-rename-save" aria-label={t("editor.parts.saveName")} onClick={saveRename}><Check size={14} /></button>

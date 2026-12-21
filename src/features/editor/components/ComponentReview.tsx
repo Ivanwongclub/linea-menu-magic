@@ -13,6 +13,7 @@ import { ProceduralStudio } from "./ProceduralStudio";
 
 type Props = {
   meshes: Mesh[];
+  names: string[];
   groups: number[][];
   en: boolean;
   finish: string;
@@ -73,7 +74,7 @@ function Preview({meshes, groups, finish, active, columns, reset, angle, relativ
 }
 
 const control = "inline-flex h-9 items-center justify-center gap-2 rounded-md border px-3 text-sm hover:bg-stone-100 aria-pressed:bg-teal-950 aria-pressed:text-white";
-export function ComponentReview({meshes,groups,en,finish,onInspect}:Props) {
+export function ComponentReview({names,meshes,groups,en,finish,onInspect}:Props) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState<number|null>(null);
   const [reset, setReset] = useState(0);
@@ -84,13 +85,13 @@ export function ComponentReview({meshes,groups,en,finish,onInspect}:Props) {
   const columns = count <= 4 ? 2 : Math.ceil(Math.sqrt(count));
   const title = en ? "Component preview" : "部件集中預覽";
   const step = (delta:number) => setActive(i => ((i ?? 0) + delta + count) % count);
-  if (count < 2) return null;
+  if (!count) return null;
   return <Dialog open={open} onOpenChange={value=>{
-    if(value){setChoice(finishNames.includes(finish)?finish:finishNames[0]);setActive(null);setAngle(-.48);setRelative(false)}
+    if(value){setChoice(finishNames.includes(finish)?finish:finishNames[0]);setActive(count===1?0:null);setAngle(-.48);setRelative(false)}
     setOpen(value);
   }}>
     <DialogTrigger type="button" data-testid="component-review" className="my-2 flex w-full items-center gap-2 rounded-md bg-teal-950 px-3 py-2.5 text-xs font-medium text-white">
-      <LayoutGrid size={15}/>{title}<span className="ml-auto rounded bg-white/15 px-2">{count}</span>
+      <LayoutGrid size={15}/>{title}<span className="ml-auto rounded bg-white/15 px-2">{count===1?groups[0].length:count}</span>
     </DialogTrigger>
     <DialogContent data-testid="component-dialog" className="flex max-h-[95dvh] w-[96vw] max-w-5xl flex-col gap-3 overflow-auto p-4 sm:p-6"
       onKeyDown={e=>{
@@ -101,7 +102,7 @@ export function ComponentReview({meshes,groups,en,finish,onInspect}:Props) {
         }
       }}>
       <div className="flex flex-wrap items-center justify-between gap-2 pr-9">
-        <DialogTitle>{title} · {count}</DialogTitle>
+        <DialogTitle>{title} · {active==null?count:names[active]}</DialogTitle>
         <select aria-label={en?"Preview finish":"預覽表面處理"} className="max-w-full rounded border bg-white p-2 text-xs"
           value={choice} onChange={e=>setChoice(e.target.value)}>
           {finishNames.map((id,i)=><option key={id} value={id}>{String(i+1).padStart(2,"0")} · {id.slice(5).replace(/-/g," ")}</option>)}
@@ -126,18 +127,18 @@ export function ComponentReview({meshes,groups,en,finish,onInspect}:Props) {
         {active==null ? <div className="absolute inset-0 grid" style={{gridTemplateColumns:"repeat("+columns+",1fr)",gridTemplateRows:"repeat("+Math.ceil(count/columns)+",1fr)"}}>
           {groups.map((indices,i)=><button key={i} type="button" data-testid="component-tile" onClick={()=>setActive(i)}
             className="flex items-start justify-between border border-white p-2 text-xs text-teal-950 hover:bg-teal-800/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-700">
-            <b>{String(i+1).padStart(2,"0")}</b><span className="hidden text-stone-500 sm:inline">{indices.length} {en?"layers":"層"}</span>
+            <b className="min-w-0 truncate">{names[i]}</b><span className="hidden text-stone-500 sm:inline">{indices.length} {en?"layers":"層"}</span>
           </button>)}
         </div> : <button className={control+" absolute bottom-3 right-3 bg-white"} onClick={()=>setReset(reset+1)}><RotateCcw size={14}/>{en?"Reset view":"重設視角"}</button>}
       </div>
       {active==null ? <p className="text-center text-sm">{en?"Choose a component to rotate and zoom":"選擇一組以旋轉及縮放"}</p> :
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <button className={control} onClick={()=>setActive(null)}><LayoutGrid size={15}/>{en?"All":"全部"}</button>
+          {count>1 && <><button className={control} onClick={()=>setActive(null)}><LayoutGrid size={15}/>{en?"All":"全部"}</button>
           <div className="flex items-center gap-2 text-sm tabular-nums">
             <button className={control} aria-label={en?"Previous":"上一組"} onClick={()=>step(-1)}><ChevronLeft size={15}/></button>
             {active+1} / {count}
             <button className={control} aria-label={en?"Next":"下一組"} onClick={()=>step(1)}><ChevronRight size={15}/></button>
-          </div>
+          </div></>}
           <button data-testid="component-layers" className="rounded-md bg-teal-950 px-4 py-2 text-sm text-white" onClick={()=>{onInspect(active);setOpen(false)}}>
             {en?"Show layers":"查看圖層"} · {groups[active].length}
           </button>

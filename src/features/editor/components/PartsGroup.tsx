@@ -1,3 +1,5 @@
+import { PartSets } from "./PartSets";
+import { readLibrary, toggleFavorite, visibleSets, type PartLibrary } from "../lib/partLibrary";
 import { ComponentReview } from "./ComponentReview";
 import { componentGroups } from "../lib/componentGroups";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -32,6 +34,7 @@ export function PartsGroup({
   open,
   onToggle,
   scrollerRef,
+  libraryId,
   preview = false,
 }: {
   markedGroupIndices: number[];
@@ -39,6 +42,7 @@ export function PartsGroup({
   onToggle: () => void;
   /** The dock's scroll box: what the window is measured against. */
   scrollerRef: RefObject<HTMLElement | null>;
+  libraryId?: string;
   preview?: boolean;
 }) {
   const { t, language } = useI18n();
@@ -55,9 +59,32 @@ export function PartsGroup({
   const finish = useEditorStore(s => s.recipe.finish_id);
   const meshes = inspection?.meshes;
   const clusters = useMemo(() => meshes ? componentGroups(meshes) : [], [meshes]);
-  const [scope, setScope] = useState<number | null>(null);
-  const [query, setQuery] = useState("");
-  const scoped = scope == null ? undefined : clusters[scope];
+  const [local,setLocal] = useState(()=>{
+    try {
+      return {value:readLibrary(libraryId ? localStorage.getItem(libraryId) : null, meshes?.length ?? 0),error:false};
+    } catch { return {value:readLibrary(null,0),error:true}; }
+  });
+  function save(value:PartLibrary) {
+    if (!libraryId) return;
+    try {
+      localStorage.setItem(libraryId,JSON.stringify(value));
+      setLocal({value,error:false});
+    } catch { setLocal({value,error:true}); }
+  }
+  const library = local.value;
+  const sets = useMemo(()=>visibleSets(library,clusters,language==="en"),[library,clusters,language]);
+  const favorites = useMemo(()=>new Set(library.favorites),[library.favorites]);
+  const [scope,setScope] = useState("");
+  const [query,setQuery] = useState("");
+  const scoped = scope==="favorites" ? library.favorites : sets.find(s=>s.id===scope)?.indices;
+  const single = !!scoped?.length && !scope.startsWith("auto-");
+  const reviewGroups = useMemo(()=>single && scoped ? [scoped] : clusters,[single,scoped,clusters]);
+  function changeScope(key:string) {
+    setScope(key);
+    setQuery("");
+    rangeAnchor.current=null;
+    if (isolatedPart!=null) isolatePart(isolatedPart);
+  }
   const label = (i:number) => partDisplayName(i, inspection?.meshes[i]
     ? partLabel(inspection.key,i,inspection.meshes[i],inspection.largest,language==="en")
     : report?.groups[i]?.name ?? "",partNames);
@@ -158,11 +185,10 @@ export function PartsGroup({
         </ul>
       )}
 
-      {inspection && clusters.length>1 && <ComponentReview meshes={inspection.meshes} groups={clusters}
+      {inspection && (single || clusters.length>1) && <ComponentReview meshes={inspection.meshes} groups={reviewGroups}
+        names={reviewGroups.map((_,i)=>sets.find(s=>s.id===(single?scope:"auto-"+i))?.name ?? (language==="en"?"Favorites":"收藏"))}
         en={language==="en"} finish={finish ?? ""} onInspect={index=>{
-          setScope(index);
-          setQuery("");
-          rangeAnchor.current = null;
+          changeScope(single?scope:"auto-"+index);
           requestAnimationFrame(()=>filterBar.current?.scrollIntoView({block:"nearest"}));
         }}/>}
       {inspection && <ExplodedParts key={inspection.key} meshes={inspection.meshes} label={label}
@@ -172,19 +198,17 @@ export function PartsGroup({
           if(isolatedPart!=null && isolatedPart!==index) isolatePart(isolatedPart);
           tool.setEditorTool("select");
           select({kind:"part",id:String(index)});
-          setScope(null);
+          setScope("");
           setQuery("");
           const row=ungrouped.findIndex(g=>g.index===index);
           const scroller=scrollerRef.current;
           if(row>=0 && list.current && scroller) scroller.scrollTop+=list.current.getBoundingClientRect().top-scroller.getBoundingClientRect().top+row*DOCK_ROW_PX-scroller.clientHeight/2;
         }}/>}
-      {inspection && ungrouped.length > 1 && <div ref={filterBar} className="space-y-1 pt-1">
-        {clusters.length>1 && <select data-testid="component-filter" className="h-8 w-full rounded border bg-background px-2 text-xs"
-          aria-label={language==="en"?"Component":"部件分組"} value={scope ?? ""}
-          onChange={e=>{setScope(e.target.value===""?null:Number(e.target.value));setQuery("");rangeAnchor.current=null}}>
-          <option value="">{language==="en"?"All layers":"全部圖層"} · {ungrouped.length}</option>
-          {clusters.map((items,i)=><option key={i} value={i}>{language==="en"?"Component":"部件"} {i+1} · {items.length}</option>)}
-        </select>}
+      {inspection && libraryId && ungrouped.length > 0 && <div ref={filterBar} className="space-y-1 pt-1">
+        <PartSets en={language==="en"} {...{scope,changeScope,sets,library,save,label}}
+          indices={ungrouped.map(g=>g.index)}
+          selected={multiSelection.filter(m=>m.kind==="part").map(m=>Number(m.id)).filter(i=>ungrouped.some(g=>g.index===i))}/>
+        {local.error && <p role="status" className="text-xs text-amber-800">{language==="en"?"Browser storage unavailable. Changes may be temporary.":"未能讀寫瀏覽器資料，變更可能只在本頁生效。"}</p>}
         <div className="flex items-center gap-1 pb-2 text-xs">
           <input type="search" value={query} aria-label={language==="en"?"Search layers":"搜尋圖層"}
             placeholder={language==="en"?"Search name or #":"搜尋名稱或編號"}
@@ -211,6 +235,8 @@ export function PartsGroup({
           <PartRow
             key={group.index}
             testId="part-row"
+            favorite={favorites.has(group.index)}
+            onFavorite={inspection && libraryId ? ()=>save(toggleFavorite(library,group.index)) : undefined}
             index={group.index}
             geometry={inspection?.meshes[group.index]?.geometry}
             name={preview ? group.name : inspection ? label(group.index) : partDisplayName(group.index, group.name, partNames)}
@@ -252,7 +278,7 @@ export function PartsGroup({
           />
         ))}
         {window_.padBottomPx > 0 && <li aria-hidden="true" style={{ height: window_.padBottomPx }} />}
-        {groups.length === 0 && markedGroupIndices.length === 0 && <li className="py-1 text-xs text-muted-foreground">{(term || scoped) ? (language==="en"?"No matching layers":"沒有相符圖層") : t(grouped.size ? "editor.groups.allPartsGrouped" : "editor.parts.empty")}</li>}
+        {groups.length === 0 && markedGroupIndices.length === 0 && <li className="py-1 text-xs text-muted-foreground">{scope==="favorites" && !term && !favorites.size ? (language==="en"?"Star layers to see them here":"按圖層旁的星號加入收藏") : (term || scoped) ? (language==="en"?"No matching layers":"沒有相符圖層") : t(grouped.size ? "editor.groups.allPartsGrouped" : "editor.parts.empty")}</li>}
       </ul>
     </DockSection>
   );

@@ -1,3 +1,5 @@
+import { useAuth } from "@/features/auth/AuthProvider";
+import { libraryKey } from "../../lib/partLibrary";
 import { randomUUID } from "@/lib/uuid";
 import { useRef, useState } from "react";
 import { ImagePlus, Plus, Undo2, Redo2 } from "lucide-react";
@@ -77,7 +79,9 @@ export function LayersDock({
 
   const canUndo = useEditorStore(selectCanUndo);
   const canRedo = useEditorStore(selectCanRedo);
-  const parts = <UngroupedDropTarget kind="part"><PartsGroup key={partsReport?.inspection?.key} markedGroupIndices={alternateModel ? [] : markedGroupIndices} open={artwork ? showParts : open.parts} onToggle={artwork ? ()=>setShowParts(v=>!v) : toggle("parts")} scrollerRef={body} preview={alternateModel} /></UngroupedDropTarget>;
+  const {user,loading} = useAuth();
+  const libraryId = artwork && !loading && partsReport?.inspection ? libraryKey(user?.id,partsReport.inspection.key) : undefined;
+  const parts = <UngroupedDropTarget kind="part"><PartsGroup key={libraryId ?? partsReport?.inspection?.key} libraryId={libraryId} markedGroupIndices={alternateModel ? [] : markedGroupIndices} open={artwork ? showParts : open.parts} onToggle={artwork ? ()=>setShowParts(v=>!v) : toggle("parts")} scrollerRef={body} preview={alternateModel} /></UngroupedDropTarget>;
   return (
     <LayerDragProvider><div className={artwork && wide ? "flex min-h-0 flex-1 flex-col" : "border border-border"} data-testid="layers-dock">
       <div className={artwork ? "flex items-center gap-1 border-b pl-4 pr-11 py-2" : "border-b border-border px-3 py-1.5"} data-testid="layers-dock-header">
