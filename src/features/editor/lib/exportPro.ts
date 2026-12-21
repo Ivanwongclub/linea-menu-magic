@@ -1,3 +1,4 @@
+import { dilateRows, waitForDraw } from "./exportRows.ts";
 import { checkpoint, type ExportJob } from "./exportJob.ts";
 import { pngEncoder } from "./exportPng.ts";
 import { writeProGlb } from "./exportGlb.ts";
@@ -194,54 +195,47 @@ async function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{di
     renderer.setClearColor(0,0);
     const directional=items.some(i=>(i.source as T.MeshPhysicalMaterial).anisotropy>0);
     const channels=directional?4:3;
-    // Reuse one RGBA readback buffer. Encode each lossless map before
-    // requesting the next instead of retaining four raw 8K textures.
-    let bytes=new Uint8Array(size*size*4);
+    const rows=size===8192 ? 1024 : size;
+    const pad=planar.includes(1);
+    const stride=size*4;
+    let buffer=new ArrayBuffer(stride*(rows+(pad && rows<size ? 2 : 0)));
     const encoder=pngEncoder(job?.signal);
     async function read(channel:number) {
       await checkpoint(job,"finish",25+52*channel/channels);
       if(channel===0) renderer.render(scene,camera);
-
-      renderer.readRenderTargetPixels(target,0,0,size,size,bytes);
-      if(renderer.getContext().isContextLost() || !bytes.some(v=>v!==0)) throw new Error("GPU bake failed. Export smaller selections.");
-      // Dilate the perimeter by one texel for bilinear filtering.
-      if(planar.includes(1)) {
-        const pixels=new Uint32Array(bytes.buffer);
-        const stride=size;
-        for(let y=1;y<size-1;y++){
-          for(let x=1;x<size-1;x++){
-            const i=y*stride+x;
-            if(!pixels[i]) continue;
-            if(!pixels[i-1]) pixels[i-1]=pixels[i];
-            if(!pixels[i+1]) { pixels[i+1]=pixels[i]; x++; }
+      const gl=renderer.getContext();
+      await waitForDraw(gl,job?.signal);
+      let nonempty=false;
+      let blob:Blob|undefined;
+      for(let y=0;y<size;y+=rows) {
+        const first=pad && y ? y-1 : y;
+        const last=pad && y+rows<size ? y+rows+1 : y+rows;
+        const bytes=new Uint8Array(buffer,0,stride*(last-first));
+        renderer.readRenderTargetPixels(target,0,first,size,last-first,bytes);
+        if(gl.isContextLost()) throw new Error("GPU bake failed. Export smaller selections.");
+        nonempty ||= bytes.some(v=>v!==0);
+        if(pad) dilateRows(new Uint32Array(buffer,0,bytes.length/4),size,first,size);
+        const pixels=new Uint8ClampedArray(buffer,stride*(y-first),stride*rows);
+        const final=y+rows===size;
+        if(final) await checkpoint(job,"finish",25+52*(channel+.5)/channels);
+        const encoding=encoder.encode(new ImageData(pixels,size,rows),y,size);
+        // Draw ahead only after every row has been read from this target.
+        if(final && channel+1<channels) {
+          pass.value=channel+1;
+          try {
+            renderer.render(scene,camera);
+            gl.flush();
+          } catch(error) {
+            void encoding.catch(()=>{});
+            throw error;
           }
         }
-        for(let x=1;x<size-1;x++){
-          for(let y=1;y<size-1;y++){
-            const i=y*stride+x;
-            if(!pixels[i]) continue;
-            if(!pixels[i-stride]) pixels[i-stride]=pixels[i];
-            if(!pixels[i+stride]) { pixels[i+stride]=pixels[i]; y++; }
-          }
-        }
+        const result=await encoding;
+        job?.signal.throwIfAborted();
+        buffer=result.data.data.buffer;
+        blob=result.blob;
       }
-      await checkpoint(job,"finish",25+52*(channel+.5)/channels);
-      const encoding=encoder.encode(new ImageData(new Uint8ClampedArray(bytes.buffer),size,size));
-      // Submit the next GPU pass while the worker owns the previous
-      // pixels. Do not read it until the same buffer has come back.
-      if(channel+1<channels) {
-        pass.value=channel+1;
-        try {
-          renderer.render(scene,camera);
-          renderer.getContext().flush();
-        } catch(error) {
-          void encoding.catch(()=>{});
-          throw error;
-        }
-      }
-      const {blob,data}=await encoding;
-      bytes=new Uint8Array(data.data.buffer);
-      job?.signal.throwIfAborted();
+      if(!nonempty || !blob) throw new Error("GPU bake failed. Export smaller selections.");
       // GLTFExporter still generates the sampler and material references.
       // Only the full PNG is included in the assembled file.
       const texture=new T.DataTexture(new Uint8Array(4),1,1);
