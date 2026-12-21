@@ -92,7 +92,7 @@ export default function MaterialCalibration() {
   const importSerial = useRef(0);
   const [packError, setPackError] = useState("");
   const [query, setQuery] = useState("");
-  const [shape, setShape] = useState<PreviewGeometry>(import.meta.env.PROD ? "product" : "disc");
+  const [shape, setShape] = useState<PreviewGeometry>(import.meta.env.PROD || new URLSearchParams(window.location.search).has("artwork") ? "product" : "disc");
   const [couponSize, setCouponSize] = useState(30);
   const [cylinderDiameter, setCylinderDiameter] = useState(30);
   const params = new URLSearchParams(window.location.search);
@@ -179,6 +179,7 @@ export default function MaterialCalibration() {
   const product = useCalibrationProduct(shape==="product", selectedProduct, artwork ? recipe.smoothingAngle ?? originalAngle : 0);
   const sizeMm = shape === "coupon" ? couponSize
     : shape === "cylinder" ? cylinderDiameter : product.sample?.sizeMm ?? 30;
+  const artworkPose = product.sample?.home;
   const parts = useCalibrationParts(shape, sizeMm, product.sample?.parts);
   const mapping = calibrationMappingForGeometry(shape);
   const controlRecipe = resolveCalibrationRecipe(recipe, mapping);
@@ -222,8 +223,8 @@ export default function MaterialCalibration() {
 
   useLayoutEffect(() => {
     setBeforeMacro(null);
-    setCamera(homeCamera(sizeMm, shape === "coupon"));
-  }, [shape, sizeMm]);
+    setCamera(artworkPose ?? homeCamera(sizeMm, shape === "coupon"));
+  }, [shape, sizeMm, artworkPose]);
 
   useEffect(() => {
     if (!selectedWinc) return;
@@ -325,7 +326,7 @@ export default function MaterialCalibration() {
 
   function resetCamera() {
     setBeforeMacro(null);
-    setCamera(homeCamera(sizeMm, shape === "coupon"));
+    setCamera(artworkPose ?? homeCamera(sizeMm, shape === "coupon"));
   }
 
   const toggleFocusPreview = useCallback(() => {
@@ -606,12 +607,12 @@ export default function MaterialCalibration() {
     JSON.stringify([shape, sizeMm, shape === "product" && selectedProduct?.id, lighting, lightAngle, lightElevation,
       lightIntensity, environmentStrength, exposure, camera, rendererB, recipe.smoothingAngle]));
   const previous = imported?.recipe ?? (baseline?.selectedCode === selectedCode ? baseline.assignment.recipe : original);
-  const previousTitle = imported ? "Imported" : baseline?.selectedCode === selectedCode ? "Saved A" : "Live C";
+  const previousTitle = imported ? "Imported" : baseline?.selectedCode === selectedCode ? "Saved A" : "Approved G";
   function status(id: string) {
     const active = JSON.stringify(collection[id].recipe);
     if (reviewPack[id] && active === JSON.stringify(reviewPack[id].recipe)) return "Applied";
     if (active !== JSON.stringify(defaults[id].recipe)) return "Modified";
-    return reviewPack[id] ? "Ready" : "Live C";
+    return reviewPack[id] ? "Ready" : "Approved G";
   }
   const applied = finishNames.filter(id => status(id) === "Applied").length;
   return <main className={`fl-shell${focusPreview ? " fl-preview-focus" : ""}`}>
@@ -686,7 +687,7 @@ export default function MaterialCalibration() {
         <div className="fl-toolbar">
           <label className="fl-choice"><Sun size={15} aria-hidden="true"/><span className="sr-only">Lighting</span>
             <select aria-label="Lighting" className={FIELD_CLASS} value={lighting} onChange={(e) => setLighting(e.target.value as Light)}>
-              <option value="balanced">Neutral studio</option><option value="studio">Editor studio</option><option value="direction">Studio + directional light</option><option value="inspection">Directional inspection</option>
+              <option value="balanced">Neutral studio</option><option value="studio">Classic studio</option><option value="direction">Studio + directional light</option><option value="inspection">Directional inspection</option>
             </select>
           </label>
           <label className="fl-choice"><Box size={15} aria-hidden="true"/><span className="sr-only">Preview geometry</span>
@@ -773,7 +774,7 @@ export default function MaterialCalibration() {
           </button>}
           {original && <button type="button" data-testid="lab-wipe" aria-pressed={splitView} onClick={() => {
             setThreeUp(false); setCompare(!splitView); setWipe(!splitView);
-          }}>{splitView ? "Exit split" : "Compare with C"}</button>}
+          }}>{splitView ? "Exit split" : "Compare with G"}</button>}
           <button type="button" aria-pressed={compare && !splitView && !reviewing} onClick={() => { setThreeUp(false); setWipe(false); setCompare(reviewing || !compare || splitView); }}><SplitSquareHorizontal size={15} aria-hidden="true"/>{compare && !splitView && !reviewing ? "Exit A/B" : "Compare A/B"}</button>
           <button type="button" data-testid="focus-preview-toggle" aria-pressed={focusPreview} onClick={toggleFocusPreview}><Focus size={15} aria-hidden="true"/> Focus preview</button>
           <button type="button" onClick={resetCamera}>Reset camera</button>
@@ -799,7 +800,7 @@ export default function MaterialCalibration() {
               <CalibrationViewport {...viewportProps} swatches={{...swatches, active:selectedCode}} side="B" renderer={splitView || reviewing ? "shared" : effectiveRenderer(rendererB)} recipe={recipe} />
             </div>
             {splitView && <div className="fl-divider">
-              <span>Original C</span><span>Current</span>
+              <span>Approved G</span><span>Current</span>
               <i style={{ left: divider + "%" }} />
               <input type="range" aria-label="Compare original and current" min={0} max={100} value={divider} onChange={e => setDivider(e.target.valueAsNumber)} />
             </div>}
@@ -892,10 +893,10 @@ export default function MaterialCalibration() {
           <h2>Adjustments</h2>
           <button type="button" aria-label="Undo" title="Undo" disabled={!history.past.length} onClick={() => dispatch({ type: "undo" })}><Undo2 size={15}/></button>
           <button type="button" aria-label="Redo" title="Redo" disabled={!history.future.length} onClick={() => dispatch({ type: "redo" })}><Redo2 size={15}/></button>
-          {selectedWinc && <button type="button" title="Use the live C profile" onClick={()=>{
+          {selectedWinc && <button type="button" title="Use the approved G profile" onClick={()=>{
             const next=approvedRecipe(selectedWinc.id);
             dispatch({type:"edit",update:current=>({...current,assignment:applyCustom(current.assignment,next),toneStandard:next.tone})});
-          }}>Load C</button>}
+          }}>Load G</button>}
           <button type="button" title="Restore WINC starting values" onClick={resetRecipe}>Reset recipe</button>
         </div>
         <div className="fl-control-mode" role="group" aria-label="Material control level">

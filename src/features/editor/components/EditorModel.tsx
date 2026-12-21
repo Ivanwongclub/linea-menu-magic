@@ -1,5 +1,5 @@
 import {toModel} from "../lib/layoutFaces";
-import { artworkDirection } from "../lib/artworkInspection";
+import { artworkDirection, artworkHome } from "../lib/artworkInspection";
 import { displayBatches, visibleRuns } from "../lib/displayBatch";
 import type { Rules } from "../lib/processingRules";
 import { placementFixture } from "../lib/placementFixtures";
@@ -820,6 +820,8 @@ export function EditorModelScene({
     });
   }, [bounds, onRulerMeasurements]);
 
+  const home = useMemo(() => url.startsWith("display:")
+    ? artworkHome(faceData.meshes, url.slice(8)) : null, [faceData.meshes, url]);
   const inspectText = layers.find(l=>l.visible && l.placement.surfaceFit)?.placement;
   const inspectFace = inspectText ? inspectText.face??"front":undefined;
   // Frame on load (R1, Phase 3): three-quarter view, distance solved so the
@@ -834,13 +836,15 @@ export function EditorModelScene({
     // E2 U9: the same solve the cluster's zoom-to-fit runs (`lib/framing`), so
     // "fit" and "reset view" cannot drift apart.
     const box: BoundsMm = { minX: frame.min.x, maxX: frame.max.x, minY: frame.min.y, maxY: frame.max.y, minZ: frame.min.z, maxZ: frame.max.z };
-    const direction = url.startsWith("display:")
-      ? artworkDirection(focus ? [focus as THREE.Mesh] : faceData.meshes, focus ? "" : url.slice(8))
+    const direction = home
+      ? focus ? artworkDirection([focus as THREE.Mesh], "") : home.direction.clone()
       : homeDirection();
     if (inspectFace && !focus) toModel(direction.set(0,0,1),inspectFace);
     const corners = cornersOf(box);
 
-    const distance = Math.max(0.001, fitDistance(perspective, center, corners, direction, Math.max(frame.getSize(new THREE.Vector3()).length(), 1) * 2));
+    const distance = home && !focus && !inspectFace
+      ? home.distance * model.scale.x / Math.min(1, Math.max(0.001, perspective.aspect))
+      : Math.max(0.001, fitDistance(perspective, center, corners, direction, Math.max(frame.getSize(new THREE.Vector3()).length(), 1) * 2));
     camera.position.copy(center).addScaledVector(direction, distance);
     camera.lookAt(center);
     gl.domElement.dataset.cameraHome = `${direction.x.toFixed(3)},${direction.y.toFixed(3)},${direction.z.toFixed(3)}`;
@@ -856,7 +860,7 @@ export function EditorModelScene({
       controls.update();
       controls.saveState();
     }
-  }, [bounds, camera, gl, controlsRef, viewport.width, viewport.height, fixture, isolated, model, url, faceData.meshes, inspectFace]);
+  }, [bounds, camera, gl, controlsRef, viewport.width, viewport.height, fixture, isolated, model, home, inspectFace]);
 
   const size = bounds.getSize(new THREE.Vector3());
   const footprint = Math.max(size.x, size.z) * 2.5;
@@ -1129,7 +1133,7 @@ export function EditorModelScene({
           onReport={onTextReport}
         />
       </group>
-      {!fixture && <ContactShadows
+      {!fixture && !home && <ContactShadows
         key={`${renderedSizeMm}-${url}`}
         position={[0, bounds.min.y - 0.01, 0]}
         scale={footprint}

@@ -33,6 +33,7 @@ import type { PickerFinish } from "../hooks/useFinishOptions";
 import { GL_SETTINGS } from "../lib/renderSettings";
 import type { BufferGeometry, Group, Material, Mesh, PerspectiveCamera } from "three";
 import { centreOf, cornersOf, diagonalOf, fitDistance } from "../lib/framing";
+import { BALANCED_CALIBRATION_STUDIO } from "../lib/studioEnvironment";
 import { ProceduralStudio } from "./ProceduralStudio";
 import { CameraReport } from "./CameraReport";
 import { HandleProjector, HandlesOverlay, newHandleBridge, newHandleElements } from "./branding/Handles";
@@ -839,10 +840,10 @@ export function EditorViewport({
           // Image downloads read the live drawing buffer. WebGL clears its
           // default framebuffer after presentation unless preservation is set
           // when the context is created; without this the download is blank.
-          gl={{ ...GL_SETTINGS, preserveDrawingBuffer: true }}
+          gl={{ ...GL_SETTINGS, antialias: true, preserveDrawingBuffer: true }}
           onPointerMissed={onEmptyDoubleClick}
         >
-          <ProceduralStudio />
+          <ProceduralStudio config={display ? BALANCED_CALIBRATION_STUDIO : undefined} />
           <ViewportBackground />
           <CameraReport />
           <EditorModel
@@ -905,7 +906,7 @@ export function EditorViewport({
             enableDamping
             dampingFactor={0.08}
             // Selecting a layer is an interaction too: nothing turns under a handle drag (4i).
-            autoRotate={autoRotate && !isInspecting && !freezeCameraForTest}
+            autoRotate={!display && autoRotate && !isInspecting && !freezeCameraForTest}
             autoRotateSpeed={0.6}
             onStart={() => { setAutoRotate(false); setHoveredPart(null); }}
           />

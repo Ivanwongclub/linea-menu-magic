@@ -1,3 +1,5 @@
+import { artworkHome } from "../lib/artworkInspection";
+import type { CameraPose } from "./calibrationCamera";
 import { displayGroup } from "../lib/displayProduct";
 import { displayBatches } from "../lib/displayBatch";
 import { useEffect, useState } from "react";
@@ -9,6 +11,7 @@ import { disposePreviewScene } from "../lib/localModelPreview";
 import { decoratedFaceRotation } from "../lib/prepareModel";
 
 interface ProductSample {
+  home?: CameraPose;
   parts: BufferGeometry[];
   sizeMm: number;
 }
@@ -27,9 +30,12 @@ export function useCalibrationProduct(enabled: boolean, product?: EditorProduct,
         if (controller.signal.aborted) return;
         // The display loader already oriented and scaled the model. Reuse
         // its contiguous arrays rather than duplicating them for the Lab.
-        const batches = displayBatches(group.children as Mesh[]);
+        const meshes = group.children as Mesh[];
+        const { direction, distance } = artworkHome(meshes, storagePath.slice(8));
+        const home: CameraPose = { position: direction.multiplyScalar(distance).toArray(), target: [0, 0, 0], zoom: 1 };
+        const batches = displayBatches(meshes);
         for (const batch of batches) parts.push(batch.geometry);
-        setLoaded({productId:product.id,path:storagePath,scale,sample:{parts,sizeMm:24}});
+        setLoaded({productId:product.id,path:storagePath,scale,sample:{parts,sizeMm:24,home}});
         return;
       }
       const { publicUrl } = supabase.storage.from("product-models").getPublicUrl(storagePath).data;

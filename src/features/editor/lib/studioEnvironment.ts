@@ -53,7 +53,7 @@ export const DIRECTIONAL_INSPECTION_STUDIO: StudioConfig = {
 };
 
 /**
- * Lab-only broad neutral reference environment for appearance matching.
+ * Shared artwork and Lab reference environment for appearance matching.
  * It is shared across recipes; material values and exposure stay independent.
  */
 export const BALANCED_CALIBRATION_STUDIO: StudioConfig = {

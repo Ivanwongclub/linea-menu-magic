@@ -21,5 +21,5 @@ export function SurfaceImage({id,code,className}:{id:string;code:string;classNam
     return ()=>{controller.abort();observer.disconnect();URL.revokeObjectURL(url);};
   },[hash]);
   return <img ref={ref} loading="lazy" alt="" className={className}
-    src={!id || hash ? src || '/finish-previews/'+code+'.webp?v=c' : '/artwork-cards/'+id+'-'+code+'.webp?v=c'} />;
+    src={!id || hash ? src || '/finish-previews/'+code+'.webp?v=g' : '/artwork-cards/'+id+'-'+code+'.webp?v=g'} />;
 }

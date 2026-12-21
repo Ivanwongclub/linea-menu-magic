@@ -15,7 +15,7 @@ const names = [
 export const displayFinishes = Object.entries(profiles.finishes).map(([id,{recipe}], index) => ({
   id, cyc_code: String(index+1).padStart(2,"0"), marketing_name: id.slice(5).replace(/-/g," "),
   marketing_name_zh_hant:names[index][0], marketing_name_zh_hans:names[index][1],
-  swatch_url:"/finish-previews/"+String(index+1).padStart(2,"0")+".webp?v=c",
+  swatch_url:"/finish-previews/"+String(index+1).padStart(2,"0")+".webp?v=g",
   base_color_hex: recipe.baseColour, hex_approx: recipe.baseColour, metalness: recipe.metalness,
   roughness: recipe.roughness, anisotropy: recipe.anisotropy, clearcoat: recipe.clearcoat,
   clearcoat_roughness: recipe.coatRoughness, two_tone: false, is_public: true,

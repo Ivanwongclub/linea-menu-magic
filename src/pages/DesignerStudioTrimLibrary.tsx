@@ -28,7 +28,7 @@ export default function DesignerStudioTrimLibrary() {
   const title = (s:string) => s ? en ? s.replace(/^\S+\s+/,"") : s.split(" ")[0] : en ? "All" : "全部";
   return <section className="max-w-7xl mx-auto px-6 py-10 lg:px-10">
     <div className="flex flex-wrap justify-between gap-5 items-center mb-8">
-      <div><p className="text-xs uppercase tracking-widest text-muted-foreground mb-2">{t("studio.title")}　/　3D</p>
+      <div><p className="text-xs uppercase tracking-widest text-muted-foreground mb-2">{t("studio.title")}{"\u3000/\u3000"}3D</p>
         <h1 className="text-3xl font-semibold">{en ? "Trim Library" : "3D 配件圖鑑"} <span className="text-base font-normal text-muted-foreground">{visible.length}</span></h1>
       </div>
       <Button asChild variant="outline"><Link to={session?"/designer-studio/workspace?tab=library":"/contact"}>{t(session?"studio.myWorkspace":"studio.requestAccess")}</Link></Button>
@@ -40,7 +40,7 @@ export default function DesignerStudioTrimLibrary() {
       <div className="flex gap-2 items-center flex-wrap"><span className="text-xs">{en?"Finish":"表面處理"}</span>
         {Array.from({length:10},(_,i)=>String(i+1).padStart(2,"0")).map(code=>
           <button key={code} onClick={()=>choose(code)} aria-pressed={code===finish} className="rounded-full overflow-hidden ring-offset-2 aria-pressed:ring-2 ring-foreground">
-            <img className="w-7 h-7 object-cover" src={"/finish-previews/"+code+".webp?v=c"} alt={"Finish "+code}/>
+            <img className="w-7 h-7 object-cover" src={"/finish-previews/"+code+".webp?v=g"} alt={"Finish "+code}/>
           </button>)}
       </div>
     </div>

@@ -27,6 +27,53 @@ export function artworkDirection(meshes: Mesh[], key: string) {
   return new Vector3(-.25,.22,1).normalize();
 }
 
+// A shared square-safe home view for the editor and Lab. Display vertices
+// already share a centred, pre-oriented local frame. Never move source parts.
+export function artworkHome(meshes: Mesh[], key: string) {
+  const direction = artworkDirection(meshes, key);
+  const bounds = new Box3();
+  for (const { geometry } of meshes) {
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    bounds.union(geometry.boundingBox!);
+  }
+  const size = bounds.getSize(new Vector3());
+  // Cylindrical walls can dominate the normal count, hiding the opening.
+  // A very shallow plate also needs its front even if it has tall edge facets.
+  const roundFace = Math.min(size.x, size.y) > Math.max(size.x, size.y) * 0.9;
+  if (direction.x > 0.9 && roundFace && size.z > size.x * 0.5) {
+    direction.set(0.48, 0.36, 1).normalize();
+  } else if (direction.y > 0.9 && size.z < size.y * 0.35) {
+    direction.set(-0.26, 0.23, 1).normalize();
+  } else if (direction.x > 0.9) {
+    direction.set(1, 0.14, 0.055).normalize();
+  } else if (direction.z > 0.9) {
+    // Foreshorten the empty space in tall assemblies. Keep the small end
+    // towards the camera while maintaining separation between components.
+    if (size.y > 1.8 * Math.max(size.x, size.z)) direction.set(-0.18, -0.51, 1);
+    else if (size.x > 1.8 * Math.max(size.y, size.z)) direction.set(-0.37, 0.16, 1);
+    else if (size.z < Math.min(size.x, size.y) * 0.42) direction.set(0.42, 0.29, 1);
+    direction.normalize();
+  }
+
+  // Solve the perspective inequalities for each vertex. A projected AABB
+  // includes empty corners, especially on rings and disconnected assemblies.
+  const right = new Vector3(direction.z, 0, -direction.x).normalize();
+  const up = new Vector3().crossVectors(direction, right);
+  const centre = bounds.getCenter(new Vector3());
+  const fit = 1 / (0.84 * Math.tan(35 * Math.PI / 360));
+  const point = new Vector3();
+  let distance = 0;
+  for (const { geometry } of meshes) {
+    const position = geometry.getAttribute("position");
+    for (let i = 0; i < position.count; i++) {
+      point.fromBufferAttribute(position, i).sub(centre);
+      const extent = Math.max(Math.abs(point.dot(right)), Math.abs(point.dot(up)));
+      distance = Math.max(distance, point.dot(direction) + extent * fit);
+    }
+  }
+  return { direction, distance: Math.max(distance, size.length() * 0.65, 0.001) };
+}
+
 const bow = [["Tube","管件"],["Bow","蝴蝶結"],["S","字母 S"],["V","字母 V"],["Backing","薄片"]];
 export function partLabel(key: string, i: number, mesh: Mesh, largest: number, en: boolean) {
   const dim = mesh.geometry.boundingBox?.getSize(new Vector3()) ?? new Box3().setFromObject(mesh).getSize(new Vector3());

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Mesh, BoxGeometry, Vector3 } from "three";
-import { artworkDirection, spreadLayout, partLabel } from "../../../src/features/editor/lib/artworkInspection.ts";
+import { Box3, PerspectiveCamera, Mesh, BoxGeometry, Vector3 } from "three";
+import { artworkDirection, artworkHome, spreadLayout, partLabel } from "../../../src/features/editor/lib/artworkInspection.ts";
 
 const part = (x,y,z,offset=0) => new Mesh(new BoxGeometry(x,y,z).toNonIndexed().translate(offset,0,0));
 
@@ -36,4 +36,41 @@ test("known bow names remain scoped to their verified artwork key",()=>{
   assert.equal(partLabel("other",2,m,1,true),"#3 Part");
   m.userData.pointLayer=true;
   assert.equal(partLabel("other",2,m,1,true),"#3 Points");
+});
+
+test("the shared home fits separated, slender and reverse-facing artwork at desktop and mobile aspects", () => {
+  for (const [meshes, key] of [
+    [[part(1, 2, 1), part(3, 2, 1, 18)], ""],
+    [[part(2, 20, 0.8)], ""],
+    [[part(0.3, 5, 4)], ""],
+    [[part(8, 7, 2)], "0158419cd139cadd"],
+  ]) {
+    const centre = new Box3();
+    for (const m of meshes) centre.expandByObject(m);
+    const target = centre.getCenter(new Vector3());
+    const { direction, distance } = artworkHome(meshes, key);
+    for (const aspect of [0.53, 1, 1.8]) {
+      const camera = new PerspectiveCamera(35, aspect, 0.01, 1000);
+      camera.position.copy(target).addScaledVector(direction, distance / Math.min(1, aspect));
+      camera.lookAt(target);
+      camera.updateMatrixWorld();
+      let extent = 0;
+      for (const m of meshes) {
+        const p = m.geometry.getAttribute("position");
+        for (let i = 0; i < p.count; i++) {
+          const v = new Vector3().fromBufferAttribute(p, i).project(camera);
+          extent = Math.max(extent, Math.abs(v.x), Math.abs(v.y));
+          assert.ok(v.z > -1 && v.z < 1);
+        }
+      }
+      assert.ok(extent <= 0.841);
+      if (aspect === 1) assert.ok(extent > 0.83);
+    }
+  }
+});
+
+test("end faces remain visible when the walls of a round body dominate", () => {
+  const walls = [part(0.01, 10, 9, -5), part(0.01, 10, 9, 5)];
+  assert.ok(artworkDirection(walls, "").x > 0.9);
+  assert.ok(artworkHome(walls, "").direction.z > 0.8);
 });
