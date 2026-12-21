@@ -119,7 +119,7 @@ export function fitsFace(map: FaceMap, layer: Layer, font?: Font, margin = MIN_E
   return boxesFit(map, placementBoxes(layer, font), margin, target);
 }
 
-function boxesFit(map: FaceMap, boxes: ReturnType<typeof placementBoxes>, margin: number, target?: number, dxMm=0, dyMm=0) {
+export function boxesFit(map: FaceMap, boxes: ReturnType<typeof placementBoxes>, margin: number, target?: number, dxMm=0, dyMm=0) {
   if (!boxes.length) return null;
   const { scale, cells, owner } = map;
   let part = target;

@@ -16,6 +16,7 @@ export function TrialBadges({row,en}:{row:import("../lib/surfaceTrial").SurfaceT
   return <span className="mt-2 flex flex-wrap gap-1 text-[11px]" data-testid="trial-badges">
     <span className={chip(row.size===row.extent)}>{row.extent} mm · Aa · {label}</span>
     <span className={chip(row.logo===row.extent)}>Logo {row.logo===row.extent?"✓":row.logo?"· "+row.logo+" mm":en?"· Review":"· 覆核"}</span>
+    {!row.combined&&!!row.pairSize&&<span className={chip(false)}>{en?"Pair":"圖文"} · {row.pairSize} mm</span>}
     {row.combined&&<span className={chip(true)}>{en?"Together":"正面圖文"}</span>}
   </span>;
 }

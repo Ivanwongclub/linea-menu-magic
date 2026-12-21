@@ -1,20 +1,24 @@
 // From the repo root, supply the local directory of public display chunks (index.json + *.gz).
 // node_modules/.bin/esbuild scripts/e2e-local/calibrate/artwork-layout-trials.mjs --bundle --platform=node --define:import.meta.env={} | node - "$DISPLAY_DIR" > trials.json
 // Review trials.json against the editor before replacing lib/artworkTrials.json.
-// Reports two independent trials, never a production permission or a combined layout.
+// Append --joint to check both languages and report face choices on stderr.
+// Preview results never authorize manufacturing.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { FontLoader } from "three/examples/jsm/loaders/FontLoader.js";
 import { loadDisplay } from "../../../src/features/editor/lib/displayGeometry.ts";
 import {projection,measureTrial} from "../../../src/features/editor/lib/surfaceTrial.ts";
-import {restrictFace,template} from "../../../src/features/editor/lib/processingRules.ts";
+import {parseHK} from "../../../src/features/editor/lib/hkFont.ts";
+import {pairAtSize,splitPair} from "../../../src/features/editor/lib/jointLayout.ts";
+import {previewRules,restrictFace,template} from "../../../src/features/editor/lib/processingRules.ts";
 import {fitsFace} from "../../../src/features/editor/lib/faceSafety.ts";
-import {newLogoLayer} from "../../../src/features/editor/lib/recipe.ts";
+import {newLogoLayer,newTextLayer} from "../../../src/features/editor/lib/recipe.ts";
 import assert from "node:assert/strict";
 
 async function main(directory) {
   const models = JSON.parse(await readFile(join(directory, "index.json"), "utf8"));
   const font = new FontLoader().parse(JSON.parse(await readFile("public/fonts/poppins-semibold.typeface.json", "utf8")));
+  const hk=process.argv.includes("--joint")?parseHK((await readFile("public/fonts/NotoSansCJKhk-Regular.otf")).buffer):null;
   const rows = new Map();
   for (const model of models) {
     if (!/^[a-f0-9]{16}$/.test(model.key) || rows.has(model.key)) throw Error("Invalid or duplicate model key");
@@ -24,6 +28,18 @@ async function main(directory) {
       const get=projection(chunks,model.layers);
       const result=measureTrial(get,font);
       rows.set(model.key,result);
+      if(hk){
+        const check=(typeface,value,trial)=>{
+          const t=newTextLayer("type",24,value),l=newLogoLayer("diamond",24,1.25);
+          const pair=trial.pairSize?pairAtSize(get("front"),previewRules,t,l,typeface,24,trial.pairSize):null;
+          assert.equal(!!pair,!!trial.pairSize);
+          assert.equal(trial.combined,trial.pairSize===24);
+          const split=!trial.combined&&trial.logo===24?splitPair(get,previewRules,t,l,typeface):null;
+          return {...trial,split:split?.text.placement.face??null};
+        };
+        console.error(JSON.stringify({id:model.id,english:check(font,"WINC",result),
+          chinese:check(hk,"設計",measureTrial(get,hk,previewRules,"設計"))}));
+      }
       if(process.argv.includes("--audit")){
         const short=measureTrial(get,font,undefined,"A");
         const long=measureTrial(get,font,undefined,"WINC DESIGN");
@@ -43,7 +59,7 @@ async function main(directory) {
           assert.ok(restrictFace(base,{...rules,areas:[{...allow,mode:"deny"},allow]},"engrave",face).cells.every(v=>!v));
           if(face!=="front")assert.ok(restrictFace(base,rules,"engrave",face).cells.every(v=>!v));
         }
-        console.error(JSON.stringify({id:model.id,...result,short:short.size,long:long.size,zh:[..."設計"].every(c=>!!font.data.glyphs[c])}));
+        console.error(JSON.stringify({id:model.id,...result,short:short.size,long:long.size}));
       }
     } finally {
       chunks.forEach(chunk => chunk.dispose());

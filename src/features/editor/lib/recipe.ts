@@ -306,6 +306,7 @@ export interface LayerPatch {
   appearance?: Partial<LayerAppearance>;
 }
 
+const han=/\p{Script=Han}/u;
 export const DEFAULT_FONT_KEY = "poppins-semibold";
 
 export function emptyRecipe(): DraftRecipe {
@@ -484,7 +485,7 @@ export function newTextLayer(
     id,
     kind: "text",
     visible: true,
-    content: { type: "text", value, font: { source: "bundled", key: DEFAULT_FONT_KEY } },
+    content: { type: "text", value, font: { source: "bundled", key: han.test(value)?"noto-hk":DEFAULT_FONT_KEY } },
     style: { text_size_mm: 0.12 * faceDiameterMm, letter_spacing_mm: 0 },
     placement: {
       layout: "straight",
@@ -617,7 +618,9 @@ export function applyLayerPatch<T extends Layer>(layer: T, patch: LayerPatch): T
     ...layer,
     ...(patch.visible !== undefined ? { visible: patch.visible } : {}),
     ...(patch.opacity !== undefined ? { opacity: layerOpacity({ opacity: patch.opacity }) } : {}),
-    content: { ...layer.content, ...patch.content },
+    content: { ...layer.content, ...patch.content,
+      ...(layer.kind==="text" && patch.content && "value" in patch.content && !patch.content.font &&
+        han.test(patch.content.value??"") ? {font:{source:"bundled",key:"noto-hk"}}:{}) },
     style: { ...layer.style, ...patch.style },
     placement: { ...layer.placement,
       ...(patch.placement?.layout==="circle" || patch.placement?.edge ? {twoRows:undefined} : {}),

@@ -1,7 +1,8 @@
+import {pairAtSize,pairSizes,missingGlyphs} from "./jointLayout.ts";
 import type {BufferGeometry} from "three";
 import type {Font} from "three/examples/jsm/loaders/FontLoader.js";
 import {displayFace} from "./artworkPlacement.ts";
-import {clearance,fitLayer,fitsFace,placementBoxes,overlapsArtwork,type FaceMap} from "./faceSafety.ts";
+import {clearance,fitLayer,fitsFace,type FaceMap} from "./faceSafety.ts";
 import type {LayoutFace} from "./layoutFaces.ts";
 import {trialFit,trialOrder} from "./layoutTrials.ts";
 import {allowed,operation,previewRules,restrictFace,type Rules} from "./processingRules.ts";
@@ -27,7 +28,8 @@ export function measureTrial(get:ReturnType<typeof projection>,font:Font,rules:R
   const text=newTextLayer("text",extent,value);
   text.placement.surfaceFit=true;
   const logo=newLogoLayer("diamond",extent,1.25);
-  const result={engine:1,extent,size:0,face:"",logo:0,combined:false};
+  const result={engine:1,extent,size:0,face:"",logo:0,combined:false,pairSize:0};
+  if(missingGlyphs(font,value).length)return result;
   const permits=(face:LayoutFace,l:Layer)=>rules.areas.some(a=>(a.face??"front")===face && a.mode==="allow" && allowed(a,operation(l)));
   let placed:Layer|null=null;
   for(const {size,face,twoRows} of trialOrder(extent,"front",value)){
@@ -51,13 +53,19 @@ export function measureTrial(get:ReturnType<typeof projection>,font:Font,rules:R
       trialFit(front,logo,undefined,rules,extent,size);
     if(!fit || (size===extent && !fitsFace(map,fit,undefined,rules.margin)))continue;
     result.logo=size;
-    if(size===extent && result.size===extent && result.face==="front" && placed){
-      const avoid=placementBoxes(placed,font);
-      const pair=fitLayer(map,logo,undefined,rules.margin,minimum,undefined,true,undefined,undefined,avoid);
-      result.combined=!!pair && fitsFace(map,pair,undefined,rules.margin) && !overlapsArtwork(placementBoxes(pair),avoid);
-    }
     break;
+  }
+  if(result.logo && permits("front",text)){
+    for(const size of pairSizes(extent)){
+      if(size<result.logo)continue;
+      const seed=size===extent&&result.size===extent&&result.face==="front"&&placed?.kind==="text"?placed:undefined;
+      const pair=pairAtSize(front,rules,text,logo,font,extent,size,seed);
+      if(!pair)continue;
+      result.pairSize=size;
+      result.combined=size===extent;
+      break;
+    }
   }
   return result;
 }
-export type SurfaceTrial=ReturnType<typeof measureTrial>;
+export type SurfaceTrial=Omit<ReturnType<typeof measureTrial>,"pairSize"> & {pairSize?:number};

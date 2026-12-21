@@ -15,7 +15,8 @@ BASELINE = [
     '20261217230000_artwork_queue',
 ]
 TRIAL_RPC = '20261220100000_editor_trials'
-FILES = [*BASELINE, TRIAL_RPC]
+FUNCTIONS = [TRIAL_RPC, '20261222010000_joint_trial_size']
+FILES = [*BASELINE, *FUNCTIONS]
 CHECK = """
 DO $checks$
 BEGIN
@@ -57,7 +58,7 @@ REVOKE ALL ON winc_deploy.history FROM PUBLIC,anon,authenticated;
         digest = sha256(raw).hexdigest()
         source = raw.decode()
         tables = re.findall(r'(?im)^create table public\.([a-z_]+)', source)
-        if not tables and name != TRIAL_RPC:
+        if not tables and name not in FUNCTIONS:
             raise ValueError(name)
         sql.append(f"""
 DO $$ BEGIN

@@ -274,7 +274,7 @@ function RegionEditor({item,row,adapter,back,save,t,en}:{en:boolean;item:Item;ro
         {data.measure&&<section className="pd-results">
           <b>{t("前台浮雕試排","Relief preview")} · WINC + ◇</b>
           {sample?<TrialBadges row={sample} en={en}/>:<p>{t("儲存草稿後重算，發布後同步到前台。","Save to recalculate. Release to sync.")}</p>}
-          {sample&&!sample.combined&&<p>{t("未找到正面圖文組合。請分開試排或檢查權限及尺寸。","No front pair found. Try separately or review permissions and size.")}</p>}
+          {sample&&!sample.combined&&!sample.pairSize&&<p>{t("未找到正面圖文組合。請分開試排或檢查權限及尺寸。","No front pair found. Try separately or review permissions and size.")}</p>}
           <strong role="status">{note}</strong>
         </section>}
         {item.artwork&&<>

@@ -1,3 +1,12 @@
+# P9 · Chinese type and paired text / logo placement
+
+Local dev only. No merge, push or deployment. P3.3 remains for pre-production. No model simplification, material changes or edits to original artwork.
+
+- The editor selects Noto Sans CJK HK on Han text entry. The original OFL font loads on demand. Glyph curves feed shared relief outlines, stroke measurement and footprint checks. Missing glyphs cannot pass pair checks.
+- With exactly one visible text layer and one visible logo, try a front pair first. Use a separate authorised face for raised type only if the front pair fails. Resizing requires explicit selection and a new check. Applying both layers is one undo step. New CMS uploads use the shared worker and rule engine. The new editor_trials migration exposes the suggested front-pair preview size.
+- Local regression at 24 mm using 78 display meshes and a 5:4 diamond. WINC remained 39 front pairs. Six additional split placements (035, 038, 051, 068, 075, 078) bring the original-size total to 45. Another 31 required larger previews. 設計 yielded 43 front pairs, five split, 28 larger. 015 and 016 still need manual review. Larger previews up to 96 mm are not factory sizes. Sample badges use WINC. Actual uploaded logos and text require fresh checks.
+- Reproduce via scripts/e2e-local/calibrate/artwork-layout-trials.mjs with --joint after the display directory. Local checks include 592 unit tests, both TS projects, production build, isolated SQL and a browser demo on saved display projections. Verify authorised CMS uploads and rendered exports on UAT before release.
+
 # CMS artwork processing · P8.1–P8.3
 
 Local dev only. Keep P3.3 for pre-production. No changes to geometry precision, private source access, Lab profiles or Export Pro.

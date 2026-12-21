@@ -3,7 +3,7 @@ import type {DisplayModel} from "./displayGeometry";
 import baseline from "./artworkTrials.json" with {type:"json"};
 
 const mm=z.number().finite().min(0).max(500);
-export const metric=z.object({engine:z.literal(1),extent:mm.min(1),size:mm,face:z.string(),logo:mm,combined:z.boolean()}).required();
+export const metric=z.object({engine:z.literal(1),extent:mm.min(1),size:mm,face:z.string(),logo:mm,combined:z.boolean()}).required().extend({pairSize:mm.nullish().transform(value=>value??0)});
 const published=metric.extend({revision:z.number().int().nonnegative()});
 export type PublishedTrial=Required<z.infer<typeof published>>;
 

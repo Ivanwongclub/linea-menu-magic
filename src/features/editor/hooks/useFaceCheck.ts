@@ -1,3 +1,4 @@
+import {missingGlyphs} from "../lib/jointLayout";
 import {trialFit} from "../lib/layoutTrials";
 import { fitFaces, type LayoutFace } from "../lib/layoutFaces";
 import { operation, restrictFace, type Rules } from "../lib/processingRules";
@@ -97,10 +98,11 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
       }
       return masks.get(key)!;
     };
-    const tooSmall=(layer:Layer)=>layer.kind==="text"&&layer.style.text_size_mm<(rules?.minText??0);
+    const tooSmall=(layer:Layer)=>layer.kind==="text"&&(layer.style.text_size_mm<(rules?.minText??0)||
+      !!fonts[layer.content.font.key]&&missingGlyphs(fonts[layer.content.font.key],layer.content.value).length>0);
     const faceCheck: FaceCheck = layer => !!permitted(layer)&&!tooSmall(layer)&&fitsFace(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, part(layer));
     useEditorStore.setState({ faceCheck,
-      layoutFonts: { ready: Object.keys(fonts), failed, retry: () => { setFailed([]); retryFonts(); } },
+      layoutFonts: { fonts,getMap,ready: Object.keys(fonts), failed, retry: () => { setFailed([]); retryFonts(); } },
       guide:layer=>({map:face(layer),margin:rules?.margin??.5,target:part(layer),boxes:placementBoxes(layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined)}),
       traceEdge:layer=>layer.kind==="text"&&!tooSmall(layer)?(fitEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer)) ?? fitSideEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer))):null,
       trialFit:(layer,size)=>{
