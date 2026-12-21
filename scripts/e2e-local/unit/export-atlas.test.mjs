@@ -40,3 +40,26 @@ test("a planar face shares coordinates along the diagonal even with duplicated v
   assert.deepEqual(uv.slice(0,2),uv.slice(6,8));
   assert.deepEqual(uv.slice(4,6),uv.slice(8,10));
 });
+
+test("stacked plates share a texel grid on both outer faces before equally sized inner faces",()=>{
+  // Each cap occupies 1/12 of the area. The diagonal must not break the
+  // brush pattern even when the interior faces come first in the input.
+  const plates=[0.5,-0.5,1,-1].map(z=>{
+    const g=new BufferGeometry();
+    g.setAttribute("position",new Float32BufferAttribute([
+      0,0,z, 1,0,z, 1,1,z, 0,0,z, 1,1,z, 0,1,z,
+    ],3));
+    g.computeBoundingBox();
+    return g;
+  });
+  const side=new BufferGeometry();
+  side.setAttribute("position",new Float32BufferAttribute([0,0,-1, 8,0,-1, 0,0,1],3));
+  side.computeBoundingBox();
+  const {planar,islands}=allocateAtlas([...plates,side]);
+  assert.deepEqual([...planar],[0,0,0,0,1,1,1,1,0]);
+  for(const uv of islands.slice(2,4)) {
+    assert.deepEqual(uv.slice(0,2),uv.slice(6,8));
+    assert.deepEqual(uv.slice(4,6),uv.slice(8,10));
+  }
+  assert.notDeepEqual(islands[2],islands[3]);
+});

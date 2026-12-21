@@ -51,11 +51,16 @@ export function allocateAtlas(geometries: BufferGeometry[]) {
         for(let j=0;j<p.count;j+=3) {
           if(p.getZ(j)===z && p.getZ(j+1)===z && p.getZ(j+2)===z) sum+=area[start+j/3];
         }
-        if(sum>total*.1) caps.push({g,z,area:sum,slot:0});
+        // A half-width cap costs a quarter of the atlas. Allow up to
+        // fourfold oversampling to resolve narrow, brushed annular faces.
+        if(sum>total/16) caps.push({g,z,area:sum,slot:0});
       }
       start+=p.count/3;
     }
-    caps.sort((a,b)=>b.area-a.area);
+    // Prefer outward faces of stacked plates over equally sized internal caps.
+    const heights=caps.map(c=>c.z);
+    const centreZ=heights.length ? (Math.min(...heights)+Math.max(...heights))/2 : 0;
+    caps.sort((a,b)=>b.area-a.area || Math.abs(b.z-centreZ)-Math.abs(a.z-centreZ));
     caps.splice(2);
     for(const cap of caps) cap.slot=take(size/2);
   }

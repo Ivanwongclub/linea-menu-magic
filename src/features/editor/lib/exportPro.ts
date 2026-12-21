@@ -89,6 +89,12 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
     shader.fragmentShader=shader.fragmentShader.replace("#include <normal_fragment_begin>",T.ShaderChunk.normal_fragment_begin.replace("gl_FrontFacing ? 1.0 : - 1.0","1.0"));
     const stop=shader.fragmentShader.indexOf("#include <lights_fragment_begin>");
     if(stop<0) throw new Error("Cannot bake this shader.");
+    // glTF already widens the tangent axis. Keep the authored perpendicular
+    // roughness for radial fields instead of spreading the reflection twice.
+    const brushMode=shader.uniforms.r5BrushMode?.value;
+    let roughness="material.roughness=sqrt(sqrt(width*broad));";
+    if(brushMode===1) roughness="material.roughness=max(0.053,material.roughness*aspect);";
+    if(brushMode===2) roughness="";
     shader.fragmentShader="varying vec3 tile; uniform int exportPass;\n"+shader.fragmentShader.slice(0,stop)+`
       vec3 n=normalize(nonPerturbedNormal);
       vec3 dx=dFdx(-vViewPosition), dy=dFdy(-vViewPosition);
@@ -107,9 +113,7 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
         float width=max(pow2(material.roughness),0.001);
         float broad=max(width,material.alphaT);
         float aspect=sqrt(width/broad);
-        ${shader.uniforms.r5BrushMode?.value === 1
-          ? "material.roughness=max(0.053,material.roughness*aspect);"
-          : "material.roughness=sqrt(sqrt(width*broad));"}
+        ${roughness}
         float strength=material.anisotropy*sqrt(aspect);
         vec3 direction=vec3(dir/max(length(dir),1e-6)*.5+.5,strength);
       #else
