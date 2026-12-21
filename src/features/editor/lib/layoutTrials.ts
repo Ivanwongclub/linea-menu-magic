@@ -24,9 +24,17 @@ export function* trialOrder(extent:number, selected:LayoutFace, text:string) {
 // Recompute physical clearance and permissions. Never reuse an eroded old mask.
 export function trialFit(base:FaceMap, layer:Layer, font:Font|undefined, rules:Rules|undefined|null,
   extent:number, size:number, target?:number) {
-  if(layer.kind!=="text" || !font || !(size>extent && extent>0 && size<=500))return null;
+  if(!(size>extent && extent>0 && size<=500))return null;
   const scaled=scaleLayers([layer],size/extent)[0];
-  if(scaled.kind!=="text")return null;
+  if(scaled.kind==="logo"){
+    // Preserve the front-only logo mask. Never borrow curved lettering clearance.
+    if(scaled.placement.face && scaled.placement.face!=="front")return null;
+    const raw=clearance({...base,scale:base.scale*extent/size},false);
+    const map=rules?restrictFace(raw,rules,operation(scaled)):raw;
+    const fit=fitLayer(map,scaled,undefined,rules?.margin??.5,1,target,true);
+    return fit && fitsFace(map,fit,undefined,rules?.margin,target)?fit:null;
+  }
+  if(!font)return null;
   const floor=rules?.minText??1, margin=rules?.margin??.5;
   const mask=clearance({...base,scale:base.scale*extent/size},true);
   const map=rules?restrictFace(mask,rules,operation(scaled)):mask;

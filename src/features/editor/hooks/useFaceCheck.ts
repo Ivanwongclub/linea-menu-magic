@@ -104,11 +104,17 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
       guide:layer=>({map:face(layer),margin:rules?.margin??.5,target:part(layer),boxes:placementBoxes(layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined)}),
       traceEdge:layer=>layer.kind==="text"&&!tooSmall(layer)?(fitEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer)) ?? fitSideEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer))):null,
       trialFit:(layer,size)=>{
-        if(!multiFace || fixture || !permitted(layer) || layer.kind!=="text")return null;
-        return trialFit(getMap(layer.placement.face),layer,fonts[layer.content.font.key],rules,extent,size,part(layer));
+        if(!multiFace || fixture || !permitted(layer))return null;
+        return trialFit(getMap(layer.placement.face),layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined,rules,extent,size,part(layer));
       },
-      fitArtwork: (layer,smart,choices,path) =>
-      fitLayer(face(layer),layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined,rules?.margin??.5,rules?.minText??1,part(layer),smart,choices,path),
+      fitArtwork: (layer,smart,choices,path) => {
+        const avoid=layer.kind==="logo" && smart ? useEditorStore.getState().recipe.layers.flatMap(other=>
+          other.visible && other.id!==layer.id && (other.placement.face??"front")==="front" && faceCheck(other)
+            ? placementBoxes(other,other.kind==="text"?fonts[other.content.font.key]:undefined) : []) : [];
+        const search=(exclude:typeof avoid)=>fitLayer(face(layer),layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined,
+          rules?.margin??.5,rules?.minText??1,part(layer),smart,choices,path,exclude);
+        return search(avoid) ?? (avoid.length ? search([]) : null);
+      },
       suggestPlacement: layer => tooSmall(layer)?null:
       suggestCentre(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, part(layer)) });
     return () => {

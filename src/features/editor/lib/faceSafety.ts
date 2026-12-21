@@ -100,6 +100,19 @@ export function placementBoxes(layer: Layer, font?: Font) {
   });
 }
 
+type Footprint = ReturnType<typeof placementBoxes>[number];
+
+// Separating axes for rotated glyph and logo bounds. Ink can be transparent,
+// so this test is advisory and intentionally independent of the factory mask.
+export function overlapsArtwork(a:Footprint[], b:Footprint[]) {
+  return a.some(l=>b.some(r=>{
+    const radius=(box:Footprint,axis:number)=>
+      (Math.abs(Math.cos(box.angle-axis))*box.w+Math.abs(Math.sin(box.angle-axis))*box.h)/2;
+    return [l.angle,r.angle].every(angle=>[angle,angle+Math.PI/2].every(axis=>
+      Math.abs((l.x-r.x)*Math.cos(axis)+(l.y-r.y)*Math.sin(axis)) < radius(l,axis)+radius(r,axis)-1e-7));
+  }));
+}
+
 // Check interiors too: a logo can completely cover a hole without a single
 // corner crossing it. Reject disconnected lettering across separate parts.
 export function fitsFace(map: FaceMap, layer: Layer, font?: Font, margin = MIN_EDGE_MARGIN_MM, target?: number) {
@@ -192,7 +205,7 @@ function narrowFits(map: FaceMap, layer: Extract<Layer,{kind:"text"}>, font: Fon
 
 // Explicit Find fit only. Test native font outlines, not proxy canvas text.
 // Preserve size first, then try smaller settings down to the released floor.
-export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, margin: number, minimum: number, target?: number, smart=false, choices?:Layer[], path?:"straight"|"circle"|"edge"):Layer|null {
+export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, margin: number, minimum: number, target?: number, smart=false, choices?:Layer[], path?:"straight"|"circle"|"edge",avoid:Footprint[]=[]):Layer|null {
   const size = layer.kind === "logo" ? layer.content.width_mm : layer.style.text_size_mm;
   const floor = layer.kind === "logo" ? Math.min(size,Math.max(.1,map.size/map.scale*.025)) : minimum;
   if (!(size>0) || (layer.kind==="text" && (!font || !layer.content.value.trim()))) return null;
@@ -201,14 +214,14 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
     const a=fit.placement;
     if(!choices.some(({placement:b})=>a.layout===b.layout && !!a.edge===!!b.edge &&
         Math.abs(a.rotation_deg-b.rotation_deg)<15 &&
-        Math.hypot(a.centre_mm.x-b.centre_mm.x,a.centre_mm.y-b.centre_mm.y)<size))
+        Math.hypot(a.centre_mm.x-b.centre_mm.x,a.centre_mm.y-b.centre_mm.y)<(fit.kind==="logo"?fit.content.width_mm:size)))
       choices.push(fit);
     return choices.length>=3;
   };
   const stacked=layer.kind==="text" && layer.placement.twoRows && layer.placement.layout==="straight";
   if(stacked && !lineBreak(Array.from(layer.content.value)))return null;
   const positions = [];
-  const stride=smart?3:5;
+  const stride=smart?(layer.kind==="logo"?1:3):5;
   for (let y=2;y<N;y+=stride) for(let x=2;x<N;x+=stride) {
     const k=y*N+x;
     if (map.cells[k] > margin*map.scale && (target===undefined || map.owner[k]===target))
@@ -239,6 +252,10 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
       if(edge && edge.placement.edge && !gentleEdge(edge.placement.edge))sharp=edge;
       else if(edge && offer(edge))return choices?.[0]??edge;
     }
+    if(smart && layer.kind==="logo"){
+      for(const offset of [90,45,-45,22.5,-22.5,67.5,-67.5])
+        paths.push({...layer.placement,rotation_deg:layer.placement.rotation_deg+offset});
+    }
     if(layer.kind==="text") {
       for (const rotation_deg of (smart?[0,45,-45,90,15,-15,30,-30,60,-60,75,-75]:[0,45,-45,90]))
         paths.push({...layer.placement,edge:undefined,layout:"straight",rotation_deg});
@@ -257,12 +274,28 @@ export function fitLayer(map: FaceMap, layer: Layer, font: Font | undefined, mar
       if(!boxes.length) continue;
       const cx=boxes.reduce((s,b)=>s+b.x,0)/boxes.length;
       const cy=boxes.reduce((s,b)=>s+b.y,0)/boxes.length;
+      // Reject large logos using the inscribed square and four corners first.
+      // Every surviving placement still goes through the full interior check.
+      const logo=scaled.kind==="logo"?boxes[0]:null;
+      const inset=logo?Math.floor(Math.min(logo.w,logo.h)*map.scale/Math.sqrt(8)):0;
+      if(logo && peak<=margin*map.scale+inset)continue;
+      const corners=logo?[1,-1].flatMap(a=>[1,-1].map(b=>{
+        const c=Math.cos(logo.angle),s=Math.sin(logo.angle);
+        return Math.round((a*logo.w*c-b*logo.h*s)*map.scale/2)+N*Math.round((a*logo.w*s+b*logo.h*c)*map.scale/2);
+      })):[];
       for (const {x,y} of positions) {
+        if(logo){
+          const px=Math.round(mid+x*map.scale),py=Math.round(mid+y*map.scale),k=py*N+px;
+          if(n>floor && (px%3!==2 || py%3!==2))continue;
+          if(map.cells[k]<=margin*map.scale+inset || corners.some(i=>map.cells[k+i]<=margin*map.scale || map.owner[k+i]!==map.owner[k]))continue;
+          if(avoid.length && overlapsArtwork([{...logo,x,y}],avoid))continue;
+        }
         const dx=x-cx,dy=y-cy;
         if (boxesFit(map,boxes,margin,target,dx,dy)){
           const fit={...candidate,placement:{...placement,centre_mm:{x:dx,y:dy}}};
+
           if(offer(fit))return choices?.[0]??fit;
-          if(choices?.length===2)break;
+          if(choices?.length===2 && layer.kind==="text")break;
         }
       }
     }

@@ -50,7 +50,7 @@ export function useLogoUpload({ faceDiameterMm, minDepthMm }: { faceDiameterMm: 
   const addLayer: typeof insert = (layer,pending)=>{
     const s=useEditorStore.getState();
     // Fit before insertion so a valid placement and upload share one undo step.
-    if (layer.kind==="logo" && s.recipe.artwork_key && !s.localModel && s.faceCheck?.(layer)===false) {
+    if (layer.kind==="logo" && s.recipe.artwork_key && !s.localModel && s.faceCheck && (s.faceCheck(layer)===false || s.recipe.layers.some(other=>other.visible))) {
       const fit=s.fitArtwork?.(layer,true);
       if(fit && s.faceCheck(fit)===true) return insert(fit,pending);
     }

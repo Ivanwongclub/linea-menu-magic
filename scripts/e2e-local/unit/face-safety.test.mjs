@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PlaneGeometry, RingGeometry } from "three";
 import { FontLoader } from "three/examples/jsm/loaders/FontLoader.js";
-import { analyseFace, fitLayer, fitsFace, suggestCentre } from "../../../src/features/editor/lib/faceSafety.ts";
+import { analyseFace, fitLayer, fitsFace, overlapsArtwork, placementBoxes, suggestCentre } from "../../../src/features/editor/lib/faceSafety.ts";
 import { edgeMarginMm, layerDimensions } from "../../../src/features/editor/lib/layerMeasurements.ts";
 import { manufacturingWarnings } from "../../../src/features/editor/lib/manufacturing.ts";
 import { newLogoLayer, newTextLayer, scaleLayers } from "../../../src/features/editor/lib/recipe.ts";
@@ -101,4 +101,40 @@ test("logo auto-fit avoids holes and preserves the source proportions", () => {
   assert.ok(fit && fitsFace(map,fit,undefined,.5));
   assert.equal(fit.content.aspect,1.25);
   assert.equal(fitsFace(map,logo),false);
+});
+
+test("rotated artwork footprints and alternatives avoid an occupied centre", () => {
+  const box = {x:0,y:0,w:8,h:1,angle:Math.PI/4};
+  assert.equal(overlapsArtwork([box],[{...box,angle:-box.angle}]),true);
+  assert.equal(overlapsArtwork([box],[{...box,y:3}]),false);
+  const map = analyseFace([new PlaneGeometry(24,24)],24);
+  const logo = newLogoLayer("a",24,1.25);
+  const choices = [];
+  const occupied = [{...box,w:5,h:5}];
+  fitLayer(map,logo,undefined,.5,1,undefined,true,choices,undefined,occupied);
+  assert.ok(choices.length>1);
+  for (const fit of choices) {
+    assert.equal(fitsFace(map,fit),true);
+    assert.equal(overlapsArtwork(placementBoxes(fit),occupied),false);
+    assert.equal(fit.content.aspect,1.25);
+  }
+});
+
+test("logo size proposals preserve the front mask, source dimensions and process permissions", async () => {
+  const {trialFit} = await import("../../../src/features/editor/lib/layoutTrials.ts");
+  const {template} = await import("../../../src/features/editor/lib/processingRules.ts");
+  const map = analyseFace([new PlaneGeometry(24,24)],24);
+  const logo = newLogoLayer("test",24,1.25);
+  const previous = structuredClone(logo);
+  const rules = template("full");
+  const fit = trialFit(map,logo,undefined,rules,24,32);
+  assert.ok(fit);
+  assert.equal(fit.content.aspect,1.25);
+  assert.deepEqual(logo,previous);
+  assert.equal(trialFit(map,logo,undefined,rules,24,24),null);
+  assert.equal(trialFit(map,logo,undefined,rules,24,32,9),null);
+  rules.areas[0].logo=false;
+  assert.equal(trialFit(map,logo,undefined,rules,24,32),null);
+  logo.placement.face="back";
+  assert.equal(trialFit(map,logo,undefined,null,24,32),null);
 });

@@ -903,3 +903,40 @@ test("Editor GLB export applies metre conversion and excludes hidden editor help
     restoreFileReader();
   }
 });
+
+test("hidden parts and hidden groups stay out of output while newly added layers remain", async () => {
+  const restore = installFileReader();
+  try {
+    const { exportPro } = await import("../../../src/features/editor/lib/exportPro.ts");
+    const scene = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    body.name = "body";
+    const hidden = body.clone();
+    hidden.visible = false;
+    hidden.name = "hidden";
+    const group = new THREE.Group();
+    group.visible = false;
+    group.add(body.clone());
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial());
+    label.name = "new-label";
+    label.userData.layerId = "new";
+    scene.add(body, hidden, group, label);
+    for (const result of [await exportDesign(scene,"glb","visible"), await exportPro(scene)]) {
+      const json = glbJson(await result.blob.arrayBuffer());
+      assert.equal(json.meshes.length,2);
+      assert.ok(json.nodes.some(n=>n.name==="new-label" || n.name==="Text"));
+      assert.ok(!json.nodes.some(n=>n.name==="hidden"));
+    }
+    const obj = await exportDesign(scene,"obj","visible");
+    const files = unzipSync(new Uint8Array(await obj.blob.arrayBuffer()));
+    const text = new TextDecoder().decode(files["design.obj"]);
+    assert.equal((text.match(/^f /gm)??[]).length,14);
+    assert.match(text,/^o new-label$/m);
+    assert.doesNotMatch(text,/hidden/);
+    const stl = await exportDesign(scene,"stl","visible");
+    assert.equal(new DataView(await stl.blob.arrayBuffer()).getUint32(80,true),14);
+    assert.equal(scene.children.length,4);
+  } finally {
+    restore();
+  }
+});

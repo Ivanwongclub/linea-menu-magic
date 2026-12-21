@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { originalArtwork } from "../components/ArtworkControls";
+import { originalArtwork } from "../lib/artworkCatalogue";
 import { useDesignerStaffStatus } from "../hooks/useDesignerStaffStatus";
 import { readAnonymousDraft } from "../lib/anonymousDraft";
 import { Navigate, useNavigate, useLocation } from "react-router-dom";
