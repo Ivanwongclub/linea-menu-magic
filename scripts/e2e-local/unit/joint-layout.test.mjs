@@ -92,3 +92,40 @@ test("one four-layer operation skips hidden work, rejects collisions and recheck
   state().undo();
   assert.deepEqual(state().recipe.layers,before);
 });
+
+import {normalizeRecipe} from "../../../src/features/editor/lib/recipe.ts";
+import {reviewSize,nearbyFaces} from "../../../src/features/editor/lib/layoutReview.ts";
+
+test("layout groups on an unseen model retain names, pin, copy without collision and undo",()=>{
+  const project=projection([new BoxGeometry(24,16,8)],[12]);
+  const fit=arrange(project,previewRules,[word,logo],fonts,24,24);
+  const state=useEditorStore.getState;
+  state().initialize({...emptyRecipe(),layers:fit},"sets");
+  useEditorStore.setState({faceCheck:()=>true,layoutFonts:{getMap:project,fonts}});
+  state().groupLayout(["t","l"],"Brand");
+  const id=state().recipe.layers[0].layoutGroup.id;
+  state().editLayoutGroup(id,{name:" 正面 "});
+  state().editLayoutGroup(id,"pin");
+  const original=state().recipe.layers;
+  assert.equal(normalizeRecipe(JSON.parse(JSON.stringify(state().recipe))).layers[0].layoutGroup.name,"正面");
+  assert.equal(arrange(project,previewRules,original,fonts,24,32),null);
+  assert.equal(state().copyLayoutGroup(id,24,{...rules,areas:[]}),false);
+  assert.equal(state().copyLayoutGroup(id,24,previewRules),true);
+  const next=state().recipe.layers;
+  assert.equal(next.length,4);
+  assert.equal(next[0],original[0]);
+  assert.ok(disjoint(next,fonts));
+  assert.equal(next[2].layoutGroup.pinned,false);
+  assert.notEqual(next[2].layoutGroup.id,id);
+  state().undo();
+  assert.deepEqual(state().recipe.layers,original);
+  state().editLayoutGroup(id,"unpack");
+  assert.ok(state().recipe.layers.every(l=>!l.layoutGroup));
+});
+test("readability uses the short logo edge and checks recessed faces across thin material",()=>{
+  const small={...logo,content:{...logo.content,width_mm:1.2,aspect:2}};
+  assert.deepEqual(reviewSize(small,1,.0701),{small:true,span:.6,stroke:.07});
+  const back={...small,placement:{...small.placement,face:"back"}};
+  assert.equal(nearbyFaces([small,back],projection([new BoxGeometry(24,14,.25)],[12]),fonts,.5),true);
+  assert.equal(nearbyFaces([small,back],get,fonts,.5),false);
+});

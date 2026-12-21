@@ -13,16 +13,22 @@ export function allocateAtlas(geometries: BufferGeometry[]) {
 
 // Yield only between batches. The area totals and quadtree allocation
 // remain in source order, so scheduling cannot move an island.
-export function* atlasSteps(geometries: BufferGeometry[]) {
+export type OpeningRegion={matrix:import("three").Matrix4;x:number;y:number;right:number;top:number;floor:number};
+export function* atlasSteps(geometries: BufferGeometry[],regions?:OpeningRegion[][]) {
   const count = geometries.reduce((n,g)=>n+g.attributes.position.count/3,0);
   if (!Number.isInteger(count) || !count) throw new Error("No triangles to bake.");
   const size = atlasSize(count);
-  const minimum = count*16 <= size*size ? 4 : 2;
+  const minimum = count*16 <= size*size*(regions?.length ? .85 : 1) ? 4 : 2;
   if (count*minimum*minimum > size*size) throw new Error("Export smaller selections to preserve every face.");
   const area = new Float32Array(count);
   const a = new Vector3(), b = new Vector3(), c = new Vector3();
-  let total=0, i=0;
+  // Long thin triangles near lettering need samples along their length.
+  // Limit the additional weight to one third of the variable atlas budget.
+  const detail=regions?.length?new Float32Array(count):null;
+  const u=new Vector3(),v=new Vector3(),w=new Vector3();
+  let total=0, i=0,extra=0,part=0;
   for (const g of geometries) {
+    const cuts=regions?.[part++];
     const p=g.attributes.position;
     if (g.index || p.count%3) throw new Error("Expected unshared triangle vertices.");
     for (let j=0;j<p.count;j+=3) {
@@ -30,10 +36,24 @@ export function* atlasSteps(geometries: BufferGeometry[]) {
       a.fromBufferAttribute(p,j);
       b.fromBufferAttribute(p,j+1).sub(a);
       c.fromBufferAttribute(p,j+2).sub(a);
+      if(detail&&cuts)for(const cut of cuts){
+        u.copy(a).applyMatrix4(cut.matrix);
+        v.addVectors(a,b).applyMatrix4(cut.matrix);
+        w.addVectors(a,c).applyMatrix4(cut.matrix);
+        if(Math.max(u.z,v.z,w.z)<cut.floor||Math.min(u.x,v.x,w.x)>cut.right||Math.max(u.x,v.x,w.x)<cut.x||
+          Math.min(u.y,v.y,w.y)>cut.top||Math.max(u.y,v.y,w.y)<cut.y)continue;
+        extra+=detail[i]=Math.max(u.distanceToSquared(v),u.distanceToSquared(w),v.distanceToSquared(w));
+        break;
+      }
       total += area[i++] = b.cross(c).length();
     }
   }
   if (!Number.isFinite(total)) throw new Error("Invalid model coordinates.");
+  if(detail&&extra>0){
+    const boost=total*.5/extra;
+    for(let j=0;j<count;j++)area[j]+=detail[j]*boost;
+    total*=1.5;
+  }
   // Quadtree allocation. Each rounded-down tile fits its share of the budget.
 
   const bins = new Map<number,number[]>([[size,[0]]]);

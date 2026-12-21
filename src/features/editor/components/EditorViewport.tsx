@@ -562,7 +562,7 @@ export function EditorViewport({
   const editing=selectedLayer??outside[0];
   const dock=display && !alternate && !calibration ? host : null;
   const guidePanel=!unchecked && editing && partsReport && !zoneDraft
-    ? <PlacementGuide rules={display?displayRules:null} docked={!!dock} multiFace={multiFace} front={frameModel} eye={eye} key={editing.id} layer={editing} groups={display?partsReport.groups:[]} en={en}/> : null;
+    ? <PlacementGuide logoSources={logoSources} rules={display?displayRules:null} docked={!!dock} multiFace={multiFace} front={frameModel} eye={eye} key={editing.id} layer={editing} groups={display?partsReport.groups:[]} en={en}/> : null;
   const dockItem = zoneDraft?.id ?? editing?.id;
   useEffect(()=>{
     if(dock && dockItem)dock.scrollIntoView({block:"nearest"});

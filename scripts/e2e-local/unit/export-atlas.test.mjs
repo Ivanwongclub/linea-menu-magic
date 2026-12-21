@@ -63,3 +63,20 @@ test("stacked plates share a texel grid on both outer faces before equally sized
   }
   assert.notDeepEqual(islands[2],islands[3]);
 });
+
+import {Matrix4} from "three";
+import {atlasSteps} from "../../../src/features/editor/lib/exportAtlas.ts";
+test("an opening gives thin triangles more texels without changing vertices or triangle order",()=>{
+  const g=new BufferGeometry();
+  const points=[0,0,0,10,0,0,10,.001,0];
+  for(let i=0;i<32;i++)points.push(0,5,0,10,5,0,10,6,0);
+  g.setAttribute("position",new Float32BufferAttribute(points,3));
+  const before=g.attributes.position.array.slice();
+  const normal=allocateAtlas([g]).islands[0];
+  const steps=atlasSteps([g],[[{matrix:new Matrix4(),x:3,right:5,y:-1,top:1,floor:-.1}]]);
+  let result=steps.next();
+  while(!result.done)result=steps.next();
+  const uv=result.value.islands[0];
+  assert.ok(uv[2]-uv[0]>normal[2]-normal[0]);
+  assert.deepEqual(g.attributes.position.array,before);
+});

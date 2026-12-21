@@ -36,22 +36,33 @@ function reserve(map:FaceMap,boxes:Boxes){
   return {...map,cells};
 }
 
-export function arrange(get:Project,rules:Rules,layers:Layer[],fonts:Fonts,extent:number,size:number){
+export function arrange(get:Project,rules:Rules,layers:Layer[],fonts:Fonts,extent:number,size:number,onlyGroup?:string){
   const visible=layers.filter(l=>l.visible);
   if(!visible.length||!(size>=extent&&extent>0&&size<=500))return null;
   const words=visible.filter(l=>l.kind==="text"),marks=visible.filter(l=>l.kind==="logo");
   if(words.some(t=>!fonts[t.content.font.key]||!t.content.value.trim()||missingGlyphs(fonts[t.content.font.key],t.content.value).length))return null;
-  if(words.length===1&&marks.length===1){
+  const fixed=visible.filter(l=>l.layoutGroup?.pinned||(onlyGroup&&l.layoutGroup?.id!==onlyGroup));
+  if(fixed.length && (size!==extent||fixed.length===visible.length||!disjoint(fixed,fonts)))return null;
+  if(!fixed.length&&words.length===1&&marks.length===1){
     const t=words[0],l=marks[0],font=fonts[t.content.font.key];
     const pair=pairAtSize(get("front"),rules,t,l,font,extent,size)??(size===extent?splitPair(get,rules,t,l,font):null);
     if(pair)return [pair.text,pair.logo];
   }
   const {margin,minText=1}=rules;
-  const scaled=scaleLayers(visible,size/extent);
+  const scaled=scaleLayers(visible.filter(l=>!fixed.includes(l)),size/extent);
   const maps=new Map<string,FaceMap>();
   function solve(order:Layer[]){
-    const output:Layer[]=[];
+    const output:Layer[]=[...fixed];
     const taken=new Map<LayoutFace,Boxes>();
+    for(const layer of fixed){
+      const side=layer.placement.face??"front";
+      const font=layer.kind==="text"?fonts[layer.content.font.key]:undefined;
+      const raised=layer.kind==="text"&&layerRelief(layer).type==="emboss"&&!!layer.placement.surfaceFit;
+      const mask=restrictFace(clearance(get(side),raised),rules,operation(layer),side,raised);
+      if(!fitsFace(mask,layer,font,margin,layer.placement.targetPart)||
+        (layer.kind==="text"&&layer.style.text_size_mm<minText))return null;
+      taken.set(side,[...taken.get(side)??[],...placementBoxes(layer,font)]);
+    }
     for(const layer of order){
       const font=layer.kind==="text"?fonts[layer.content.font.key]:undefined;
       const op=operation(layer),raised=layer.kind==="text"&&layerRelief(layer).type==="emboss";

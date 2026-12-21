@@ -151,7 +151,16 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
       ` : ""}
       vec3 tangentNormal=vec3(dot(normal,t),dot(normal,b),dot(normal,n));
       if(!(dot(tangentNormal,tangentNormal)>.01)) tangentNormal=vec3(0.,0.,1.);
-      ${cut?.map((_,i)=>`{ vec3 p=(wincRotation${i}*vec4(wincBakePos,1.)).xyz;
+      ${cut ? `
+        // Non-planar islands draw a double-size triangle for gutter coverage.
+        // Restore the true position at the exported UV before sampling a cut.
+        vec3 cutPosition=wincBakePos;
+        if(tile.x!=0. || tile.y!=0.) {
+          float inset=tile.z>=8. ? 1.5 : .5;
+          vec2 shift=(tile.xy-inset)*(2.*tile.z/(tile.z-2.*inset))-tile.xy;
+          cutPosition+=dFdx(wincBakePos)*shift.x+dFdy(wincBakePos)*shift.y;
+        }` : ""}
+      ${cut?.map((_,i)=>`{ vec3 p=(wincRotation${i}*vec4(cutPosition,1.)).xyz;
         vec2 uvCut=(p.xy-wincBounds${i}.xy)/wincBounds${i}.zw;
         if(p.z>wincFloor${i} && all(greaterThan(uvCut,vec2(0.))) && all(lessThan(uvCut,vec2(1.))))
           diffuseColor.a*=1.-texture2D(wincOpening${i},uvCut).a; }`).join("\n")??""}
@@ -169,7 +178,10 @@ type Item={mesh:T.Mesh; source:T.MeshStandardMaterial; geometry:T.BufferGeometry
 async function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{dispose():void}>, png:Map<T.Texture,BakedImage>, job?:ExportJob) {
   await checkpoint(job,"layout",6);
   for(const item of items) item.geometry.computeBoundingBox();
-  const steps=atlasSteps(items.map(i=>i.geometry));
+  const regions=cut?items.map(({mesh})=>typeof mesh.userData[EXPORT_PART_ID_USER_DATA_KEY]==="number"?
+    cut.map(({rotation,box,floor})=>({matrix:rotation.clone().multiply(mesh.matrixWorld),
+      x:box.x,y:box.y,right:box.x+box.z,top:box.y+box.w,floor})):[]):undefined;
+  const steps=atlasSteps(items.map(i=>i.geometry),regions);
   let step=steps.next();
   while(step.done===false) {
     await checkpoint(job,"layout",step.value);

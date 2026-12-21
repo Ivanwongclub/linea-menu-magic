@@ -40,7 +40,10 @@ export interface LayerPlacement {
   conform: boolean;
 }
 
+export type LayoutGroup={id:string;name:string;pinned:boolean};
 interface LayerCommon {
+  /** Separate from paint groups. Pinned groups stay in place during layout. */
+  layoutGroup?:LayoutGroup;
   id: string;
   visible: boolean;
   /** 0–1. Absent means fully opaque, so older recipes stay unchanged. */
@@ -405,6 +408,10 @@ export function upgradeLayer(layer: Layer): Layer {
   // existing independent layer-level field.
   delete normalizedAppearance.opacity_override;
   const next: Layer = { ...layer, relief, appearance: normalizedAppearance, fill: null };
+  const group=layer.layoutGroup;
+  if(group&&typeof group.id==="string"&&group.id&&typeof group.name==="string"&&group.name.trim()){
+    next.layoutGroup={id:group.id,name:group.name.trim().slice(0,40),pinned:group.pinned===true};
+  }else delete next.layoutGroup;
   if (opacity < 1) next.opacity = opacity;
   else delete next.opacity;
   return next;

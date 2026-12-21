@@ -1,4 +1,4 @@
-import {disjoint} from "../lib/multiLayout.ts";
+import {arrange,disjoint} from "../lib/multiLayout.ts";
 import { artworkScope, styleArtwork, type ArtworkStyle } from "../lib/artworkScope.ts";
 import { assignPartFinish, finishTargets } from "../lib/partFinishes.ts";
 import { moveZones } from "../lib/zones.ts";
@@ -161,6 +161,9 @@ interface EditorState {
    * bottom of the workspace and still needs the edge-margin reference.
    */
   applyLayout: (layers:Layer[])=>void;
+  groupLayout:(ids:string[],name:string)=>void;
+  editLayoutGroup:(id:string,change:"unpack"|"pin"|{name:string})=>void;
+  copyLayoutGroup:(id:string,extent:number,rules:import("../lib/processingRules").Rules)=>boolean;
   applyPair: (pair:import("../lib/jointLayout").Pair) => void;
   layoutFonts: { fonts:Record<string,import("three/examples/jsm/loaders/FontLoader.js").Font>;
     getMap:(face:import("../lib/layoutFaces").LayoutFace)=>import("../lib/faceSafety").FaceMap; ready: string[]; failed: string[]; retry: () => void } | null;
@@ -683,10 +686,43 @@ export const useEditorStore = create<EditorState>((set) => ({
         ...(pending ? { pendingLogos: { ...s.pendingLogos, [copy.id]: pending } } : {}),
       };
     }),
+  groupLayout:(ids,name)=>set(s=>{
+    const members=s.recipe.layers.filter(l=>ids.includes(l.id));
+    if(members.length<2||members.some(l=>l.layoutGroup||!l.visible)||!name.trim())return s;
+    const layoutGroup={id:randomUUID(),name:name.trim().slice(0,40),pinned:false};
+    return discrete(s,r=>({...r,layers:r.layers.map(l=>ids.includes(l.id)?{...l,layoutGroup}:l)}));
+  }),
+  editLayoutGroup:(id,change)=>set(s=>{
+    const g=s.recipe.layers.find(l=>l.layoutGroup?.id===id)?.layoutGroup;
+    if(!g||(typeof change==="object"&&!change.name.trim()))return s;
+    const layoutGroup=change==="unpack"?undefined:change==="pin"?{...g,pinned:!g.pinned}:{...g,name:change.name.trim().slice(0,40)};
+    return discrete(s,r=>({...r,layers:r.layers.map(l=>l.layoutGroup?.id===id?{...l,layoutGroup}:l)}));
+  }),
+  copyLayoutGroup:(id,extent,rules)=>{
+    let copied=false;
+    set(s=>{
+      const source=s.recipe.layers.filter(l=>l.layoutGroup?.id===id);
+      if(!source.length||source.some(l=>!l.visible)||!s.layoutFonts)return s;
+      const group={id:randomUUID(),name:source[0].layoutGroup!.name.slice(0,36)+" (2)",pinned:false};
+      const pendingLogos={...s.pendingLogos};
+      const copies=source.map(l=>{
+        const key=randomUUID();
+        if(pendingLogos[l.id])pendingLogos[key]=pendingLogos[l.id];
+        return {...l,id:key,layoutGroup:group};
+      });
+      const fit=arrange(s.layoutFonts.getMap,rules,[...s.recipe.layers,...copies],s.layoutFonts.fonts,extent,extent,group.id);
+      if(!fit||!fit.every(l=>s.faceCheck?.(l)===true))return s;
+      const added=copies.map(c=>fit.find(l=>l.id===c.id)!);
+      copied=true;
+      return {...discrete(s,r=>({...r,layers:[...r.layers,...added]})),pendingLogos};
+    });
+    return copied;
+  },
   applyLayout: layers=>set(s=>{
     const byId=new Map(layers.map(l=>[l.id,l]));
     const visible=s.recipe.layers.filter(l=>l.visible);
     if(!s.layoutFonts||visible.length!==byId.size||!visible.every(l=>byId.get(l.id)?.kind===l.kind)
+      ||visible.some(l=>l.layoutGroup?.pinned&&byId.get(l.id)!==l)
       ||!layers.every(l=>l.visible&&s.faceCheck?.(l)===true)||!disjoint(layers,s.layoutFonts.fonts))return s;
     return discrete(s,r=>({...r,layers:r.layers.map(l=>byId.get(l.id)??l)}));
   }),

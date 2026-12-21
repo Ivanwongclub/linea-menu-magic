@@ -1,3 +1,13 @@
+# P10.1–10.4 · Face previews, placement groups and Blender review
+
+Local dev only. P3.3 deferred. Shared workflow for the catalogue and future CMS uploads. The ten Lab presets, product vertices and factory permission model are unchanged.
+
+- Six projected face thumbnails show glyph/SVG contours and raster logo footprints. Select visible layers to create named layout groups, pin for auto-layout, arrange a single group, ungroup or make a checked copy. A pin protects automatic placement only. Grouping is independent of paint groups. Full visibility and enough space are required to duplicate a set.
+- Small-detail notices compare text height or the shortest logo side to the configured lettering scale (1 mm preview fallback). The logo comparison is advisory. Stroke estimates use existing vector measurements. Cross-face checks use sampled bounding boxes with clearance and recess depth. No factory guarantees.
+- All 228 display chunks hash-checked. At 24 mm WINC / 設計 / both with 5:4 logos still fit 61 / 65 / 59 of 78. At each first passing size up to 96 mm, 78/78 retained the pinned first pair on relayout. Four two-pair previews triggered a proximity review (002, 003, 026, 057) and 60 had a small detail.
+- Fixed incorrect cut coordinates on padded UV triangles and weighted thin triangles near recesses. Blender 4.5.10 LTS imported 87 full GLBs with approved base finishes, 設計 recessed walls and floors and a printed red SVG. Checked original triangle counts, UV, texture nodes and layer structure. One rotating finish per model plus nine further finishes on 004. 59 recessed/print layouts fit 24 mm. Cycles visual samples were 004 (all ten), 015, 016, 048 and 072. Finish appearance depends on lighting. GLB recesses use alpha masks with walls and floors, not production solids.
+- 597 unit tests, app/node TypeScript, targeted lint, production build and Chrome isolated panel tests. Verify signed-in CMS publish, complete viewport and saved design round trip in UAT before release.
+
 # P9.4–9.6 · Six-face layout and Export Pro geometry checks
 
 Local dev only. P3.3 stays deferred. No change to approved finishes, product mesh resolution or source permissions.
