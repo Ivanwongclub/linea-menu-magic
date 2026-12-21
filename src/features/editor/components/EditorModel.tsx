@@ -1,3 +1,4 @@
+import { nextHit } from "../lib/partSelection";
 import { useCanvasParts, pickCanvasPart } from "../store/canvasParts";
 import { useFinishHover } from "../store/finishHover";
 import {toModel} from "../lib/layoutFaces";
@@ -1022,6 +1023,19 @@ export function EditorModelScene({
             if (!primaryParts) useEditorStore.getState().setEditorTool("select");
             const multi = primaryParts && url.startsWith("display:") && (event.nativeEvent.shiftKey || useEditorStore.getState().partAdditive);
             if (artworkPicking) {
+              if (event.nativeEvent.altKey) {
+                const hits=event.intersections.flatMap(hit=>{
+                  const p=partsByMesh.get(hit.object as THREE.Mesh);
+                  return p && hit.object.visible && !hiddenIndices.includes(p.index) && !markedGroupIndices.includes(p.sourceIndex) ? [p.index] : [];
+                });
+                const cycle=nextHit(hits,selectedPartIndex);
+                if(cycle){
+                  pickCanvasPart(cycle.index);
+                  useCanvasParts.setState({cycle});
+                }
+                return;
+              }
+              useCanvasParts.setState({cycle:null});
               pickCanvasPart(part.index, multi || event.nativeEvent.metaKey || event.nativeEvent.ctrlKey);
               return;
             }
@@ -1107,6 +1121,7 @@ export function EditorModelScene({
             useEditorStore.getState().endDrag();
           }}
           onDoubleClick={(event: ThreeEvent<MouseEvent>) => {
+            if(artworkPicking && event.nativeEvent.altKey){event.stopPropagation();return;}
             if (calibration) return;
             if (suppressSelect.current) {
               suppressSelect.current = false;

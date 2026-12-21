@@ -8,6 +8,8 @@ import { useQuery as useRegionQuery } from "@tanstack/react-query";
 import { rulesSchema, template, type Rules } from "../lib/processingRules";
 import { finishNames, type FinishPreview } from "../lib/materials/approvedPreview";
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { PartNavigation } from "./PartNavigation";
+import { useCanvasParts } from "../store/canvasParts";
 import { CanvasPartMenu } from "./CanvasPartMenu";
 import { Canvas, createPointerEvents, useLoader } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
@@ -593,7 +595,7 @@ export function EditorViewport({
   // Double-click is reserved for selecting/clearing an item. Zoom to fit keeps the
   // direction the buyer turned to and solves the distance again, so a model
   // orbited and zoomed into comes back to frame without losing the angle.
-  const onResetView = useCallback(() => controlsRef.current?.reset(), []);
+  const onResetView = useCallback(() => { useCanvasParts.setState({focus:null});controlsRef.current?.reset() }, []);
   const onEmptyDoubleClick = useCallback((event: MouseEvent) => {
     const state = useEditorStore.getState();
     if (event.type !== "dblclick" && !(event.type==="click" && state.recipe.artwork_key &&
@@ -694,6 +696,7 @@ export function EditorViewport({
   }, [invalidateLocalImport, setLocalModel]);
 
   const frameModel = useCallback((view?:LayoutFace) => {
+    useCanvasParts.setState({focus:null});
     const controls = controlsRef.current;
     const bounds = partsReport?.bounds;
     if (!controls || !bounds) return;
@@ -937,7 +940,7 @@ export function EditorViewport({
           />
         </Canvas>
       </ViewportBoundary>
-      {display && !calibration && !alternate && <CanvasPartMenu key={path}/>}
+      {display && !calibration && !alternate && <><PartNavigation key={path} controls={controlsRef}/><CanvasPartMenu key={"menu"+path}/></>}
       {importing && (
         <div className="pointer-events-none absolute inset-0 z-20" data-testid="local-model-importing">
           <ViewportFallback />

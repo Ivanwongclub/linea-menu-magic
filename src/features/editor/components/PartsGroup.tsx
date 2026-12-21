@@ -1,4 +1,4 @@
-import { useCanvasParts } from "../store/canvasParts";
+import { focusPart, useCanvasParts } from "../store/canvasParts";
 import { SetFinishes } from "./SetFinishes";
 import { PartSets } from "./PartSets";
 import { readLibrary, toggleFavorite, visibleSets, type PartLibrary } from "../lib/partLibrary";
@@ -106,6 +106,7 @@ export function PartsGroup({
   const grouped = new Set(preview ? [] : (paintGroups ?? []).flatMap(group => group.members.filter(member => member.kind === "part").map(member => Number(member.id))));
   const marked = new Set(markedGroupIndices);
   const ungrouped = (report?.groups ?? []).filter((group) => !marked.has(group.sourceIndex) && !grouped.has(group.index));
+  const available = new Set(ungrouped.map(g=>g.index));
   const term = query.trim().toLowerCase();
   const allowed = scoped && new Set(scoped);
   const groups = inspection ? ungrouped.filter(g => (!allowed || allowed.has(g.index)) &&
@@ -229,7 +230,7 @@ export function PartsGroup({
       {inspection && libraryId && ungrouped.length > 0 && <div ref={filterBar} className="space-y-1 pt-1">
         <PartSets en={language==="en"} {...{scope,changeScope,sets,library,save,label}}
           indices={ungrouped.map(g=>g.index)}
-          selected={multiSelection.filter(m=>m.kind==="part").map(m=>Number(m.id)).filter(i=>ungrouped.some(g=>g.index===i))}/>
+          selected={multiSelection.filter(m=>m.kind==="part").map(m=>Number(m.id)).filter(i=>available.has(i))}/>
         <SetFinishes meshes={inspection.meshes} artwork={inspection.key} en={language==="en"}
           {...{sets,scope,changeScope}} favorites={library.favorites}/>
         {local.error && <p role="status" className="text-xs text-amber-800">{language==="en"?"Browser storage unavailable. Changes may be temporary.":"未能讀寫瀏覽器資料，變更可能只在本頁生效。"}</p>}
@@ -240,7 +241,7 @@ export function PartsGroup({
             onKeyDown={e=>{if (e.key==="Enter" && !e.nativeEvent.isComposing) focusLayer()}}
             onChange={e=>{setQuery(e.target.value);rangeAnchor.current=null}}/>
           {focusIndex!=null && focusIndex!==isolatedPart && <button type="button" className="rounded border p-2" onClick={focusLayer}>
-            {language==="en"?"Focus":"單獨查看"}</button>}
+            {language==="en"?"Isolate":"單獨查看"}</button>}
           {isolatedPart!=null && <button type="button" className="p-1 underline" onClick={()=>isolatePart(isolatedPart)}>
             {language==="en"?"Restore":"還原"}
           </button>}
@@ -294,7 +295,7 @@ export function PartsGroup({
               else if (tool.multiSelection.length > 1 || tool.selection?.kind !== "part" || tool.selection.id !== target.id) { rangeAnchor.current = group.index; select(target); }
               else select(null);
             }}
-            onDoubleSelect={() => { if (preview) useEditorStore.getState().setEditorTool("select"); select({ kind: "part", id: String(group.index) }); }}
+            onDoubleSelect={() => { if (inspection) {focusPart(group.index);return} if (preview) useEditorStore.getState().setEditorTool("select"); select({ kind: "part", id: String(group.index) }); }}
             onToggle={() => toggleHiddenGroup(group.index, preview)}
             isolated={preview ? visiblePreviewCount === 1 && !matchesPart(group, hiddenSet) && hiddenSet.size > 0 : isolatedPart === group.index}
             onIsolate={() => preview ? useEditorStore.getState().isolatePart(group.index, true) : isolatePart(group.index)}

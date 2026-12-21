@@ -13,6 +13,7 @@ import { recoveredDefaults, type BrandingReferenceRaw } from "../../lib/recovere
 import type { ProcessThresholds } from "../../lib/manufacturing";
 import { AddZoneButton, ZoneList } from "../branding/ZonesSection";
 import { LayerList } from "../branding/LayerList";
+import { PartActions } from "../PartNavigation";
 import { PartsGroup } from "../PartsGroup";
 import { DockSection } from "./DockSection";
 import { PaintGroupsSection } from "./PaintGroupsSection";
@@ -100,6 +101,7 @@ export function LayersDock({
         </>}
       </div>
 
+      {artwork && !alternateModel && <PartActions/>}
       {/* The dock's own height, which is what keeps Properties on screen. A
           share of the viewport rather than a row count: the rows are three
           different heights, and the panel is as tall as the window is. */}

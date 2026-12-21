@@ -22,7 +22,7 @@ export function CanvasPartMenu() {
   const clip=useEditorStore(s=>s.copiedPartStyle);
   const picking=useEditorStore(s=>s.eyedropperArmed);
   const isolated=useEditorStore(s=>s.isolatedPartIndex);
-  useEffect(()=>()=>{useCanvasParts.setState({menu:null,reveal:null,section:null})},[]);
+  useEffect(()=>()=>{useCanvasParts.setState({menu:null,reveal:null,section:null,focus:null,cycle:null,box:false})},[]);
   useEffect(()=>{
     if (!menu) return;
     const outside=(e:PointerEvent)=>{if (!ref.current?.contains(e.target as Node)) close()};
@@ -83,7 +83,7 @@ export function CanvasPartMenu() {
       <button type="button" className={row} data-testid="quick-hide" onClick={()=>{close();state().setEditorTool("select");if(isolated!=null)state().toggleIsolatePart(isolated);state().toggleHiddenGroup(index);state().select(null)}}>
         <EyeOff size={15}/>{en?"Hide":"隱藏"}</button>
     </div>
-    <div className="flex items-center gap-2 px-2 py-1 text-xs text-stone-600"><Layers size={14}/>{en?"Layers here":"此位置的圖層"} · {menu.hits.length}</div>
+    <div className="flex items-center gap-2 px-2 py-1 text-xs text-stone-600"><Layers size={14}/>{en?"Layers here":"此位置的圖層"} · {menu.hits.length}{menu.hits.length>1 && (en?" · Alt + click":" · Alt + 點選")}</div>
     <div className="max-h-28 overflow-y-auto" onMouseLeave={()=>state().setHoveredPart(null)}>
       {menu.hits.map(i=><button type="button" key={i} data-testid="hit-layer" data-index={i} className={row}
         onFocus={()=>state().setHoveredPart(i)} onMouseEnter={()=>state().setHoveredPart(i)} onClick={()=>choose(i)}>{label(i)}</button>)}
