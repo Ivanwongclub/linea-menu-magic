@@ -24,7 +24,9 @@ import { calibrationLimitations, calibrationStarter } from "./chartCalibration";
 import { DEFAULT_LIGHT_AZIMUTH, DEFAULT_LIGHT_ELEVATION } from "./calibrationLighting";
 import { TONE_MAPPING_EXPOSURE } from "../lib/renderSettings";
 import { WINC_FINISHES, wincFinishAssignment, wincRecipeLimitations } from "./wincRecipes";
-import { parseWincCalibrationProfiles, clearWincCalibrationProfile, loadLastSelectedWincFinish, loadWincCalibrationProfile, loadWincCalibrationStandardTone, saveLastSelectedWincFinish, saveWincCalibrationProfileWithStandardTone } from "./calibrationRecipeProfiles";
+import { loadLastSelectedWincFinish, saveLastSelectedWincFinish, WINC_CALIBRATION_PROFILE_STORAGE_KEY } from "./calibrationRecipeProfiles";
+import { readSet, writeSet, type LabSet } from "./labCollection";
+import { useLabSwatches } from "./useLabSwatches";
 import { CALIBRATION_REFERENCE_ALTERNATES, CALIBRATION_REFERENCE_SOURCES, safeHttpsUrl, type CalibrationReferenceSource } from "./calibrationReferences";
 import { deleteSavedCalibrationReference, listSavedCalibrationReferences, saveCalibrationReference, type SavedCalibrationReference } from "./calibrationReferenceStore";
 import { CalibrationColourControl } from "./CalibrationColourControl";
@@ -38,10 +40,18 @@ const RENDERER_LABELS: Record<Renderer, string> = {
   shared: "G1 calibration renderer",
   editor: "G1 editor model",
 };
+const defaults: LabSet = Object.fromEntries(finishNames.map(id => {
+  const recipe = approvedRecipe(id);
+  return [id, {recipe, standardTone: recipe.tone}];
+}));
+
 interface MaterialEditing {
+  collection: LabSet;
+  backup?: LabSet;
+
   assignment: MaterialAssignment;
   toneStandard: number;
-  baseline: { assignment: MaterialAssignment; selectedCode: string } | null;
+  baseline: { assignment: MaterialAssignment; selectedCode: string; toneStandard: number } | null;
   selectedCode: string;
 }
 interface ReferenceAsset {
@@ -76,7 +86,10 @@ function NumberControl({ label, value, min, max, step, onValue }: {
 }
 
 export default function MaterialCalibration() {
-  const [reviewPack, setReviewPack] = useState<ReturnType<typeof parseWincCalibrationProfiles>>({});
+  const [reviewPack, setReviewPack] = useState<LabSet>({});
+  const [packName, setPackName] = useState("");
+  const [threeUp, setThreeUp] = useState(false);
+  const importSerial = useRef(0);
   const [packError, setPackError] = useState("");
   const [query, setQuery] = useState("");
   const [shape, setShape] = useState<PreviewGeometry>(import.meta.env.PROD ? "product" : "disc");
@@ -119,21 +132,37 @@ export default function MaterialCalibration() {
       ?? loadLastSelectedWincFinish() ?? WINC_FINISHES[0].id;
     const initialFinish = WINC_FINISHES.find(finish => finish.id === initialCode) ?? WINC_FINISHES[0];
     const initialAssignment = wincFinishAssignment(initialFinish);
-    const savedRecipe = loadWincCalibrationProfile(initialFinish.id) ?? approvedRecipe(initialFinish.id);
+    let collection = defaults;
+    try {
+      collection = readSet(localStorage.getItem(WINC_CALIBRATION_PROFILE_STORAGE_KEY), defaults);
+    } catch { /* Storage can be disabled. The save indicator reports this below. */ }
+    const savedRecipe = collection[initialFinish.id].recipe;
     initialEditing.current = {
+      collection,
       assignment: savedRecipe ? applyCustom(initialAssignment, savedRecipe) : initialAssignment,
-      toneStandard: loadWincCalibrationStandardTone(initialFinish.id) ?? savedRecipe?.tone ?? initialAssignment.recipe.tone,
+      toneStandard: collection[initialFinish.id].standardTone,
       baseline: null,
       selectedCode: initialFinish.id,
     };
   }
   const [profileSaveError, setProfileSaveError] = useState("");
   const [history, dispatch] = useReducer(
-    (current: EditingHistory<MaterialEditing>, action: HistoryAction<MaterialEditing>) => reduceHistory(current, action),
+    (current: EditingHistory<MaterialEditing>, action: HistoryAction<MaterialEditing>) => {
+      if (action.type !== "edit") return reduceHistory(current, action);
+      return reduceHistory(current, { ...action, update: before => {
+        const next = action.update(before);
+        const entry = next.collection[next.selectedCode];
+        if (!entry || next === before || (entry.recipe === next.assignment.recipe && entry.standardTone === next.toneStandard)) return next;
+        const value = { recipe: next.assignment.recipe, standardTone: next.toneStandard };
+        return { ...next, collection: { ...next.collection, [next.selectedCode]: value } };
+      } });
+    },
     initialEditing.current,
     editingHistory<MaterialEditing>,
   );
-  const { assignment, toneStandard, baseline, selectedCode } = history.current;
+  const { assignment, toneStandard, baseline, selectedCode, collection, backup } = history.current;
+  const reviewing = threeUp && compare && !wipe && !focusPreview;
+  const imported = reviewPack[selectedCode];
   const selectedWinc = WINC_FINISHES.find(finish => finish.id === selectedCode);
   const selectedChart = calibrationCatalogue.find(finish => finish.code === selectedCode);
   const selected = selectedWinc
@@ -146,7 +175,8 @@ export default function MaterialCalibration() {
   const representative = !!selectedWinc || !!REPRESENTATIVE_PRESETS[selectedCode];
   const limitations = selectedWinc ? wincRecipeLimitations(selectedWinc) : calibrationLimitations(selectedChart!);
   const { recipe } = assignment;
-  const product = useCalibrationProduct(shape==="product", selectedProduct, artwork ? recipe.smoothingAngle ?? 0 : 0);
+  const originalAngle = defaults[selectedCode]?.recipe.smoothingAngle ?? 0;
+  const product = useCalibrationProduct(shape==="product", selectedProduct, artwork ? recipe.smoothingAngle ?? originalAngle : 0);
   const sizeMm = shape === "coupon" ? couponSize
     : shape === "cylinder" ? cylinderDiameter : product.sample?.sizeMm ?? 30;
   const parts = useCalibrationParts(shape, sizeMm, product.sample?.parts);
@@ -169,7 +199,7 @@ export default function MaterialCalibration() {
   const [lightIntensity, setLightIntensity] = useState(350);
   const [environmentStrength, setEnvironmentStrength] = useState(1);
   const [exposure, setExposure] = useState(TONE_MAPPING_EXPOSURE);
-  const [controlMode, setControlMode] = useState<"design" | "simple" | "advanced">("design");
+  const [controlMode, setControlMode] = useState<"design" | "advanced">("design");
   const [reference, setReference] = useState<ReferenceAsset | null>(null);
   const referencesByFinish = useRef(new Map<string, { reference: ReferenceAsset; savedReferenceId: string }>());
   const previousReferenceFinish = useRef<string | null>(null);
@@ -199,14 +229,14 @@ export default function MaterialCalibration() {
     if (!selectedWinc) return;
     try {
       saveLastSelectedWincFinish(selectedWinc.id);
-      const releaseRecipe = approvedRecipe(selectedWinc.id);
-      if (JSON.stringify(recipe) === JSON.stringify(releaseRecipe) && toneStandard === releaseRecipe.tone) clearWincCalibrationProfile(selectedWinc.id);
-      else saveWincCalibrationProfileWithStandardTone(selectedWinc.id, recipe, toneStandard);
+      const custom = Object.fromEntries(Object.entries(collection).filter(([key, entry]) =>
+        JSON.stringify(entry) !== JSON.stringify(defaults[key])));
+      localStorage.setItem(WINC_CALIBRATION_PROFILE_STORAGE_KEY, writeSet(custom));
       setProfileSaveError("");
     } catch {
       setProfileSaveError("Could not save this finish adjustment in this browser.");
     }
-  }, [selectedWinc, recipe, toneStandard]);
+  }, [selectedWinc, collection]);
 
   useEffect(() => {
     let active = true;
@@ -325,15 +355,32 @@ export default function MaterialCalibration() {
     const finish = calibrationCatalogue.find(item => item.code === code);
     if (!wincFinish && !preset && !finish) return;
     const ownerStartingAssignment = wincFinish ? wincFinishAssignment(wincFinish) : undefined;
-    const savedRecipe = wincFinish ? loadWincCalibrationProfile(wincFinish.id) ?? approvedRecipe(wincFinish.id) : undefined;
+    const savedRecipe = wincFinish ? collection[wincFinish.id].recipe : undefined;
     const next = ownerStartingAssignment
       ? savedRecipe ? applyCustom(ownerStartingAssignment, savedRecipe) : ownerStartingAssignment
       : preset ?? calibrationStarter(finish!);
     const validated = materialAssignmentSchema.parse(next);
     const nextToneStandard = wincFinish
-      ? loadWincCalibrationStandardTone(wincFinish.id) ?? savedRecipe?.tone ?? validated.recipe.tone
+      ? collection[wincFinish.id].standardTone
       : validated.recipe.tone;
     dispatch({ type: "edit", update: current => ({ ...current, selectedCode: code, assignment: validated, toneStandard: nextToneStandard }) });
+  }
+  function applySet(restore = false) {
+    const next = restore ? backup : reviewPack;
+    if (!next?.[selectedCode]) return;
+    dispatch({type:"edit", update: current => ({
+      ...current, collection: next, backup: restore ? undefined : current.collection,
+      assignment: applyCustom(current.assignment, next[current.selectedCode].recipe),
+      toneStandard: next[current.selectedCode].standardTone,
+    })});
+  }
+  function exportSet() {
+    const url = URL.createObjectURL(new Blob([writeSet(collection)], {type:"application/json"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "WINC-10-Lab.json";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   function resetRecipe() {
     const wincFinish = WINC_FINISHES.find(item => item.id === selectedCode);
@@ -343,15 +390,16 @@ export default function MaterialCalibration() {
   }
 
   function saveBaseline() {
+    setThreeUp(false);
     setWipe(false);
-    dispatch({ type: "edit", update: current => ({ ...current, baseline: { assignment: current.assignment, selectedCode: current.selectedCode } }) });
+    dispatch({ type: "edit", update: current => ({ ...current, baseline: { assignment: current.assignment, selectedCode: current.selectedCode, toneStandard: current.toneStandard } }) });
     setCompare(true);
   }
   function restoreBaseline() {
     dispatch({ type: "edit", update: current => {
       if (!current.baseline) return current;
       const saved = current.baseline;
-      return { ...current, assignment: saved.assignment, selectedCode: saved.selectedCode };
+      return { ...current, assignment: saved.assignment, selectedCode: saved.selectedCode, toneStandard: saved.toneStandard };
     } });
   }
 
@@ -359,6 +407,14 @@ export default function MaterialCalibration() {
     dispatch({ type: "edit", update: (current) => current.baseline ? { ...current, baseline: null } : current });
   }
 
+  function preset(light: Light, angle: number, elevation: number, intensity: number, strength: number) {
+    setLighting(light);
+    setLightAngle(angle);
+    setLightElevation(elevation);
+    setLightIntensity(intensity);
+    setEnvironmentStrength(strength);
+    setExposure(TONE_MAPPING_EXPOSURE);
+  }
   function resetInspectionConditions() {
     setLighting("balanced");
     setLightAngle(DEFAULT_LIGHT_AZIMUTH);
@@ -546,6 +602,18 @@ export default function MaterialCalibration() {
   const sampleNumber = (code: string) => String(finishNames.indexOf(code)+1).padStart(2,"0");
   const previewNumber = selectedWinc ? sampleNumber(selectedWinc.id) : "07";
   const matches = WINC_FINISHES.filter(f => `${f.id} ${f.name}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const swatches = useLabSwatches(selectedCode, collection,
+    JSON.stringify([shape, sizeMm, shape === "product" && selectedProduct?.id, lighting, lightAngle, lightElevation,
+      lightIntensity, environmentStrength, exposure, camera, rendererB, recipe.smoothingAngle]));
+  const previous = imported?.recipe ?? (baseline?.selectedCode === selectedCode ? baseline.assignment.recipe : original);
+  const previousTitle = imported ? "Imported" : baseline?.selectedCode === selectedCode ? "Saved A" : "Live C";
+  function status(id: string) {
+    const active = JSON.stringify(collection[id].recipe);
+    if (reviewPack[id] && active === JSON.stringify(reviewPack[id].recipe)) return "Applied";
+    if (active !== JSON.stringify(defaults[id].recipe)) return "Modified";
+    return reviewPack[id] ? "Ready" : "Live C";
+  }
+  const applied = finishNames.filter(id => status(id) === "Applied").length;
   return <main className={`fl-shell${focusPreview ? " fl-preview-focus" : ""}`}>
     <header className="fl-header">
       {import.meta.env.PROD && <a href="/admin/finishes" className="text-xs underline">← CMS</a>}
@@ -563,7 +631,7 @@ export default function MaterialCalibration() {
     {focusPreview && <button className="fl-focus-exit" type="button" data-testid="focus-preview-exit" onClick={toggleFocusPreview}>Exit focus · Esc</button>}
     <div className="fl-workspace">
       <aside className="fl-library" aria-label="Finish library">
-        <h2>Finishes <span>C previews · {matches.length}</span></h2>
+        <h2>Finishes <span>{matches.length} profiles</span></h2>
         <label className="fl-search">
           <Search size={15} aria-hidden="true" />
           <input type="search" aria-label="Search finishes" placeholder="Search finishes" value={query} onChange={e => setQuery(e.target.value)} />
@@ -573,44 +641,45 @@ export default function MaterialCalibration() {
           {matches.map(f =>
             <button key={f.id} type="button" data-testid="calibration-finish" data-code={f.id}
               aria-pressed={f.id === selectedCode} className={f.id === selectedCode ? "fl-active" : ""} onClick={() => selectPreset(f.id)}>
-              <SurfaceImage className="fl-swatch" id={selectedProduct && artwork && shape==="product" ? selectedProduct.item_code.slice(1) : ""} code={sampleNumber(f.id)} />
-              <span title={f.hex}><strong>{f.name}</strong>{reviewPack[f.id] && <small>Loaded</small>}</span>
+              {swatches.images[f.id]
+                ? <img className="fl-swatch" alt="" src={swatches.images[f.id]} />
+                : <SurfaceImage className="fl-swatch" id={selectedProduct && artwork && shape==="product" ? selectedProduct.item_code.slice(1) : ""} code={sampleNumber(f.id)} />}
+              <span title={f.hex}><strong>{f.name}</strong><small>{status(f.id)}</small></span>
               {f.id === selectedCode && <Check size={15} aria-hidden="true" />}
             </button>)}
         </div>
-        <details className="fl-profiles">
-          <summary>Review profiles</summary>
-          <p>Import a WINC JSON file. Choose a finish to apply its settings.</p>
-          <input type="file" aria-label="Open review profiles" accept=".json" className="w-full my-2" onChange={async event => {
+        <div className="fl-profiles">
+          <div className="fl-pack-actions">
+            <button type="button" onClick={() => document.getElementById("lab-import")?.click()}>Import</button>
+            <button type="button" onClick={exportSet}>Export 10</button>
+          </div>
+          <input id="lab-import" hidden type="file" aria-label="Open review profiles" accept=".json" onChange={async event => {
             const file = event.currentTarget.files?.[0];
             if (!file) return;
             event.currentTarget.value = "";
+            const serial = ++importSerial.current;
             setReviewPack({});
+            setPackName("");
+            setPackError("");
             try {
-              const profiles = parseWincCalibrationProfiles(file.size <= 100000 ? await file.text() : null);
-              for (const finish of WINC_FINISHES) {
-                const start = wincFinishAssignment(finish).recipe;
-                const next = profiles[finish.id];
-                if (!next || JSON.stringify(start.conductorF0) !== JSON.stringify(next.conductorF0)
-                  || start.metalness !== next.metalness) throw new Error();
-              }
-              setReviewPack(profiles);
-              setPackError("");
+              const text = file.size <= 100000 ? await file.text() : null;
+              if (serial !== importSerial.current) return;
+              setReviewPack(readSet(text, defaults, true));
+              setPackName(file.name);
             } catch {
-              setPackError("Choose a valid set of ten WINC profiles under 100 KB.");
+              if (serial === importSerial.current) setPackError("Choose a valid set of ten WINC profiles under 100 KB.");
             }
           }} />
           {packError && <p role="alert">{packError}</p>}
-          {selectedWinc && reviewPack[selectedCode] && <>
-            <p>Apply saves this finish in this browser. Undo restores the previous settings.</p>
-            <button className="border p-2" type="button" onClick={() => {
-              const next = reviewPack[selectedCode]!;
-              dispatch({ type: "edit", update: current => ({
-                ...current, assignment: applyCustom(current.assignment, next), toneStandard: next.tone,
-              }) });
-            }}>Apply to {selectedWinc.name}</button>
-          </>}
-        </details>
+          {imported && <><p role="status" title={packName}>{packName} · {applied}/10 applied</p>
+            <div className="fl-pack-actions">
+              <button type="button" title={selected.name} onClick={() => dispatch({ type: "edit", update: current => ({
+                ...current, assignment: applyCustom(current.assignment, imported.recipe), toneStandard: imported.standardTone,
+              }) })}>Apply one</button>
+              <button type="button" className="fl-primary" disabled={applied === 10} onClick={() => applySet()}>Apply all</button>
+            </div></>}
+          {backup && <button type="button" className="fl-revert" onClick={() => applySet(true)}>Restore previous set</button>}
+        </div>
       </aside>
       <section aria-label="A/B comparison" className="fl-stage">
         <div className="fl-stage-bar">
@@ -655,6 +724,11 @@ export default function MaterialCalibration() {
             {selectedProduct && product.sample && <p className="text-xs text-muted-foreground" data-testid="calibration-product-loaded">{artwork ? "Preview" : "Extent"} · {product.sample.sizeMm.toFixed(2)} mm</p>}
           </div>}
         </div>
+        {shape==="product" && artwork && <label className="fl-smooth">Surface smoothing
+          <select aria-label="Surface smoothing" value={recipe.smoothingAngle ?? originalAngle} onChange={e=>setParameter("smoothingAngle",Number(e.target.value))}>
+            {[0,10,15,20,25,30,35,40,45].map(n=><option key={n} value={n}>{n?n+"°":"Off"}</option>)}
+          </select>
+        </label>}
         <details className="fl-setup">
           <summary><SlidersHorizontal size={14} aria-hidden="true"/> Light &amp; camera <ChevronDown size={14} aria-hidden="true"/></summary>
           <div className="fl-settings">
@@ -679,36 +753,50 @@ export default function MaterialCalibration() {
               {item.item_code}
             </button>)}
         </div>}
+        <div className="fl-presets" role="group" aria-label="Designer lighting">
+          <Sun size={15}/>
+          <button aria-pressed={lighting==="balanced"} onClick={resetInspectionConditions}>Neutral</button>
+          <button aria-pressed={lighting==="direction" && lightAngle===45} onClick={() => preset("direction", 45, 68, 180, 0.88)}>Softbox</button>
+          <button aria-pressed={lighting==="inspection" && lightAngle===165} onClick={() => preset("inspection", 165, 19, 560, 0.8)}>Raking light</button>
+          <button aria-pressed={lighting==="direction" && lightAngle===320} onClick={() => preset("direction", 320, 42, 290, 1)}>Edge light</button>
+        </div>
         <div className="fl-view-actions">
-          {reference && <button type="button" aria-pressed={showReference} onClick={()=>setShowReference(!showReference)}>
+          <button type="button" aria-pressed={reviewing} onClick={() => {
+            if (!reference) loadCuratedReference();
+            setWipe(false);
+            setCompare(!reviewing);
+            setShowReference(!reviewing);
+            setThreeUp(!reviewing);
+          }}>Three views</button>
+          {reference && <button type="button" aria-pressed={showReference} onClick={()=>{setThreeUp(false);setShowReference(!showReference)}}>
             <Images size={15} /> Reference
           </button>}
           {original && <button type="button" data-testid="lab-wipe" aria-pressed={splitView} onClick={() => {
-            setCompare(!splitView); setWipe(!splitView);
+            setThreeUp(false); setCompare(!splitView); setWipe(!splitView);
           }}>{splitView ? "Exit split" : "Compare with C"}</button>}
-          <button type="button" aria-pressed={compare && !splitView} onClick={() => { setWipe(false); setCompare(!compare || splitView); }}><SplitSquareHorizontal size={15} aria-hidden="true"/>{compare && !splitView ? "Exit A/B" : "Compare A/B"}</button>
+          <button type="button" aria-pressed={compare && !splitView && !reviewing} onClick={() => { setThreeUp(false); setWipe(false); setCompare(reviewing || !compare || splitView); }}><SplitSquareHorizontal size={15} aria-hidden="true"/>{compare && !splitView && !reviewing ? "Exit A/B" : "Compare A/B"}</button>
           <button type="button" data-testid="focus-preview-toggle" aria-pressed={focusPreview} onClick={toggleFocusPreview}><Focus size={15} aria-hidden="true"/> Focus preview</button>
           <button type="button" onClick={resetCamera}>Reset camera</button>
           <button type="button" onClick={() => setCamera(cameraFromAngles(camera, 0, 0))}>Front view</button>
         </div>
-        <div className={`fl-display-grid ${reference && showReference ? "fl-has-reference" : ""}`} data-testid="calibration-display-grid">
+        <div className={`fl-display-grid ${reviewing ? "fl-triple" : ""} ${reference && showReference ? "fl-has-reference" : ""}`} data-testid="calibration-display-grid">
           <div className={`fl-views ${splitView ? "fl-wipe" : compare ? "fl-compare" : ""}`}>
             {compare && <div className="fl-view" style={splitView ? { clipPath: `inset(0 ${100-divider}% 0 0)` } : undefined}>
-              <label className="block text-sm">View A
+              <label className="block text-sm">{reviewing ? previousTitle : "View A"}
                 <select aria-label="View A" className={FIELD_CLASS} value={effectiveRendererA}
                   disabled={viewARenderers.length === 1}
                   onChange={(e) => setRendererA(e.target.value as Renderer)}>
                   {viewARenderers.map(renderer => <option key={renderer} value={renderer}>{RENDERER_LABELS[renderer]}</option>)}
                 </select>
               </label>
-              <CalibrationViewport {...viewportProps} side="A" renderer={splitView ? "shared" : effectiveRendererA} recipe={splitView && original ? original : assignmentA.recipe} />
+              <CalibrationViewport {...viewportProps} side="A" renderer={splitView || reviewing ? "shared" : effectiveRendererA} recipe={reviewing && previous ? previous : splitView && original ? original : assignmentA.recipe} />
             </div>}
             <div className="fl-view">
-              <label className="block text-sm">View B
+              <label className="block text-sm">{reviewing ? "Current" : "View B"}
                 <select aria-label="View B" className={FIELD_CLASS} value={effectiveRenderer(rendererB)}
                   onChange={(e) => setRendererB(e.target.value as Renderer)}>{options}</select>
               </label>
-              <CalibrationViewport {...viewportProps} side="B" renderer={splitView ? "shared" : effectiveRenderer(rendererB)} recipe={recipe} />
+              <CalibrationViewport {...viewportProps} swatches={{...swatches, active:selectedCode}} side="B" renderer={splitView || reviewing ? "shared" : effectiveRenderer(rendererB)} recipe={recipe} />
             </div>
             {splitView && <div className="fl-divider">
               <span>Original C</span><span>Current</span>
@@ -719,10 +807,12 @@ export default function MaterialCalibration() {
           {reference && showReference && <aside className="fl-reference-pane" data-testid="calibration-reference-pane">
             <div className="flex items-start justify-between gap-2">
               <div><h3 className="text-sm font-semibold">Reference image</h3><p className="text-xs text-muted-foreground">{reference.label}</p></div>
-              <button type="button" aria-label="Remove reference image" onClick={removeReference}>Remove</button>
+              <button type="button" aria-label="Remove reference image" onClick={() => {setThreeUp(false);removeReference()}}>Remove</button>
             </div>
             <div className="fl-reference-image-wrap">
-              {referenceImageFailed ? <p role="alert">Could not load this image. Check the direct image URL or upload the image file.</p>
+              {referenceImageFailed ? <label role="alert">Reference unavailable. Choose a local image.
+                <input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const file=e.target.files?.[0];if(file)handleLocalReference(file)}}/>
+              </label>
                 : <img src={reference.imageUrl} alt={`${reference.label} · third-party digital appearance reference`} onError={() => setReferenceImageFailed(true)} />}
             </div>
             <span className="fl-reference-disclaimer">
@@ -810,14 +900,8 @@ export default function MaterialCalibration() {
         </div>
         <div className="fl-control-mode" role="group" aria-label="Material control level">
           <button type="button" aria-pressed={controlMode === "design"} onClick={() => setControlMode("design")}>Design</button>
-          <button type="button" aria-pressed={controlMode === "simple"} onClick={() => setControlMode("simple")}>Simple</button>
           <button type="button" aria-pressed={controlMode === "advanced"} onClick={() => setControlMode("advanced")}>Advanced</button>
         </div>
-        {controlMode !== "design" && shape==="product" && artwork && <label className="fl-choice">Surface smoothing
-          <select aria-label="Surface smoothing" value={recipe.smoothingAngle ?? 0} onChange={e=>setParameter("smoothingAngle",Number(e.target.value))}>
-            {[0,10,15,20,25,30,35,40,45].map(n=><option key={n} value={n}>{n?n+"°":"Off"}</option>)}
-          </select>
-        </label>}
         {controlMode === "design" ? <div key={selectedCode} className="fl-design" data-testid="design-controls">
           <section>
             <h3>Light &amp; reflection</h3>
@@ -840,33 +924,6 @@ export default function MaterialCalibration() {
           </section>}
           <section>
             <h3>{radial ? "Radial brushing" : controlRecipe.brushMode === "linear" ? "Linear brushing" : "Texture"}</h3>
-            {designControl("grooveDepth", "Depth (mm)")}
-            {designControl("groovePitch", "Spacing (mm)")}
-            {designControl("grainStrength", "Grain")}
-            {designControl("microRoughness", "Micro roughness")}
-          </section>
-          <section>
-            <h3>Colour</h3>
-            <CalibrationColourControl label={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
-          </section>
-        </div> : controlMode === "simple" ? <div className="fl-simple-controls" data-testid="simple-material-controls">
-          <CalibrationColourControl label={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
-          <div className="space-y-1" role="group" aria-label="Quick tone options" data-testid="quick-tone-options">
-            <div className="flex items-center justify-between text-sm"><span>Brightness tone</span><span aria-live="polite">{recipe.tone.toFixed(2)}</span></div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {([
-                ["lighter", "Slightly lighter tone", toneChoices.lighter],
-                ["standard", "Standard tone", toneChoices.standard],
-                ["darker", "Slightly darker tone", toneChoices.darker],
-              ] as const).map(([key, label, tone]) => <button key={key} type="button" aria-label={label} aria-pressed={recipe.tone === tone} title={`${label} · ${calibrationTonePreviewHex(recipe.baseColour, recipe.conductorF0, tone)}`} className="flex min-w-0 items-center justify-center gap-1.5 rounded border border-input px-1.5 py-1.5 text-xs aria-pressed:border-primary" onClick={() => setParameter("tone", tone)}>
-                <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/20" style={{ backgroundColor: calibrationTonePreviewHex(recipe.baseColour, recipe.conductorF0, tone) }} />
-                <span>{key === "standard" ? "Standard" : key === "lighter" ? "Lighter" : "Darker"}</span>
-              </button>)}
-            </div>
-            <p className="text-xs text-muted-foreground">Advanced tone edits set the standard for this finish.</p>
-          </div>
-          <NumberControl label="Surface gloss" value={controlRecipe.roughness} min={MATERIAL_PARAMETERS.roughness.min} max={MATERIAL_PARAMETERS.roughness.max} step={MATERIAL_PARAMETERS.roughness.step} onValue={value => setParameter("roughness", value)} />
-          {supportsCalibrationParameter("oxideCoverage", mapping) && <NumberControl label="Oxidation amount" value={controlRecipe.oxideCoverage} min={0} max={1} step={0.01} onValue={value => setParameter("oxideCoverage", value)} />}
           {controlRecipe.oxideCoverage > 0 && (mapping === "planar" || mapping === "radial" || mapping === "cylinder") && <label className="block text-sm">Oxidation look
             <select aria-label="Oxidation look" className={FIELD_CLASS} value={calibrationOxidationLookFor(recipe)} onChange={event => setOxidationLook(event.target.value as CalibrationOxidationLook)}>
               {calibrationOxidationLookFor(recipe) === "custom" && <option value="custom" disabled>Custom settings</option>}
@@ -881,6 +938,31 @@ export default function MaterialCalibration() {
           </label>}
           {unsupportedStoredPlanarBrush && <p className="text-xs text-muted-foreground">This brush mode is inactive on the current geometry.</p>}
 
+            {designControl("grooveDepth", "Depth (mm)")}
+            {designControl("groovePitch", "Spacing (mm)")}
+            {designControl("grainStrength", "Grain")}
+            {designControl("microRoughness", "Micro roughness")}
+          </section>
+          <section>
+            <h3>Colour</h3>
+            <details><summary>Quick tones</summary>
+          <div className="space-y-1" role="group" aria-label="Quick tone options" data-testid="quick-tone-options">
+            <div className="flex items-center justify-between text-sm"><span>Brightness tone</span><span aria-live="polite">{recipe.tone.toFixed(2)}</span></div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([
+                ["lighter", "Slightly lighter tone", toneChoices.lighter],
+                ["standard", "Standard tone", toneChoices.standard],
+                ["darker", "Slightly darker tone", toneChoices.darker],
+              ] as const).map(([key, label, tone]) => <button key={key} type="button" aria-label={label} aria-pressed={recipe.tone === tone} title={`${label} · ${calibrationTonePreviewHex(recipe.baseColour, recipe.conductorF0, tone)}`} className="flex min-w-0 items-center justify-center gap-1.5 rounded border border-input px-1.5 py-1.5 text-xs aria-pressed:border-primary" onClick={() => setParameter("tone", tone)}>
+                <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/20" style={{ backgroundColor: calibrationTonePreviewHex(recipe.baseColour, recipe.conductorF0, tone) }} />
+                <span>{key === "standard" ? "Standard" : key === "lighter" ? "Lighter" : "Darker"}</span>
+              </button>)}
+            </div>
+            <p className="text-xs text-muted-foreground">Advanced tone edits set the standard for this finish.</p>
+          </div>
+            </details>
+            <CalibrationColourControl label={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
+          </section>
         </div> : <>
           <div className="grid grid-cols-2 gap-2">
             <CalibrationColourControl label={recipe.conductorF0 ? "F0 tint · changes metal reflectance" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />

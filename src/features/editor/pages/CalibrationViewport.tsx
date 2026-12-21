@@ -1,3 +1,4 @@
+import type { SwatchRequest, SwatchReceiver } from "./useLabSwatches";
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { DoubleSide, Group, Material, Matrix4, Mesh, Vector2, type BufferGeometry } from "three";
@@ -163,8 +164,63 @@ function EnvironmentReflectionStrength({ strength }: { strength: number }) {
   return null;
 }
 
+interface SwatchQueue {
+  pending: SwatchRequest[];
+  receive: SwatchReceiver;
+  active: string;
+}
+
+// One preview at a time on the shared context. Restore the visible material
+// synchronously, before the browser can present a temporary render.
+function Swatches({ queue, parts, strength, state }: {
+  queue: SwatchQueue; parts: SamplePart[]; strength: number; state: string;
+}) {
+  const { gl, scene, camera } = useThree();
+  const { receive, active } = queue;
+  const item = queue.pending.find(entry => entry.id === active || parts[0]?.relief);
+  const key = item?.key;
+  const next = useRef(item);
+  next.current = item;
+  useEffect(() => {
+    const request = next.current;
+    if (!request) return;
+    const timer = window.setTimeout(() => {
+      const canvas = gl.domElement;
+      if (canvas.dataset.calibrationFrame !== state || gl.getContext().isContextLost()) return;
+      const size = Math.min(canvas.width, canvas.height);
+      if (!size) return;
+      const icon = document.createElement("canvas");
+      icon.width = icon.height = 160;
+      const ctx = icon.getContext("2d");
+      if (!ctx) return;
+      const prior = scene.overrideMaterial;
+      const material = request.id === active ? null : compileMaterial(
+        resolveCalibrationRecipe(request.recipe, "volume"), UNIT_SURFACE, "volume", parts[0].relief);
+      try {
+        if (material) {
+          material.side = DoubleSide;
+          material.envMapIntensity = strength;
+          scene.overrideMaterial = material;
+          gl.render(scene, camera);
+        }
+        ctx.drawImage(canvas, (canvas.width-size)/2, (canvas.height-size)/2, size, size, 0, 0, 160, 160);
+        receive(request, icon.toDataURL("image/webp"));
+      } finally {
+        if (material) {
+          scene.overrideMaterial = prior;
+          material.dispose();
+          gl.render(scene, camera);
+        }
+      }
+    }, request.id === active ? 220 : 450);
+    return () => window.clearTimeout(timer);
+  }, [active, key, scene, camera, gl, parts, receive, state, strength]);
+  return null;
+}
+
 export function CalibrationViewport({ side, renderer, recipe, shape, parts, sizeMm, pose, onCameraChange,
-  lighting, lightAngle, lightElevation, lightIntensity, environmentStrength, exposure, focusResolution, empty }: {
+  lighting, lightAngle, lightElevation, lightIntensity, environmentStrength, exposure, focusResolution, empty, swatches }: {
+  swatches?: SwatchQueue;
   side: "A" | "B";
   renderer: Renderer;
   recipe: MaterialRecipe;
@@ -206,6 +262,7 @@ export function CalibrationViewport({ side, renderer, recipe, shape, parts, size
             {shape === "coupon" && renderer === "editor" ? <EditorCoupon recipe={recipe} sizeMm={sizeMm} /> :
               parts.map((part) => <SamplePartMesh key={part.geometry.uuid} part={part} recipe={recipe} renderer={renderer} effectivePitch={effectivePitch} />)}
             <FrameReport state={state} />
+            {swatches && <Swatches queue={swatches} state={state} parts={parts} strength={environmentStrength} />}
           </Canvas>}
       </div>
     </>

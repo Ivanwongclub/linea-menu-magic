@@ -198,3 +198,63 @@
 .fl-divider span { background:#141517cd; border-radius:6px; padding:5px 9px; font-size:12px; }
 .fl-divider i { position:absolute; top:0; bottom:0; width:1px; background:#fff9; }
 .fl-divider input[type=range] { position:absolute; bottom:16px; left:0; width:100%; pointer-events:auto; cursor:ew-resize; accent-color:var(--fl-accent); }
+
+/* Finish sets and comparison workspace */
+.fl-control-mode,.fl-pack-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px }
+.fl-profiles { flex:none }
+.fl-profiles p { overflow-wrap:anywhere; line-height:1.35 }
+.fl-profiles .fl-primary { background:var(--fl-accent); color:#231810; font-weight:600 }
+.fl-revert { width:100%; margin-top:6px }
+.fl-smooth,.fl-presets { display:flex; align-items:center; gap:6px; color:var(--fl-muted); font-size:12px }
+.fl-smooth select { width:auto }
+.fl-stage .fl-presets { flex-wrap:wrap }
+.fl-presets button { padding:4px 9px; border-radius:18px }
+.fl-stage .fl-view-actions { flex-wrap:wrap }
+.fl-view-actions button:nth-child(3) { margin-left:0 }
+.fl-triple .fl-view>label select { display:none }
+.fl-triple .fl-view>label { color:var(--fl-accent); font-weight:600 }
+.fl-reference-image-wrap label { padding:12px; max-width:100%; overflow:hidden }
+.fl-reference-image-wrap input { display:block; max-width:100% }
+.fl-design summary { font-size:12px; color:var(--fl-accent); cursor:pointer }
+@media(min-width:941px) {
+  .fl-display-grid.fl-triple.fl-has-reference { grid-template-columns:minmax(0,1fr) minmax(0,2fr) }
+  .fl-triple .fl-reference-pane { order:-1; padding:10px; gap:6px }
+  .fl-triple .fl-reference-disclaimer { line-height:1.2 }
+  .fl-library-list .fl-swatch { height:clamp(45px,6.2vh,83px) }
+  .fl-library-list button { padding:4px 2px }
+  .fl-library-list small { font-size:10px; letter-spacing:0 }
+  .fl-stage .fl-view-actions button { padding:6px 8px; font-size:12px }
+  .fl-toolbar { gap:6px }
+  .fl-stage .fl-choice select { width:164px }
+}
+@media(max-width:940px) {
+  .fl-shell:not(.fl-preview-focus) .fl-workspace { display:block }
+  .fl-shell:not(.fl-preview-focus) .fl-stage { display:contents }
+  .fl-stage-bar,.fl-stage>.fl-actions,.fl-stage>.fl-drawer,.fl-view-actions,.fl-presets { margin:8px 12px }
+  .fl-shell:not(.fl-preview-focus) .fl-display-grid { position:sticky; top:0; z-index:4; background:var(--fl-bg); padding:5px 10px }
+  .fl-shell:not(.fl-preview-focus) .fl-view { height:clamp(156px,34dvh,350px) }
+  .fl-canvas { min-height:0 }
+  .fl-display-grid.fl-has-reference { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+  .fl-display-grid.fl-triple.fl-has-reference { grid-template-columns:minmax(0,1fr) minmax(0,2fr) }
+  .fl-triple .fl-reference-pane { order:-1 }
+  .fl-reference-pane { height:clamp(156px,34dvh,350px); padding:6px; overflow:auto }
+  .fl-reference-image-wrap { min-height:90px; height:14dvh }
+  .fl-reference-pane>div:first-child { flex-wrap:wrap }
+  .fl-view>label { padding:6px; flex-wrap:wrap }
+  .fl-view>label select { min-width:0; max-width:100% }
+  .fl-inspector .fl-control-mode { position:static }
+  .fl-film { margin-inline:12px }
+  .fl-smooth { margin-right:auto }
+  .fl-stage .fl-view-actions { display:flex }
+  .fl-triple .fl-reference-disclaimer { font-size:10px }
+}
+@media(max-width:1180px) {
+  .fl-triple .fl-views.fl-compare { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .fl-triple .fl-view { min-width:0 }
+  .fl-triple .fl-view>label { padding:6px; font-size:11px }
+}
+@media(max-width:940px) {
+  .fl-shell:not(.fl-preview-focus) .fl-views.fl-compare { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .fl-workspace .fl-inspector { padding-bottom:35dvh }
+  .fl-shell .fl-library-list { overflow-x:auto; overflow-y:hidden }
+}
