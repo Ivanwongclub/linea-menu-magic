@@ -1,3 +1,4 @@
+import { normalizePartFinishes } from "./partFinishes.ts";
 /**
  * `draft_recipe` v2 (E1 §3.3) — also the anonymous draft's `recipe`.
  * Face frame: viewed from +Z after orientation, origin at the face centre,
@@ -256,6 +257,7 @@ export interface DraftRecipe {
   /** Uniform opacity multiplier for the complete product model; absent means fully opaque. */
   base_opacity?: number;
   /** Independent colour per source mesh index; shared MTLs remain untouched. */
+  part_finishes?: Record<string, string>;
   part_colours?: Record<string, string>;
   /** Targets whose colour the eyedropper, bucket, and sliders must not change. `all` is the whole model. */
   colour_locks?: string[];
@@ -355,6 +357,7 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
   const baseHex = (typeof raw.base_colour_hex === "string" ? normalizeHex(raw.base_colour_hex) : null) ?? colourHex;
   const version = raw.recipe_version;
   const stored = (version === 2 || version === 3) && Array.isArray(raw.layers) ? (raw.layers as Layer[]) : [];
+  const finishes = normalizePartFinishes(raw.part_finishes);
   const paintGroups = normalizePaintGroups(raw.paint_groups, new Set(stored.map(layer => layer.id)));
   return {
     recipe_version: RECIPE_VERSION,
@@ -366,6 +369,7 @@ export function normalizeRecipe(raw: unknown): DraftRecipe {
     colour_id: id(raw.colour_id),
     ...(baseHex ? { base_colour_hex: baseHex } : {}),
     ...(typeof raw.base_opacity === "number" && Number.isFinite(raw.base_opacity) && raw.base_opacity >= 0 && raw.base_opacity < 1 ? { base_opacity: raw.base_opacity } : {}),
+    ...(raw.artwork_key && Object.keys(finishes).length ? { part_finishes: finishes } : {}),
     ...(isRecord(raw.part_colours) ? { part_colours: Object.fromEntries(Object.entries(raw.part_colours).flatMap(([index, value]) => /^(0|[1-9]\d*)$/.test(index) && typeof value === "string" && normalizeHex(value) ? [[index, normalizeHex(value)!]] : [])) } : {}),
     ...(() => { const locks = Array.isArray(raw.colour_locks) ? [...new Set((raw.colour_locks as unknown[]).filter((item): item is string => typeof item === "string" && /^(all|(part|layer|zone|group):[\w-]+)$/.test(item)))].slice(0, 64) : []; return locks.length ? { colour_locks: locks } : {}; })(),
     ...(normalizeGradient(raw.base_gradient) ? { base_gradient: normalizeGradient(raw.base_gradient)! } : {}),

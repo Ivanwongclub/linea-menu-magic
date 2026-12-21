@@ -1,3 +1,4 @@
+import { assignPartFinish, finishTargets } from "../lib/partFinishes.ts";
 import { moveZones } from "../lib/zones.ts";
 import { withZoneDraft, type ZoneDraft } from "../lib/recipe.ts";
 import type { FaceCheck } from "../lib/faceSafety.ts";
@@ -235,6 +236,7 @@ interface EditorState {
   clearVersionContext: () => void;
   /** `ratio` = new variant mm / old variant mm; layers scale with the product (C10). */
   setSizeVariantId: (id: string, ratio?: number) => void;
+  setPartFinish: (key: string, indices: number[], finish: string | null) => void;
   setFinishId: (id: string) => void;
   setColourId: (id: string) => void;
   /** Live colour edit, committed on blur; null restores the material's original colour. */
@@ -556,6 +558,11 @@ export const useEditorStore = create<EditorState>((set) => ({
   clearVersionContext: () => set((s) => editorHistoryFields(applyDocumentDiscrete(history(s), withoutSourceVersion(s.recipe), null))),
   setSizeVariantId: (id, ratio = 1) =>
     set((s) => ({ ...discrete(s, (r) => ({ ...r, size_variant_id: id, layers: scaleLayers(r.layers, ratio) })), zoneDraft: null, zonePicking: false, paintZoneId: null })),
+  setPartFinish: (key, indices, finish) => set(s => {
+    if (s.localModel || s.recipe.artwork_key !== key || s.partsReport?.inspection?.key !== key) return s;
+    const targets = finishTargets(s.recipe, s.partsReport.groups, indices);
+    return discrete(s, r => assignPartFinish(r, targets, finish));
+  }),
   setFinishId: (id) => set((s) => {
     const next = discrete(s, (r) => r.finish_id === id && !(r.artwork_key && (r.base_colour_hex || r.base_colour || r.base_gradient)) && !r.view.original_materials && r.view.model_appearance_mode !== "source" && (!s.localModel || r.view.local_appearance_mode === "finish") ? r : {
       ...r,

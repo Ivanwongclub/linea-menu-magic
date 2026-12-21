@@ -1,3 +1,4 @@
+import { SetFinishes } from "./SetFinishes";
 import { PartSets } from "./PartSets";
 import { readLibrary, toggleFavorite, visibleSets, type PartLibrary } from "../lib/partLibrary";
 import { ComponentReview } from "./ComponentReview";
@@ -208,6 +209,8 @@ export function PartsGroup({
         <PartSets en={language==="en"} {...{scope,changeScope,sets,library,save,label}}
           indices={ungrouped.map(g=>g.index)}
           selected={multiSelection.filter(m=>m.kind==="part").map(m=>Number(m.id)).filter(i=>ungrouped.some(g=>g.index===i))}/>
+        <SetFinishes meshes={inspection.meshes} artwork={inspection.key} en={language==="en"}
+          {...{sets,scope,changeScope}} favorites={library.favorites}/>
         {local.error && <p role="status" className="text-xs text-amber-800">{language==="en"?"Browser storage unavailable. Changes may be temporary.":"未能讀寫瀏覽器資料，變更可能只在本頁生效。"}</p>}
         <div className="flex items-center gap-1 pb-2 text-xs">
           <input type="search" value={query} aria-label={language==="en"?"Search layers":"搜尋圖層"}

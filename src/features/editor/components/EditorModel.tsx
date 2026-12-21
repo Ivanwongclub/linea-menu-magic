@@ -226,6 +226,7 @@ export function EditorModelScene({
   const setHoveredPart = useEditorStore((s) => s.setHoveredPart);
   const select = useEditorStore((s) => s.select);
   const modelAppearanceMode = useEditorStore((s) => s.recipe.view.model_appearance_mode);
+  const partFinishes = useEditorStore(s => primaryParts && !calibration ? s.recipe.part_finishes : undefined);
   const partColours = useEditorStore((s) => primaryParts && !calibration ? s.recipe.part_colours : undefined);
   const baseGradient = useEditorStore(s => calibration ? undefined : s.recipe.base_gradient);
   const partGradients = useEditorStore(s => primaryParts && !calibration ? s.recipe.part_gradients : undefined);
@@ -434,44 +435,56 @@ export function EditorModelScene({
     artworkSurface?.relief.texture.dispose();
     artworkSurface?.geometry.forEach((g,i) => { if(g !== artworkSurface.meshes[i].geometry) g.dispose(); });
   }, [artworkSurface]);
-  const approvedMaterial = useMemo(() => {
-    if (!approvedFinish || !artworkSurface || baseColourHex || baseGradient) return null;
-    if (zoneStyles?.some(z => z.gradient || !z.preserveMaterial || (z.opacity ?? 1) !== 1)) return null;
-    // Some factory sheets have only one side, others mix winding directions.
-    // Show and pick the supplied triangles from either side without rebuilding them.
-    const result = compilePreviewFinish(approvedFinish,artworkSurface.relief);
-    // Keep the calibrated metal underneath solid tints and relief.
-    if (zoneStyles?.length) {
-      const compile = result.onBeforeCompile.bind(result);
-      const key = result.customProgramCacheKey();
-      result.onBeforeCompile = (shader, renderer) => {
-        compile(shader, renderer);
-        zonePatch(shader, zoneStyles);
-      };
-      result.customProgramCacheKey = () => key + "-zones-" + zoneStyles.map(z => z.contour?.points.length ?? 0).join("-");
+  const useBase = !baseColourHex && !baseGradient &&
+      !zoneStyles?.some(z => z.gradient || !z.preserveMaterial || (z.opacity ?? 1) !== 1);
+  const palette = useMemo(() => {
+    const finishes = new Map<string, THREE.Material>();
+    if (!approvedFinish || !artworkSurface) return finishes;
+    const names = new Set(Object.values(partFinishes ?? {}));
+    if (useBase) names.add(approvedFinish);
+    for (const name of names) {
+      // Some factory sheets have only one side, others mix winding directions.
+      // Show and pick the supplied triangles from either side without rebuilding them.
+      const result = compilePreviewFinish(name,artworkSurface.relief);
+      // Keep the calibrated metal underneath solid tints and relief.
+      if (zoneStyles?.length) {
+        const compile = result.onBeforeCompile.bind(result);
+        const key = result.customProgramCacheKey();
+        result.onBeforeCompile = (shader, renderer) => {
+          compile(shader, renderer);
+          zonePatch(shader, zoneStyles);
+        };
+        result.customProgramCacheKey = () => key + "-zones-" + zoneStyles.map(z => z.contour?.points.length ?? 0).join("-");
+      }
+      result.side = THREE.DoubleSide;
+      finishes.set(name,result);
     }
-    result.side = THREE.DoubleSide;
-    return result;
-  }, [approvedFinish,artworkSurface,baseColourHex,baseGradient,zoneStyleKey]);
-  useEffect(() => () => approvedMaterial?.dispose(), [approvedMaterial]);
+    return finishes;
+  }, [approvedFinish,artworkSurface,baseColourHex,baseGradient,zoneStyleKey,partFinishes,useBase]);
+  const materials = useMemo(()=>Array.from(palette.values()), [palette]);
+  const slots = useMemo(()=>new Map(materials.map((m,i)=>[m,i])),[materials]);
+  useEffect(() => () => materials.forEach(m=>m.dispose()), [materials]);
   useLayoutEffect(() => {
-    if (!approvedMaterial || !artworkSurface) return;
+    if (!materials.length || !artworkSurface) return;
     const {meshes,geometry} = artworkSurface;
-    applyModelOpacity(approvedMaterial,baseOpacity);
+    materials.forEach(m=>applyModelOpacity(m,baseOpacity));
+    const original = meshes.map(m=>m.material);
     meshes.forEach((m,i)=>{
       if (partMaterials[i]) return;
+      const selected = palette.get(partFinishes?.[i] ?? (useBase ? approvedFinish : ""));
+      if (!selected) return;
       m.geometry.setAttribute("g1ProductMm",geometry[i].attributes.position);
       m.geometry.setAttribute("g1ProductNormal",geometry[i].attributes.normal);
-      m.material = approvedMaterial;
+      m.material = selected;
     });
     return () => {
-      meshes.forEach(m=>{
-        if (m.material === approvedMaterial) m.material=material;
+      meshes.forEach((m,i)=>{
+        if (!Array.isArray(m.material) && slots.has(m.material)) m.material=original[i];
         m.geometry.deleteAttribute("g1ProductMm");
         m.geometry.deleteAttribute("g1ProductNormal");
       });
     };
-  }, [artworkSurface,approvedMaterial,partMaterials,baseOpacity,material,preserveSource,sourceMaterials]);
+  }, [artworkSurface,approvedFinish,palette,slots,materials,partFinishes,partMaterials,baseOpacity,material,preserveSource,sourceMaterials,useBase]);
   const surfaceMap=useFaceCheck(model, renderedSizeMm, hiddenIndices, layers, !calibration && primaryParts, placement, processingRules,multiFace);
   useLayoutEffect(() => {
     if (!finishPreview || finishPreview.url !== url || calibration || !primaryParts) return;
@@ -950,25 +963,25 @@ export function EditorModelScene({
   const proxy = useRef<THREE.Group>(null);
   useEffect(()=>()=>batches.forEach(b=>b.geometry.dispose()),[batches]);
   useLayoutEffect(()=>{
-    if(!approvedMaterial || !batches.length || !proxy.current || !artworkSurface) return;
+    if(!materials.length || !batches.length || !proxy.current || !artworkSurface) return;
     const {meshes}=artworkSurface;
     const previous = raycaster.layers.mask;
     raycaster.layers.enable(29);
     const selected=new Set(selectedOutlineObjects.filter((o): o is THREE.Mesh=>o instanceof THREE.Mesh));
     batches.forEach((batch,i)=>{
-      visibleRuns(batch,meshes,selected,approvedMaterial);
+      visibleRuns(batch,meshes,selected,slots);
       proxy.current!.children[i].visible=!!batch.geometry.groups.length;
     });
     return ()=>{
       raycaster.layers.mask=previous;
       meshes.forEach(mesh=>mesh.layers.set(0));
     };
-  },[approvedMaterial,artworkSurface,batches,raycaster,selectedOutlineObjects,hiddenIndices,partMaterials]);
+  },[materials,slots,artworkSurface,batches,raycaster,selectedOutlineObjects,hiddenIndices,partMaterials]);
 
   return (
     <>
-      {approvedMaterial && batches.length>0 && <group ref={proxy} position={model.position} dispose={null}>
-        {batches.map(batch=><mesh key={batch.first} geometry={batch.geometry} material={[approvedMaterial]} raycast={()=>{}} />)}
+      {materials.length>0 && batches.length>0 && <group ref={proxy} position={model.position} dispose={null}>
+        {batches.map(batch=><mesh key={batch.first} geometry={batch.geometry} material={materials} raycast={()=>{}} />)}
       </group>}
       <group ref={exportContentRef} name={DESIGN_EXPORT_ROOT_NAME} userData={{ wincycExportContent: true }}>
         <primitive
