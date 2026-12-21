@@ -1147,7 +1147,8 @@ test("unseen multi-part artwork batches only consecutive compatible bake proxies
   const bytes = batchBakeDraws(scene, owned);
   assert.ok(bytes > 0 && bytes <= 16 * 1024 * 1024);
   assert.equal(readbackRows(8192, 0), 1024);
-  assert.equal(readbackRows(4096, bytes), 4096);
+  assert.equal(readbackRows(4096, bytes), 1024);
+  assert.equal(readbackRows(2048, 0), 512);
   assert.ok(readbackRows(8192, bytes) * 8192 * 4 + bytes <= 32 * 1024 * 1024);
   assert.equal(scene.children.length, 7);
   assert.equal(owned.size, 4);

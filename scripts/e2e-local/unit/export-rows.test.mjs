@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dilateRows, waitForDraw } from "../../../src/features/editor/lib/exportRows.ts";
+import { dilateRows, hasAtlasPixels, waitForDraw } from "../../../src/features/editor/lib/exportRows.ts";
 
 // P6 reference. The left and upper neighbours win ties on empty texels.
 function reference(input, n) {
@@ -96,4 +96,24 @@ test("worker round trips preserve halo capacity, including an offset view", asyn
       else delete globalThis[key];
     }
   }
+});
+
+test("atlas content scan covers every byte and never reads outside strip boundaries", () => {
+  for (const length of [0, 1, 7, 8, 9, 15, 16, 17, 32]) {
+    const storage = new Uint32Array(length + 2).fill(0xffffffff);
+    const strip = storage.subarray(1, 1 + length).fill(0);
+    assert.equal(hasAtlasPixels(strip), false);
+    const bytes = new Uint8Array(strip.buffer, strip.byteOffset, strip.byteLength);
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = 128;
+      assert.equal(hasAtlasPixels(strip), true);
+      bytes[i] = 0;
+    }
+  }
+});
+
+test("sparse atlases with a single late texel are not discarded", () => {
+  const pixels = new Uint32Array(1024 * 1024);
+  pixels[pixels.length - 1] = 0x80000000;
+  assert.equal(hasAtlasPixels(pixels), true);
 });

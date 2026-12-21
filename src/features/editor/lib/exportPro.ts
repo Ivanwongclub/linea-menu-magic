@@ -1,5 +1,5 @@
 import { batchBakeDraws, readbackRows } from "./exportDraws.ts";
-import { dilateRows, waitForDraw } from "./exportRows.ts";
+import { dilateRows, hasAtlasPixels, waitForDraw } from "./exportRows.ts";
 import { checkpoint, type ExportJob } from "./exportJob.ts";
 import { pngEncoder } from "./exportPng.ts";
 import { writeProGlb, type BakedImage } from "./exportGlb.ts";
@@ -58,14 +58,14 @@ function openings(root:T.Group) {
 // Render the editor's own material program into UV space before lighting.
 // This retains calibrated finish and zone uniforms without freezing a camera,
 // an HDR reflection or a particular studio exposure into the colour map.
-function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:number, cut:ReturnType<typeof openings>) {
+function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:number, cut:ReturnType<typeof openings>, separate:boolean) {
   const mat=source.clone();
   mat.side=T.DoubleSide;
   mat.transparent=false;
   mat.blending=T.NoBlending;
   mat.depthTest=mat.depthWrite=false;
   mat.stencilWrite=false;
-  mat.customProgramCacheKey=()=>source.uuid+"-export"+Boolean(cut);
+  mat.customProgramCacheKey=()=>source.uuid+"-export"+Boolean(cut)+separate;
   mat.onBeforeCompile=(shader,renderer)=>{
     source.onBeforeCompile(shader,renderer);
     shader.uniforms.exportPass=pass;
@@ -77,13 +77,15 @@ function bakeMaterial(source:T.MeshStandardMaterial, pass:{value:number}, size:n
         "#include <project_vertex>\nwincBakePos=(modelMatrix*vec4(transformed,1.)).xyz;");
       shader.fragmentShader="varying vec3 wincBakePos;uniform sampler2D wincOpening;uniform vec4 wincBounds;uniform float wincFloor;\n"+shader.fragmentShader;
     }
-    shader.vertexShader="attribute vec3 exportUV; varying vec3 tile;\n"+shader.vertexShader.replace(/}\s*$/, `
-      if(exportUV.z==0.) {
+    const input=separate ? "attribute vec2 exportUV; attribute float exportSide;" : "attribute vec3 exportUV;";
+    const width=separate ? "exportSide" : "exportUV.z";
+    shader.vertexShader=input+" varying vec3 tile;\n"+shader.vertexShader.replace(/}\s*$/, `
+      if(${width}==0.) {
         tile=vec3(0.,0.,1.);
         gl_Position=vec4(exportUV.xy*2.-1.,0.,1.);
         return;
       }
-      float width=exportUV.z;
+      float width=${width};
       float pad=width>=8. ? 1.5 : 0.5;
       vec2 corner=vec2(gl_VertexID % 3 == 1 ? 1. : 0.,gl_VertexID % 3 == 2 ? 1. : 0.);
       vec2 origin=exportUV.xy*${size}. - pad - corner*(width-2.*pad);
@@ -167,22 +169,32 @@ async function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{di
       console.error(gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs),gl.getProgramInfoLog(program));
       throw new Error("Surface bake failed. Please use standard GLB.");
     };
+    // Under high atlas pressure, reuse the original float UV pairs and
+    // store only the integral tile side (0 or powers of two up to 1024).
+    // Keep tiny draws float-only so they remain eligible for batching.
+    const separate=size===8192 && (items.length>=512 || planar.length*36>256*1024*1024);
     let triangle=0;
     for(const [i,{mesh,source,geometry}] of items.entries()){
       const uv=islands[i];
-      const attr=new Float32Array(uv.length*1.5);
+      const attr=separate
+        ? (uv.length>768 ? new Uint16Array(uv.length/2) : new Float32Array(uv.length/2))
+        : new Float32Array(uv.length*1.5);
       for(let j=0,k=0;j<uv.length;j+=6) {
         if (triangle && triangle%500000===0) await checkpoint(job,"layout",20+5*triangle/planar.length);
         const extent=Math.round((uv[j+2]-uv[j])*size);
         const side=planar[triangle++] ? 0 : extent+(extent>=5?3:1);
         for(let n=0;n<6;n+=2) {
-          attr[k++]=uv[j+n]; attr[k++]=uv[j+n+1]; attr[k++]=side;
+          if(!separate) { attr[k++]=uv[j+n]; attr[k++]=uv[j+n+1]; }
+          attr[k++]=side;
         }
       }
-      geometry.setAttribute("exportUV",new T.BufferAttribute(attr,3));
+      if(separate) {
+        geometry.setAttribute("exportUV",new T.BufferAttribute(uv,2));
+        geometry.setAttribute("exportSide",new T.BufferAttribute(attr,1));
+      } else geometry.setAttribute("exportUV",new T.BufferAttribute(attr,3));
       let mat=mats.get(source);
       if(!mat) {
-        mat=bakeMaterial(source,pass,size,typeof mesh.userData[EXPORT_PART_ID_USER_DATA_KEY]==="number"?cut:null);
+        mat=bakeMaterial(source,pass,size,typeof mesh.userData[EXPORT_PART_ID_USER_DATA_KEY]==="number"?cut:null,separate);
         mats.set(source,mat);
         owned.add(mat);
       }
@@ -216,8 +228,9 @@ async function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{di
         const bytes=new Uint8Array(buffer,0,stride*(last-first));
         renderer.readRenderTargetPixels(target,0,first,size,last-first,bytes);
         if(gl.isContextLost()) throw new Error("GPU bake failed. Export smaller selections.");
-        nonempty ||= bytes.some(v=>v!==0);
-        if(pad) dilateRows(new Uint32Array(buffer,0,bytes.length/4),size,first,size);
+        const words=new Uint32Array(buffer,0,bytes.length/4);
+        nonempty ||= hasAtlasPixels(words);
+        if(pad) dilateRows(words,size,first,size);
         const pixels=new Uint8ClampedArray(buffer,stride*(y-first),stride*rows);
         const final=y+rows===size;
         if(final) await checkpoint(job,"finish",25+52*(channel+.5)/channels);
@@ -235,7 +248,7 @@ async function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{di
         }
         // The final readback has no consumer for the returned buffer.
         // Let GLTFExporter scan geometry while the worker compresses it.
-        if(final && channel+1===channels) {
+        if(final && channel+1===channels && !separate) {
           const pending=encoding.then(result=>{
             if(!result.blob) throw new Error("Incomplete texture");
             return result.blob;
@@ -264,6 +277,8 @@ async function bake(items:Item[], cut:ReturnType<typeof openings>, owned:Set<{di
     }
     const maps:T.DataTexture[]=[];
     for(let channel=0;channel<channels;channel++) maps.push(await read(channel));
+    // Free the 8K encoding canvas before building the GLB in this path.
+    if(separate) encoder.dispose();
     const [base,orm,normal,direction]=maps;
     const outputs=new Map<T.Material,T.MeshStandardMaterial>();
     items.forEach(({mesh,source,geometry},i)=>{
@@ -326,6 +341,7 @@ export async function exportPro(root:T.Group,selection?:readonly DesignExportSel
     for(const {geometry} of items) {
       geometry.dispose();
       geometry.deleteAttribute("exportUV");
+      geometry.deleteAttribute("exportSide");
       owned.delete(geometry);
     }
     items.length=0;

@@ -49,3 +49,15 @@ export async function waitForDraw(gl: WebGLRenderingContext | WebGL2RenderingCon
     gl.deleteSync(fence);
   }
 }
+
+// Some atlases begin with millions of transparent pixels. Avoid a JS
+// callback per byte. OR preserves every bit, even alpha-only texels.
+export function hasAtlasPixels(pixels: Uint32Array) {
+  let i = 0;
+  for (; i + 7 < pixels.length; i += 8) {
+    if (pixels[i] | pixels[i + 1] | pixels[i + 2] | pixels[i + 3] |
+        pixels[i + 4] | pixels[i + 5] | pixels[i + 6] | pixels[i + 7]) return true;
+  }
+  for (; i < pixels.length; i++) if (pixels[i]) return true;
+  return false;
+}

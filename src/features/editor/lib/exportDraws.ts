@@ -64,6 +64,8 @@ export function batchBakeDraws(
 // Share a 32 MiB working allowance between 8K readback and draw batches.
 // Two halo rows are additional. Powers of two divide the atlas exactly.
 export function readbackRows(size: number, batchBytes: number) {
-  if (size < 8192) return size;
+  // For 2K/4K maps keep the staging array to a quarter of the atlas.
+  // The worker still emits the original full-resolution PNG.
+  if (size < 8192) return size / 4;
   return batchBytes ? 512 : 1024;
 }
