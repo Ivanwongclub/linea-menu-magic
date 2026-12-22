@@ -1,3 +1,5 @@
+import { emptyRecipe } from "../lib/recipe";
+import { structureSets } from "../lib/structureSets";
 import { focusPart, useCanvasParts } from "../store/canvasParts";
 import { SetFinishes } from "./SetFinishes";
 import { PartSets } from "./PartSets";
@@ -60,6 +62,15 @@ export function PartsGroup({
   const inspection = display && !preview ? report?.inspection : undefined;
   const finish = useEditorStore(s => s.recipe.finish_id);
   const meshes = inspection?.meshes;
+  const recipe=useEditorStore(s=>s.recipe);
+  // Text drags update the recipe every frame. Do not regroup thousands of
+  // source meshes when only independent branding layers have changed.
+  const {artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones}=recipe;
+  const paintLayers=paint_groups?.length?recipe.layers:undefined;
+  const structure=useMemo(()=>meshes?structureSets(meshes,{
+    ...emptyRecipe(),artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones,layers:paintLayers??[],
+  },inspection?.rules):[],[meshes,inspection?.rules,artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones,paintLayers]);
+  const [raw,showRaw]=useState(false);
   const clusters = useMemo(() => meshes ? componentGroups(meshes) : [], [meshes]);
   const [local,setLocal] = useState(()=>{
     try {
@@ -111,6 +122,8 @@ export function PartsGroup({
   const allowed = scoped && new Set(scoped);
   const groups = inspection ? ungrouped.filter(g => (!allowed || allowed.has(g.index)) &&
     (!term || (/^#?\d+$/.test(term) ? String(g.index+1) === term.replace(/^#/, "") : label(g.index).toLowerCase().includes(term)))) : ungrouped;
+  const compact=structure.length>0 && !raw && !scope && !term;
+  const selectedParts=new Set(multiSelection.flatMap(m=>m.kind==="part"?[Number(m.id)]:[]));
   const selectedId = multiSelection.find(item=>item.kind==="part")?.id;
   const focusIndex = groups.length === 1 ? groups[0].index : groups.find(g=>String(g.index)===selectedId)?.index;
   function focusLayer() {
@@ -131,6 +144,7 @@ export function PartsGroup({
   const reveal = useCanvasParts(s=>s.reveal);
   useEffect(()=>{
     if (!inspection || !reveal) return;
+    if (compact) { showRaw(true); return; }
     if (!open) { onToggle(); return; }
     const position=groups.findIndex(g=>g.index===reveal.index);
     if (position<0 && ungrouped.some(g=>g.index===reveal.index)) {
@@ -146,7 +160,7 @@ export function PartsGroup({
       if (y<0 || y+DOCK_ROW_PX>box.clientHeight) box.scrollTop+=y-(box.clientHeight-DOCK_ROW_PX)/2;
     }
     useCanvasParts.setState({reveal:null});
-  },[inspection,reveal,open,groups,ungrouped,onToggle,scrollerRef]);
+  },[compact,inspection,reveal,open,groups,ungrouped,onToggle,scrollerRef]);
 
   // The list's place in the dock's scroll box, remeasured as it moves. Read
   // from rects rather than offsets: the rows sit several boxes deep in the
@@ -178,14 +192,14 @@ export function PartsGroup({
     };
     // `window_` is deliberately not a dependency: measuring sets it, and
     // re-subscribing on every scroll tick would be the same listener again.
-  }, [open, groups.length, scrollerRef, scope, query]);
+  }, [open, groups.length, scrollerRef, scope, query, compact]);
 
   return (
     <DockSection
       testId="parts-group"
       toggleTestId="parts-toggle"
       title={t(grouped.size ? "editor.groups.ungroupedParts" : "editor.parts.title")}
-      count={groups.length + (markedGroupIndices.length > 0 ? 1 : 0)}
+      count={compact?structure.length:groups.length + (markedGroupIndices.length > 0 ? 1 : 0)}
       open={open}
       onToggle={onToggle}
       summary={(!display || hiddenCount>0) && (
@@ -221,7 +235,7 @@ export function PartsGroup({
           if(isolatedPart!=null && isolatedPart!==index) isolatePart(isolatedPart);
           tool.setEditorTool("select");
           select({kind:"part",id:String(index)});
-          setScope("");
+          showRaw(true);setScope("");
           setQuery("");
           const row=ungrouped.findIndex(g=>g.index===index);
           const scroller=scrollerRef.current;
@@ -247,7 +261,23 @@ export function PartsGroup({
           </button>}
         </div>
       </div>}
-      <ul
+      {!!structure.length && !term && !scope && <div className="space-y-1 py-1" data-testid="structure-sets">
+        <button type="button" className="w-full rounded border bg-teal-50 p-2 text-xs text-teal-950" data-testid="toggle-source" onClick={()=>showRaw(!raw)}>
+          {language==="en"?"Structure":"結構"} {structure.length} · {language==="en"?"Source":"原件"} {meshes?.length} · {raw?(language==="en"?"Group":"分組"):(language==="en"?"Expand":"展開")}
+        </button>
+        {compact&&structure.map(({indices,column,row,scoped},i)=>{
+          const members=indices.filter(n=>available.has(n));
+          const en=language==="en";
+          const position=(en?["Upper ","","Lower "]:["上","","下"])[row]+(en?["left","centre","right"]:["左","中","右"])[column];
+          return <button type="button" key={indices[0]} disabled={!members.length} data-testid="structure-set"
+            className="flex w-full items-center justify-between rounded border px-2 py-1.5 text-xs hover:bg-teal-50 aria-pressed:bg-teal-100"
+            aria-pressed={!!members.length&&members.every(n=>selectedParts.has(n))}
+            onClick={()=>{useEditorStore.getState().setEditorTool("select");select(null);selectRange(members.map(n=>({kind:"part",id:String(n)})))}}>
+            <span>{i+1} · {position} {scoped?(en?"· Process":"· 加工區"):""}</span><span>× {members.length}</span>
+          </button>;
+        })}
+      </div>}
+      <ul hidden={compact}
         ref={list}
         className="border-t border-border"
         data-testid="parts-list"
@@ -256,7 +286,7 @@ export function PartsGroup({
         data-window={`${window_.start}-${window_.end}`}
       >
         {window_.padTopPx > 0 && <li aria-hidden="true" style={{ height: window_.padTopPx }} />}
-        {groups.slice(window_.start, window_.end).map((group) => (
+        {!compact && groups.slice(window_.start, window_.end).map((group) => (
           <PartRow
             key={group.index}
             testId="part-row"

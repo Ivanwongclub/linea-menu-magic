@@ -9,6 +9,7 @@ type CanvasParts = {
   host?: HTMLDivElement|null;
   focus: {index:number} | null;
   box: boolean;
+  brandingBox?: boolean;
   cycle: {index:number;position:number;total:number} | null;
   menu: Menu | null;
   reveal: {index:number} | null;

@@ -1,3 +1,4 @@
+import { arrange } from "../lib/multiLayout";
 import { LayerTextInput } from "./branding/LayerTextInput";
 import { ArtworkArrange } from "./ArtworkArrange";
 import {toFace,toModel,type LayoutFace} from "../lib/layoutFaces";
@@ -342,9 +343,34 @@ export function EditorViewport({
   const outside = useMemo(() => layers.filter(l => l.visible && faceCheck?.(l) === false), [layers, faceCheck]);
   const safeLayers = useMemo(()=>display ? layers.map(l=>outside.includes(l)?{...l,visible:false}:l) : layers,[display,layers,outside]);
   const en = language === "en";
+  const [offer,setOffer]=useState<{source:Layer[];check:typeof faceCheck;target:string;edits:Layer[]}>();
+  const pendingFit=offer?.source===layers && offer.check===faceCheck && offer.target===selectedLayerId?offer:null;
   const fitFirst = () => {
     const store = useEditorStore.getState();
     if (display) {
+      if (multiFace) {
+        const context=store.layoutFonts;
+        if(!context || unchecked || zoneDraft)return;
+        const visible=layers.filter(l=>l.visible);
+        const invalid=outside.find(l=>l.id===selectedLayerId)??outside[0];
+        if(invalid.layoutGroup?.pinned)return toast.error(en?"Unpin the layer before fitting.":"請先解除固定圖層。");
+        const fixed=visible.map(l=>outside.includes(l)?l:{...l,layoutGroup:{id:"keep",name:"",pinned:true}});
+        const layout=pendingFit?.edits??arrange(context.getMap,displayRules??previewRules,fixed,context.fonts,sizePrimaryMm,sizePrimaryMm);
+        const proposed=visible.map(l=>outside.includes(l)?layout?.find(x=>x.id===l.id)??l:l);
+        store.select({kind:"layer",id:invalid.id});
+        if(layout && proposed.every(l=>store.faceCheck?.(l)===true)){
+          if(!pendingFit && proposed.some((l,i)=>(l.placement.face??"front")!==(visible[i].placement.face??"front"))){
+            setOffer({source:layers,check:faceCheck,target:invalid.id,edits:proposed});
+            return;
+          }
+          setOffer(undefined);
+          store.applyLayout(proposed);
+        }
+        const next=useEditorStore.getState().recipe.layers.find(l=>l.id===invalid.id);
+        if(!next || !store.faceCheck?.(next))return toast.error(en?"No safe fit. Shorten the text, check pinned layers or try a larger size.":"未有安全位置，請縮短文字、檢查固定圖層或試較大尺寸。");
+        frameModel(next.placement.face??"front");
+        return;
+      }
       const fit = store.fitArtwork?.(outside[0]);
       if (!fit) return toast.error(en ? "Try shorter text or a different size." : "請縮短文字或調整尺寸。");
       store.beginDrag();
@@ -360,7 +386,7 @@ export function EditorViewport({
     store.endDrag();
   };
   const notice = outside.length
-    ? display ? (en ? "This layer needs more space." : "此圖層需要更多空間。")
+    ? display ? (en ? "Outside usable area · hidden" : "超出加工範圍 · 暫時隱藏")
     : (en ? "Outside usable face • adjust position or size" : "超出可用表面 · 請調整位置或大小")
     : blocked ? (en ? "Move further inside the surface." : "請移向表面內側，避開邊緣和孔位。") : "";
   const partsReport = useEditorStore((s) => s.partsReport);
@@ -911,7 +937,7 @@ export function EditorViewport({
           />
         </Canvas>
       </ViewportBoundary>
-      {display && !calibration && !alternate && <><PartNavigation key={path} controls={controlsRef}/><CanvasPartMenu key={"menu"+path}/></>}
+      {display && !calibration && !alternate && <><PartNavigation boxes={textReport?.layerBoxes} key={path} controls={controlsRef}/><CanvasPartMenu key={"menu"+path}/></>}
       {importing && (
         <div className="pointer-events-none absolute inset-0 z-20" data-testid="local-model-importing">
           <ViewportFallback />
@@ -940,8 +966,9 @@ export function EditorViewport({
             ? (en ? "24 mm prototype · simulated holes" : "24 mm 原型 · 模擬孔位")
             : (en ? "32 mm prototype" : "32 mm 原型")}</p>}
           {sharedPolo && <p className="bg-amber-100 p-2 text-amber-950">{en ? "Shared Polo model · confirm SKU before production" : "共用 Polo 模型 · 生產前請核對產品"}</p>}
-          {notice && !(dock && outside.length===1 && outside[0]===editing && !zoneDraft) && <div role="status" className="mb-1 bg-amber-100 p-2 text-amber-950">{notice}
-            {!!outside.length && <button className="ml-2 underline" type="button" onClick={fitFirst}>{en ? "Auto fit" : "自動排版"}</button>}
+          {notice && !unchecked && !zoneDraft && <div role="status" className="mb-1 bg-amber-100 p-2 text-amber-950">{notice}
+            {!!outside.length && <button data-testid="rescue-fit" className="ml-2 rounded bg-teal-900 px-3 py-1 text-white" type="button" onClick={fitFirst}>{pendingFit?(en?"Apply on other faces":"確認改用其他加工面"):en ? "Auto fit" : "自動排版"}</button>}
+            {pendingFit&&<button type="button" className="ml-2 underline" onClick={()=>setOffer(undefined)}>{en?"Cancel":"取消"}</button>}
           </div>}
           {!display && <details className="max-w-64 border border-border bg-background/95 p-2">
             <summary className="cursor-pointer">{preview ? preview.name : en ? "WINC · Metal preview" : "WINC · 金屬預覽"}</summary>

@@ -1,3 +1,21 @@
+# P15.1–15.4 · Designer controls and client review
+
+Local dev only. Hold merge, push and deployment. Keep P3.3 and production concurrency testing for the pre-release pass. Preserve original geometry and private sources, the ten approved Lab finishes and existing production safeguards. All paths must continue to work for new CMS models without SKU-specific code.
+
+- Artwork marquee selects visible, valid text and Logo layer centres projected into the rectangle, including the back. Shift adds. Keep part marquee separate. On one face, corner handles resize and the upper knob rotates around the group centre. Shift snaps rotation to 15 degrees. Keep the same safety, overlap, pinned-layer and undo checks. Drag guides now measure nearest aligned gaps. Click a face in Design overview to inspect its enlarged footprint without editing the recipe.
+- #029 local reproduction at 31 mm, 04 Rose Gold. New lettering in the central opening fails the mask. Show the warning and Auto fit even when the side panel is open. Search at the chosen size, reserve already valid layers and request confirmation before changing processing faces. Tested WINC with an SVG file input. Layout clearance is a trial, subject to factory confirmation.
+- #029 contains 2,200 geometry layers from 18 parent groups. Structure views retain source indices, split different authored looks and part-specific rules and allow raw expansion. The first group selected 447 indices. Position labels are navigation aids. No assertion of factory component identities.
+
+## Client follow-up in priority order
+
+1. P0 enquiry loss risk. Isolated Contact Us test showed Message Sent without submitting data. Product and workspace quote links lead to Contact. The legacy RFQ tab is disabled. No operational RFQ, quotation or enquiry inbox was identified. Until fixed, confirm a monitored mailbox and re-request missed enquiries directly. No outbound message or production change was made.
+2. Implement durable enquiry and RFQ intake with product/design references, acknowledgement only after persistence, user-visible error recovery, role-scoped staff inbox, assignment, notification retry and history. Then quote versions, approval, sending, revision and customer acceptance. Confirm recipients, roles, and approval steps with the client. Verify on AWS with buyer and sales accounts.
+3. Signed-in drafts use designs and autosave. Reopen under /designer-studio/designs. Manual versions are excluded for artwork options. Verify persistence after logout/login on the actual client installation. Keep the outstanding factory questions about reference SKUs, dimension drawings, minimum type/strokes, hole/edge clearances and permitted faces/parts.
+
+## Verification
+
+78/78 local Chrome guest designs, 27,558,797 triangles. Seeded two Chinese glyphs plus SVG and cycled one Finish per artwork. 59 at 24 mm, 19 at 28–96 mm. Marquee, larger face preview and unsafe translation rejection passed. For 56 same-face sets, rotation accepted at least one tested step for all 56, scaling for 55. #077 rejected the six scale factors (0.9, 1.1, 0.99, 1.01, 0.999, 1.001). All 22 mixed-face sets refused group transforms. Verified undo on accepted changes. New synthetic two-chunk perforated model via mocked CMS responses passed. #049 pointer tests showed 2.29 mm clearance, 91% resize and 8° rotation. App and Node type checks, build and 607 unit tests passed. Edited TS lint has five existing warnings. No live account or AWS writes.
+
 # P14.1–14.4 · Artwork alignment and face overview
 
 Local dev only. P3.3 stays deferred to pre-release. Geometry, Lab recipes, original file access, export and factory rules are unchanged.

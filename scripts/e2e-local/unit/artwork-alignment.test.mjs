@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {inkBounds,moveInk,snapInk,transformSet,validSet} from '../../../src/features/editor/lib/artworkAlignment.ts';
-import {newLogoLayer} from '../../../src/features/editor/lib/recipe.ts';
+import {nearestGaps,rotateSet,inkBounds,moveInk,snapInk,transformSet,validSet} from '../../../src/features/editor/lib/artworkAlignment.ts';
+import {newLogoLayer,newTextLayer,emptyRecipe} from '../../../src/features/editor/lib/recipe.ts';
 import {placementBoxes} from '../../../src/features/editor/lib/faceSafety.ts';
 
 function mark(id, x, w=2, y=0) {
@@ -51,4 +51,45 @@ test('group scaling keeps the centre and logo aspect, rejects unsafe members tog
   delete items[0].layoutGroup;
   items[0].visible=false;
   assert.equal(validSet(items,scaled,measure,safe),false);
+});
+
+import {Mesh, BoxGeometry} from 'three';
+import {structureSets} from '../../../src/features/editor/lib/structureSets.ts';
+
+test('group rotation respects the ink pivot and circular text convention',()=>{
+  const a=mark('a',-3), b=mark('b',3);
+  const [left,right]=rotateSet([a,b],measure,90);
+  assert.ok(Math.abs(left.placement.centre_mm.y-3)<1e-8);
+  assert.ok(Math.abs(right.placement.centre_mm.y+3)<1e-8);
+  assert.equal(right.placement.rotation_deg,90);
+  assert.equal(a.placement.rotation_deg,0);
+  const text=newTextLayer('c',24,'AB');
+  text.placement.layout='circle';
+  const [arc]=rotateSet([text,b],l=>measure(l===text?a:l),-15);
+  assert.equal(arc.placement.arc_position_deg,345);
+  assert.equal(arc.placement.rotation_deg,0);
+  assert.deepEqual(rotateSet([a,b],measure,NaN),[]);
+});
+
+test('gap readout measures nearest aligned faces and ignores diagonal peers',()=>{
+  const box=(x,y=0)=>inkBounds(measure(mark('a',x,2,y)));
+  const gaps=nearestGaps(box(0),[box(8),box(3),box(-3),box(0,4),box(4,4)]);
+  assert.deepEqual(gaps.map(g=>[g.axis,g.to-g.from]),[['x',1],['x',1],['y',3]]);
+});
+
+test('structure navigation keeps every source id, separates styles and part-specific processing',()=>{
+  const recipe={...emptyRecipe(),artwork_key:'source',finish_id:'A',part_finishes:{3:'B'}};
+  const geo=new BoxGeometry(2,2,2);
+  const meshes=Array.from({length:80},(_,i)=>{
+    const m=new Mesh(geo);m.userData.sourceParent=Math.floor(i/20);return m;
+  });
+  const groups=structureSets(meshes,recipe,{areas:[{part:4}]});
+  assert.equal(groups.length,6);
+  assert.equal(groups.find(g=>g.scoped).indices[0],4);
+  assert.equal(groups.find(g=>g.indices.includes(3)).indices.length,1);
+  assert.deepEqual(groups.flatMap(g=>g.indices).sort((a,b)=>a-b),meshes.map((_,i)=>i));
+  for(const m of meshes)delete m.userData.sourceParent;
+  assert.ok(structureSets(meshes,recipe).every(g=>!g.useSource));
+  assert.deepEqual(structureSets(meshes.slice(0,4),recipe),[]);
+  geo.dispose();
 });

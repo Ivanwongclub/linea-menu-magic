@@ -1,7 +1,7 @@
 import { editCanvasText } from "../../store/canvasParts";
-import { inkBounds, moveInk, snapInk, transformSet, type GuideLine } from "../../lib/artworkAlignment";
+import { rotateSet, nearestGaps, inkBounds, moveInk, snapInk, transformSet, type GuideLine } from "../../lib/artworkAlignment";
 import {toModel,toFace} from "../../lib/layoutFaces";
-import { useEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
+import { useMemo, useEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -32,6 +32,7 @@ export interface HandleBridge {
   facePoint: ((clientX: number, clientY: number) => FacePoint | null) | null;
   rects: Rect[];
   lines?: GuideLine[];
+  gaps?: ReturnType<typeof nearestGaps>;
   span?: number;
 }
 
@@ -69,6 +70,16 @@ export function HandleProjector({
   elements: MutableRefObject<HandleElements>;
 }) {
   const { camera, gl, size } = useThree();
+  const selection=useEditorStore(s=>s.multiSelection);
+  const layers=useEditorStore(s=>s.recipe.layers);
+  const guide=useEditorStore(s=>s.guide);
+  const bounds=useMemo(()=>{
+    if(!guide||selection.length<2||selection.some(i=>i.kind!=="layer"))return null;
+    const items=layers.filter(l=>selection.some(i=>i.id===l.id));
+    if(items.some(l=>!l.visible||l.layoutGroup?.pinned||(l.placement.face??"front")!==(layer?.placement.face??"front")))return null;
+    const b=inkBounds(items.flatMap(l=>guide(l).boxes));
+    return Number.isFinite(b.x.middle)?b:null;
+  },[selection,layers,layer,guide]);
   const scratch = useRef({ v: new THREE.Vector3(), raycaster: new THREE.Raycaster(), plane: new THREE.Plane(), ndc: new THREE.Vector2(), hit: new THREE.Vector3() });
 
   bridge.current.facePoint = (clientX, clientY) => {
@@ -112,7 +123,34 @@ export function HandleProjector({
     const multi = useEditorStore.getState().multiSelection.length>1;
     if (multi && useEditorStore.getState().recipe.artwork_key) {
       h.arcKnob = h.radius = null;
-      h.move = h.centre;
+      h.move = bounds?{x:bounds.x.middle,y:bounds.y.middle}:null;
+      h.size = null;
+    }
+    const rects: Rect[] = [];
+    const outline=root.querySelector<SVGPathElement>("[data-frame]");
+    if(outline){
+      const corners=bounds?[bounds.x.start,bounds.x.end].flatMap(x=>[bounds.y.start,bounds.y.end].map(y=>({x,y}))):[];
+      outline.setAttribute("d",bounds?[0,1,3,2].map((i,j)=>{
+        const p=project(corners[i]);return (j?"L":"M")+p.x+" "+p.y;
+      }).join(" ")+"Z":"");
+      root.querySelectorAll<SVGGElement>("[data-corner]").forEach((el,i)=>place(el,corners[i]??null));
+      const knob=root.querySelector<SVGGElement>("[data-spin]");
+      const edge=bounds?project({x:bounds.x.middle,y:bounds.y.end}):null;
+      if(knob){
+        knob.style.display=edge?"":"none";
+        if(edge)knob.setAttribute("transform","translate("+edge.x+" "+(edge.y-30)+")");
+      }
+    }
+    const gaps=root.querySelector<SVGPathElement>("[data-gaps]");
+    if(gaps&&bridge.current.gaps?.length){
+      gaps.setAttribute("d",bridge.current.gaps.map(({axis,from,to,at})=>{
+        const pos=(v:number)=>project(axis==="x"?{x:v,y:at}:{x:at,y:v});
+        const a=pos(from),b=pos(to);
+        return "M"+a.x+" "+a.y+" L"+b.x+" "+b.y;
+      }).join(" "));
+    }else if(gaps?.hasAttribute("d"))gaps.removeAttribute("d");
+    if(!bounds && multi && useEditorStore.getState().recipe.artwork_key){
+      root.style.visibility="hidden";bridge.current.rects=[];return;
     }
     const guides = root.querySelector<SVGPathElement>("[data-guides]");
     if (guides && bridge.current.lines?.length) {
@@ -123,7 +161,6 @@ export function HandleProjector({
         return "M"+a.x+" "+a.y+" L"+b.x+" "+b.y;
       }).join(" "));
     } else if (guides?.hasAttribute("d")) guides.removeAttribute("d");
-    const rects: Rect[] = [];
     place(arc, h.arcKnob);
     place(move, h.move);
     place(sizeHandle, h.size);
@@ -218,6 +255,17 @@ export function HandlesOverlay({
     }
     if (!guide || !initial.length) return;
     const measure = (l:Layer)=>guide(l).boxes;
+    if (multi && (start.kind==="size" || start.kind==="arc")) {
+      const box=inkBounds(initial.flatMap(measure));
+      const x=box.x.middle,y=box.y.middle;
+      const ratio=Math.hypot(at.x-x,at.y-y)/Math.hypot(start.at.x-x,start.at.y-y);
+      const angle=(Math.atan2(start.at.y-y,start.at.x-x)-Math.atan2(at.y-y,at.x-x))*180/Math.PI;
+      const degrees=Math.round((((angle+540)%360)-180)/(event.shiftKey?15:1))*(event.shiftKey?15:1);
+      const spin=start.kind==="arc";
+      const edits=spin?rotateSet(initial,measure,degrees):transformSet(initial,measure,ratio);
+      feedbackFor(store.transformArtwork(edits,true)?(spin?degrees+"°":Math.round(ratio*100)+"%"):(en?"Check boundary or overlap":"請檢查邊界或重疊"));
+      return;
+    }
     if (start.kind==="size" && start.layer.kind==="logo") {
       const ratio=Math.hypot(at.x-start.layer.placement.centre_mm.x,at.y-start.layer.placement.centre_mm.y) /
         Math.hypot(start.at.x-start.layer.placement.centre_mm.x,start.at.y-start.layer.placement.centre_mm.y);
@@ -234,28 +282,32 @@ export function HandlesOverlay({
     const apply=(p:FacePoint)=>store.transformArtwork(initial.map(l=>moveInk(l,p.x,p.y)),true);
     const ok=apply(offset);
     bridge.current.lines=ok?lines:[];
+    bridge.current.gaps=[];
     if (!ok && !(lines.length && apply(delta))) {
       feedbackFor(en?"Check boundary or overlap":"請檢查邊界或重疊");
       return;
     }
     const gap=lines.find(l=>l.gap!=null)?.gap;
     const moved=ok?offset:delta;
+    const gaps=nearestGaps(inkBounds(initial.flatMap(l=>measure(moveInk(l,moved.x,moved.y)))),peers.map(l=>inkBounds(measure(l))));
+    bridge.current.gaps=gaps;
+    const readings=gaps.map(g=>g.axis.toUpperCase()+" "+(g.to-g.from).toFixed(2)).join(" · ");
     feedbackFor(ok && gap!=null ? (en?"Gap ":"間距 ")+gap.toFixed(2)+" mm" :
-      "Δ "+moved.x.toFixed(2)+" / "+moved.y.toFixed(2)+" mm");
+      readings?readings+" mm":"Δ "+moved.x.toFixed(2)+" / "+moved.y.toFixed(2)+" mm");
   };
 
   const onUp = (event: ReactPointerEvent<SVGGElement>) => {
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return;
     drag.current = null;
-    bridge.current.lines=[];
+    bridge.current.lines=[];bridge.current.gaps=[];
     feedbackFor("");
     setPressed(null);
     useEditorStore.getState().endDrag();
   };
 
   useEffect(()=>()=>{
-    bridge.current.lines=[];
+    bridge.current.lines=[];bridge.current.gaps=[];
     if (drag.current) useEditorStore.getState().endDrag();
   },[bridge]);
   const handlers = (kind: HandleKind, pressedClass = "") => ({
@@ -282,6 +334,16 @@ export function HandlesOverlay({
       data-testid="layer-handles"
       data-layer-id={layer.id}
     >
+      <path data-gaps="" stroke="#ca5415" strokeWidth={2} fill="none"/>
+      {multi && artwork && <>
+        <path data-frame="" fill="none" stroke="#008476" strokeWidth={1.5} strokeDasharray="4 2"/>
+        {[0,1,2,3].map(i=><g data-corner="" key={i} data-testid={"corner-"+i} {...handlers("size","")}>
+          <circle r={r} fill="transparent"/><rect x="-5" y="-5" width="10" height="10" fill="white" stroke="#005345"/>
+        </g>)}
+        <g data-spin="" data-testid="spin-set" {...handlers("arc","")}>
+          <circle r={r} fill="#005345"/><text y={5} textAnchor="middle" fill="white" fontSize={16}>↻</text>
+        </g>
+      </>}
       <path data-guides="" stroke="#00a99a" strokeWidth={1.5} strokeDasharray="6 3" fill="none"/>
       <g ref={(el) => (elements.current.ring = el)} data-testid="handle-radius" aria-label={t("editor.handles.radius")} {...handlers("radius", "[&>path:last-of-type]:stroke-[2.5]")}>
         <path fill="none" stroke="transparent" strokeWidth={HANDLE_HIT_PX} style={{ pointerEvents: "stroke" }} />

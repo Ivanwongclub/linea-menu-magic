@@ -96,3 +96,36 @@ export function validSet(current: Layer[], edits: Layer[], measure: Measure, saf
   }
   return true;
 }
+
+// Stored angles run clockwise. Edge offsets are already in local text space.
+export function rotateSet(layers:Layer[], measure:Measure, degrees:number) {
+  if(!Number.isFinite(degrees))return [];
+  const {x,y}=inkBounds(layers.flatMap(measure));
+  const r=degrees*Math.PI/180,c=Math.cos(r),s=Math.sin(r);
+  return layers.map(l=>{
+    const p=l.placement,dx=p.centre_mm.x-x.middle,dy=p.centre_mm.y-y.middle;
+    const key=l.kind==="text"&&p.layout!=="straight"?"arc_position_deg":"rotation_deg";
+    return {...l,placement:{...p,[key]:((p[key]+degrees)%360+360)%360,
+      centre_mm:{x:x.middle+dx*c+dy*s,y:y.middle-dx*s+dy*c}}};
+  });
+}
+
+export function nearestGaps(box:InkBounds,peers:InkBounds[]) {
+  const result:{axis:Axis;from:number;to:number;at:number}[]=[];
+  for(const axis of ["x","y"] as const){
+    const cross=axis==="x"?"y":"x";
+    for(const before of [true,false]){
+      let best:typeof result[number]|undefined;
+      for(const peer of peers){
+        const lo=Math.max(peer[cross].start,box[cross].start);
+        const hi=Math.min(peer[cross].end,box[cross].end);
+        if(hi<lo)continue;
+        const from=before?peer[axis].end:box[axis].end;
+        const to=before?box[axis].start:peer[axis].start;
+        if(to>from&&(!best||to-from<best.to-best.from))best={axis,from,to,at:(lo+hi)/2};
+      }
+      if(best)result.push(best);
+    }
+  }
+  return result;
+}

@@ -3,7 +3,7 @@ import { AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizon
   AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Minus, Plus } from "lucide-react";
 import { useEditorStore } from "../store/useEditorStore";
-import { transformSet, moveInk, type Alignment } from "../lib/artworkAlignment";
+import { rotateSet, transformSet, moveInk, type Alignment } from "../lib/artworkAlignment";
 import { processFaces, type LayoutFace } from "../lib/layoutFaces";
 import type { Rules } from "../lib/processingRules";
 import type { Layer } from "../lib/recipe";
@@ -53,6 +53,10 @@ function Arrange({items,en}:{items:Layer[];en:boolean}) {
             {axis==="x"?(sign<0?"←":"→"):(sign<0?"↓":"↑")}</button>)}
         </div>)}
       </div>
+      <div className="grid grid-cols-4 gap-1">
+        {[-15,-1,1,15].map(n=><button type="button" key={n} className={button} data-testid={"rotate-"+n}
+          onClick={()=>guide&&setFailed(!apply(rotateSet(items,l=>guide(l).boxes,n)))}>{n<0?"↶":"↷"} {Math.abs(n)}°</button>)}
+      </div>
     </fieldset>
     <div role="status" className={reason||failed?"text-amber-900":"text-slate-500"}>
       {reason || (failed?(en?"Check the safe area and overlap":"請檢查安全範圍及圖文重疊"):(en?"Nudge 0.1 mm · Alt skips snapping":"微調 0.1 mm · Alt 暫停吸附"))}
@@ -65,8 +69,10 @@ export function ArtworkArrange({layers,items,en,front,logoSources,rules}:{
 }) {
   const context = useEditorStore(s=>s.layoutFonts);
   const [expanded,setExpanded] = useState(false);
+  const [zoom,setZoom]=useState<LayoutFace>();
+  const check=useEditorStore(s=>s.faceCheck);
   const labels = en ? ["Front","Back","Left","Right","Top","Bottom"] : ["正面","背面","左側","右側","頂面","底面"];
-  const visible=layers.filter(l=>l.visible);
+  const visible=layers.filter(l=>l.visible&&check?.(l)===true);
   const sides=[...processFaces, ...new Set(visible.map(l=>l.placement.face).filter((f):f is LayoutFace=>!!f&&!processFaces.some(side=>side===f)))];
   return <>
     {items.length>1 && <Arrange key={items.map(l=>l.id).join(":")} items={items} en={en}/>}
@@ -82,12 +88,17 @@ export function ArtworkArrange({layers,items,en,front,logoSources,rules}:{
             const count=visible.filter(l=>(l.placement.face??"front")===side).length;
             return <button type="button" key={side} data-testid={"overview-"+side}
               className="rounded-lg border p-1 text-[11px] hover:bg-teal-50 focus-visible:ring-2"
-              onClick={()=>front(side)}>
+              onClick={()=>{front(side);setZoom(side)}}>
               <FacePreview context={context} side={side} layers={visible} logoSources={logoSources}/>
               {labels[i]??side} {!enabled&&"×"} {count>0 && <b className="text-teal-800">{count}</b>}
             </button>;
           })}
         </div>
+        {zoom&&sides.includes(zoom)&&<div className="relative rounded-lg bg-stone-50" data-testid="face-zoom">
+          <FacePreview context={context} side={zoom} layers={visible} logoSources={logoSources}/>
+          <button className="absolute right-1 top-1 rounded bg-white px-2 py-1" type="button"
+            aria-label={en?"Close enlarged view":"收起放大預覽"} onClick={()=>setZoom(undefined)}>×</button>
+        </div>}
         <p className="px-1 text-[11px] text-slate-500">{en?"View only · × Closed":"只轉視角 · × 未開放"} · <span className="text-teal-800">{en?"Text":"文字"}</span> / <span className="text-orange-800">Logo</span></p>
       </>}
     </section>}

@@ -130,7 +130,7 @@ export function EditorModel(props: EditorModelProps) {
 export type PartBoundsMm = { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number };
 
 export interface PartsReport {
-  inspection?: { key:string; meshes:THREE.Mesh[]; largest:number; gl:THREE.WebGLRenderer; studio:THREE.Scene };
+  inspection?: { rules?:Rules|null; key:string; meshes:THREE.Mesh[]; largest:number; gl:THREE.WebGLRenderer; studio:THREE.Scene };
   fixture?: ReturnType<typeof placementFixture>;
   groups: (PartIdentity & { name: string; faces: number; visible: boolean; bounds: PartBoundsMm; materials?: ReturnType<typeof describeSourceMaterials>; renderedMaterials?: ReturnType<typeof describeSourceMaterials> })[];
   hasSourceAppearance?: boolean;
@@ -652,7 +652,7 @@ export function EditorModelScene({
     const box = new THREE.Box3().setFromObject(model);
     onPartsReport?.({
       inspection: url.startsWith("display:") ? {
-        key:url.slice(8), meshes, gl, studio,
+        key:url.slice(8), meshes, gl, studio, rules:processingRules,
         largest:counts.reduce((best,n,i)=>n>counts[best]?i:best,0),
       } : undefined,
       fixture: placement,
@@ -678,7 +678,7 @@ export function EditorModelScene({
       overlaps,
       totalFaces: total,
     });
-  }, [gl, studio, model, url, faceData, placement, parts, zoneRuns, zones, hiddenIndices, onPartsReport, authoredMaterials, source, material, sourceMaterials, preserveSource, localModel?.warnings, materialOverride, partMaterials]);
+  }, [processingRules, gl, studio, model, url, faceData, placement, parts, zoneRuns, zones, hiddenIndices, onPartsReport, authoredMaterials, source, material, sourceMaterials, preserveSource, localModel?.warnings, materialOverride, partMaterials]);
 
   /**
    * The occlusion bake, in its worker (6b R4): once per file, hidden set and

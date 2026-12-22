@@ -50,6 +50,7 @@ export async function displayGroup(key: string, signal = new AbortController().s
   const parts = await loadDisplay(model,signal,progress);
   try {
     const group = displayLayers(parts,model.layers,model.points);
+    group.children.forEach((mesh,i)=>{mesh.userData.sourceParent=model.parents?.[i]});
     await shadeArtwork(group,angle,signal);
     return group;
   }
