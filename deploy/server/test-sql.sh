@@ -32,7 +32,7 @@ test "$(db -c "select to_regclass('public.artwork_jobs') is null")" = t
 db -f "$d/plan"
 db -f "$d/plan"
 generate existing | db -f -
-test "$(db -c 'select count(*) from winc_deploy.history')" = 14
+test "$(db -c 'select count(*) from winc_deploy.history')" = 15
 db -c "update winc_deploy.history set digest='drift'"
 if db -f "$d/plan" 2>"$d/error";then exit 1;fi
 grep 'checksum drift' "$d/error"
@@ -226,8 +226,21 @@ begin
  insert into structure_templates(label,source_key,category,parts,layout,profile)
  values('Series A','1111111111111111','Panels',1,'[{"name":"Plate","indices":[0]}]','[[0,0,0,2,2,2,24,12]]');
  assert (select count(*) from structure_templates)=1;
+ assert save_artwork_structure('abc123abcd123abc',1,0,null)=1;
+ assert save_artwork_structure('abc123abcd123abc',1,1,'[{"name":"A","indices":[0]}]')=2;
+ assert save_artwork_structure('abc123abcd123abc',1,2,null)=3;
+ assert save_artwork_structure('abc123abcd123abc',1,3,(select groups from structure_history where model_key='abc123abcd123abc' and revision=2))=4;
+ assert artwork_structure('abc123abcd123abc')->'groups'->0->>'name'='A';
+ assert (select count(*) from structure_history where model_key='abc123abcd123abc')=3;
+ begin
+  perform save_artwork_structure('abc123abcd123abc',1,3,null);
+  raise exception 'Stale write';
+ exception when raise_exception then assert sqlerrm='Structure changed';end;
+ assert not has_table_privilege('anon','public.structure_history','SELECT');
+ assert not has_table_privilege('authenticated','public.structure_history','UPDATE');
  perform set_config('test.uid','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',true);
  assert not exists(select from structure_templates);
+ assert not exists(select from structure_history);
  delete from structure_templates;
  assert not found;
  assert not has_table_privilege('anon','public.structure_templates','SELECT');

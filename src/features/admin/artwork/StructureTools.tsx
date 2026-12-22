@@ -48,11 +48,42 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
   } = useQuery({
     queryKey: ["structure-templates"],
     queryFn: templates,
-    enabled: mode === "templates",
+
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
+  const candidates = list.filter((r) => r.category === category && r.parts === profile.length);
+  const matches = useQuery({
+    queryKey: ["structure-recommendations", modelKey, category, candidates.map((r) => r.id)],
+    enabled: candidates.length > 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
+      const found: string[] = [];
+      // Bound memory for dense products. Fetch geometry only for candidate templates.
+      for (let offset = 0; offset < candidates.length; offset += 4) {
+        const { data, error } = await supabase
+          .from("structure_templates")
+          .select("id,source_key,layout,profile")
+          .in(
+            "id",
+            candidates.slice(offset, offset + 4).map((r) => r.id),
+          )
+          .abortSignal(signal);
+        if (error) throw error;
+        for (const row of data) {
+          if (matchPattern(row as unknown as Pattern, profile, row.source_key === modelKey))
+            found.push(row.id);
+        }
+      }
+      return found;
+    },
+  });
+  const suggestions = candidates
+    .filter((row) => matches.data?.includes(row.id))
+    .sort((a, b) => Number(b.source_key === modelKey) - Number(a.source_key === modelKey));
   const current = list.find((row) => row.id === id);
   const compatible = current && current.parts === profile.length && current.category === category;
   const mismatch = t(
@@ -67,11 +98,13 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
     setMode(kind);
     preview(kind === "names" ? suggestedNames(profile, groups, en) : null);
   }
-  async function run(task: "create" | "remove" | "preview") {
+  async function run(task: "create" | "remove" | "preview", templateId = id) {
     if (busy) return;
     if (
       task === "remove" &&
-      !confirm(t("刪除此共用模板？已套用的模型會保留。", "Remove shared template? Existing layouts will remain."))
+      !confirm(
+        t("刪除此共用模板？已套用的模型會保留。", "Remove shared template? Existing layouts will remain."),
+      )
     )
       return;
     lock(true);
@@ -101,7 +134,12 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
         rename("");
         say(t("模板已儲存。", "Template saved."));
       } else if (task === "remove") {
-        const { error } = await supabase.from("structure_templates").delete().eq("id", id).select("id").single();
+        const { error } = await supabase
+          .from("structure_templates")
+          .delete()
+          .eq("id", id)
+          .select("id")
+          .single();
         if (error) throw error;
         choose("");
         await refetch();
@@ -110,7 +148,7 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
         const { data, error } = await supabase
           .from("structure_templates")
           .select("source_key,profile,layout,category,parts")
-          .eq("id", id)
+          .eq("id", templateId)
           .single();
         if (error) throw error;
         const next =
@@ -136,6 +174,7 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
       </Button>
       <Button variant="outline" disabled={disabled} onClick={() => start("templates")}>
         {t("系列模板", "Series templates")}
+        {suggestions.length > 0 && <span className="ml-2 text-teal-700">★ {suggestions.length}</span>}
       </Button>
       <Dialog
         open={!!mode}
@@ -160,6 +199,30 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
           </DialogDescription>
           {mode === "templates" && (
             <fieldset className="space-y-4 min-w-0" disabled={busy}>
+              <section className="bg-teal-50 p-3 rounded-lg">
+                <strong className="text-teal-900">{t("相容模板推薦", "Recommended templates")}</strong>
+                <div className="flex gap-2 flex-wrap max-h-32 overflow-auto mt-2">
+                  {isLoading || matches.isFetching
+                    ? "…"
+                    : matches.isError || isError
+                      ? t("未能核對", "Check unavailable")
+                      : suggestions.length
+                        ? suggestions.map((r) => (
+                            <Button
+                              variant="outline"
+                              key={r.id}
+                              size="sm"
+                              onClick={() => {
+                                choose(r.id);
+                                void run("preview", r.id);
+                              }}
+                            >
+                              ★ {r.label} · {t("預覽", "Preview")}
+                            </Button>
+                          ))
+                        : t("未找到相容模板", "No compatible templates")}
+                </div>
+              </section>
               <div className="rounded-lg bg-stone-50 p-4 space-y-2">
                 <b>{t("另存目前分組", "Save current groups as a template")}</b>
                 <div className="flex flex-wrap gap-2">
@@ -235,7 +298,9 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
                 {proposal.map((g, i) => (
                   <div key={i} className="p-2 flex gap-3 items-center">
                     <StructureThumbnail meshes={meshes} indices={g.indices} />
-                    {mode === "names" && <span className="text-stone-500 w-1/3 truncate">{groups[i].name} →</span>}
+                    {mode === "names" && (
+                      <span className="text-stone-500 w-1/3 truncate">{groups[i].name} →</span>
+                    )}
                     <b className="break-words min-w-0">{g.name}</b>
                     <span className="ml-auto">×{g.indices.length}</span>
                   </div>

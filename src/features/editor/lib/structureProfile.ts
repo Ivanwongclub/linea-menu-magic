@@ -77,10 +77,21 @@ export function suggestedNames(parts: number[][], groups: { indices: number[] }[
     )[kind];
     const location = (
       en
-        ? ["Upper left", "Top", "Upper right", "Left", "Centre", "Right", "Lower left", "Bottom", "Lower right"]
+        ? [
+            "Upper left",
+            "Top",
+            "Upper right",
+            "Left",
+            "Centre",
+            "Right",
+            "Lower left",
+            "Bottom",
+            "Lower right",
+          ]
         : ["左上", "上方", "右上", "左側", "中央", "右側", "左下", "下方", "右下"]
     )[level * 3 + side];
-    const depth = Math.abs(z) > 1.5 ? (en ? (z > 0 ? "Front · " : "Back · ") : z > 0 ? "正面 · " : "背面 · ") : "";
+    const depth =
+      Math.abs(z) > 1.5 ? (en ? (z > 0 ? "Front · " : "Back · ") : z > 0 ? "正面 · " : "背面 · ") : "";
     const stem = depth + location + " · " + noun;
     const n = (used.get(stem) ?? 0) + 1;
     used.set(stem, n);
@@ -93,7 +104,8 @@ export function matchPattern(source: Pattern, target: number[][], sameModel = fa
   const { profile, layout } = source;
   if (!Array.isArray(profile) || profile.length !== target.length || !validLayout(layout, target.length))
     return null;
-  if (profile.some((row) => !Array.isArray(row) || row.length !== 8 || !row.every(Number.isFinite))) return null;
+  if (profile.some((row) => !Array.isArray(row) || row.length !== 8 || !row.every(Number.isFinite)))
+    return null;
   const close = (a: number[], b: number[]) =>
     a.every(
       (v, i) =>
@@ -121,7 +133,10 @@ export function matchPattern(source: Pattern, target: number[][], sameModel = fa
     }
   }
   if (matched === target.length)
-    return layout.map((g) => ({ name: g.name, indices: g.indices.map((i) => direct[i]).sort((a, b) => a - b) }));
+    return layout.map((g) => ({
+      name: g.name,
+      indices: g.indices.map((i) => direct[i]).sort((a, b) => a - b),
+    }));
   const sorted = target.map((_, i) => i).sort((a, b) => target[a][0] - target[b][0]);
   const used = new Set<number>(),
     mapping: number[] = [];
@@ -151,5 +166,29 @@ export function matchPattern(source: Pattern, target: number[][], sameModel = fa
     mapping.push(best);
     used.add(best);
   }
-  return layout.map((g) => ({ name: g.name, indices: g.indices.map((i) => mapping[i]).sort((a, b) => a - b) }));
+  return layout.map((g) => ({
+    name: g.name,
+    indices: g.indices.map((i) => mapping[i]).sort((a, b) => a - b),
+  }));
+}
+
+// Canvas coordinates in [0,1]. Keep source ids even for overlapping centres.
+export function inStructureBox(
+  centres: number[][],
+  from: number[],
+  to: number[],
+  allowed?: ReadonlySet<number>,
+) {
+  const result: number[] = [];
+  centres.forEach(([x, y], i) => {
+    if (
+      (!allowed || allowed.has(i)) &&
+      x >= Math.min(from[0], to[0]) &&
+      x <= Math.max(from[0], to[0]) &&
+      y >= Math.min(from[1], to[1]) &&
+      y <= Math.max(from[1], to[1])
+    )
+      result.push(i);
+  });
+  return result;
 }

@@ -1,5 +1,7 @@
+import { StructureHistory } from "./StructureHistory";
+import { StructureBox } from "./StructureBox";
 import { StructureTools } from "./StructureTools";
-import { describeParts, suggestedNames } from "../../editor/lib/structureProfile";
+import { inStructureBox, describeParts, suggestedNames } from "../../editor/lib/structureProfile";
 import { StructureThumbnail } from "../../editor/components/StructureThumbnail";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -140,7 +142,8 @@ export default function StructureManager({ close, en }: { close: () => void; en:
                 #{m.id} · {m.category}
               </b>
               <p>
-                {m.layers.length.toLocaleString()} {t("件", "parts")} {m.private ? t("· 私人", "· Private") : ""}
+                {m.layers.length.toLocaleString()} {t("件", "parts")}{" "}
+                {m.private ? t("· 私人", "· Private") : ""}
               </p>
             </button>
           ))}
@@ -169,7 +172,7 @@ function Edit({
   const canvas = useRef<HTMLCanvasElement>(null),
     scene = useRef<ReturnType<typeof viewer> | null>(null);
   // Language switches must not reload geometry or discard an edited name.
-  const initialEnglish=useRef(en);
+  const initialEnglish = useRef(en);
   const [shape, analyse] = useState<{ meshes: Mesh[]; profile: number[][] }>();
   const [groups, set] = useState<StructureGroup[]>([]),
     [original, base] = useState<StructureGroup[]>([]);
@@ -190,6 +193,18 @@ function Edit({
     let end = 0;
     return m.layers.map((n) => (end += n));
   }, [m]);
+  const [boxing, boxMode] = useState(false),
+    [over, hover] = useState(-1);
+  const dragging = useRef<number[]>([]);
+  function drag(e: React.DragEvent, ids: number[]) {
+    dragging.current = ids;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", String(ids.length));
+  }
+  function endDrag() {
+    dragging.current = [];
+    hover(-1);
+  }
   const start = useRef([0, 0]);
   useEffect(() => {
     const ctrl = new AbortController(),
@@ -215,7 +230,11 @@ function Edit({
         const root = displayLayers(geometries, m.layers, m.points);
         const meshes = root.children as Mesh[];
         meshes.forEach((x, i) => (x.userData.sourceParent = m.parents?.[i]));
-        const rows = structureSets(meshes, emptyRecipe(), rules.data ? rulesSchema.parse(rules.data.rules) : null);
+        const rows = structureSets(
+          meshes,
+          emptyRecipe(),
+          rules.data ? rulesSchema.parse(rules.data.rules) : null,
+        );
         const profile = describeParts(meshes);
         const defaults = suggestedNames(
           profile,
@@ -277,10 +296,11 @@ function Edit({
     say("ready");
   }
   const valid = validLayout(groups, m.layers.length);
-  function move() {
-    const dest = target < 0 ? newName.trim() : groups[target]?.name;
-    if (!dest || !selected.length) return;
-    const next = transfer(groups, new Set(selected), target, dest);
+  function move(targetIndex = target, ids = selected) {
+    const dest = targetIndex < 0 ? newName.trim() : groups[targetIndex]?.name;
+    if (!dest || !ids.length || busy || !valid || ids.every((i) => groups[targetIndex]?.indices.includes(i)))
+      return;
+    const next = transfer(groups, new Set(ids), targetIndex, dest);
     if (!validLayout(next, m.layers.length)) {
       say("invalid");
       return;
@@ -315,6 +335,7 @@ function Edit({
   }
   const items = group?.indices.filter((i) => String(i + 1).includes(query.replace(/^#/, ""))) ?? [];
   const checked = new Set(selected);
+  const checkedInGroup = new Set(group?.indices);
   const toggle = (i: number) => select(checked.has(i) ? selected.filter((n) => n !== i) : [...selected, i]);
   return (
     <>
@@ -326,6 +347,18 @@ function Edit({
         <span className="text-teal-800 mr-auto">
           {auto ? t("自動", "Automatic") : t("自訂", "Custom")} · v{revision} {dirty ? " •" : ""}
         </span>
+        {group && !busy && (
+          <StructureHistory
+            en={en}
+            modelKey={m.key}
+            revision={revision}
+            parts={m.layers.length}
+            restore={(rows) => {
+              change(rows ?? original, rows === null);
+              open(0);
+            }}
+          />
+        )}
         {shape && group && (
           <StructureTools
             en={en}
@@ -404,6 +437,19 @@ function Edit({
             <button
               key={i}
               data-testid="structure-row"
+              style={over === i ? { outline: "3px solid #14b8a6", outlineOffset: "-3px" } : undefined}
+              onDragOver={(e) => {
+                if (dragging.current.length) {
+                  e.preventDefault();
+                  hover(i);
+                }
+              }}
+              onDragLeave={() => hover(-1)}
+              onDrop={(e) => {
+                e.preventDefault();
+                move(i, dragging.current);
+                endDrag();
+              }}
               className="flex items-center gap-2 w-full text-left rounded px-2 py-1.5 hover:bg-stone-50 aria-pressed:bg-teal-900 aria-pressed:text-white"
               aria-pressed={active === i}
               onClick={() => open(i)}
@@ -415,35 +461,64 @@ function Edit({
           ))}
         </fieldset>
         <div className="min-w-0">
-          <canvas
-            aria-label="Structure preview"
-            ref={canvas}
-            className="w-full h-[490px] bg-stone-100 rounded"
-            onPointerDown={(e) => (start.current = [e.clientX, e.clientY])}
-            onPointerUp={(e) => {
-              if (busy || !group || Math.hypot(e.clientX - start.current[0], e.clientY - start.current[1]) > 4)
-                return;
-              const box = e.currentTarget.getBoundingClientRect();
-              const i =
-                scene.current?.pick(
-                  ((e.clientX - box.left) * 2) / box.width - 1,
-                  1 - ((e.clientY - box.top) * 2) / box.height,
-                  ends,
-                ) ?? -1;
-              if (i < 0) return;
-              const idx = groups.findIndex((g) => g.indices.includes(i));
-              if (idx < 0) return;
-              if (idx !== active) {
-                open(idx);
-                select([i]);
-              } else {
-                filter("");
-                toggle(i);
-              }
-              turn(Math.floor(groups[idx].indices.indexOf(i) / 40));
-            }}
-          />
-          <div className="flex gap-2 items-center mt-2">
+          <div className="relative overflow-hidden">
+            <canvas
+              aria-label="Structure preview"
+              ref={canvas}
+              className="w-full h-[490px] bg-stone-100 rounded"
+              onPointerDown={(e) => (start.current = [e.clientX, e.clientY])}
+              onPointerUp={(e) => {
+                if (
+                  busy ||
+                  !group ||
+                  Math.hypot(e.clientX - start.current[0], e.clientY - start.current[1]) > 4
+                )
+                  return;
+                const box = e.currentTarget.getBoundingClientRect();
+                const i =
+                  scene.current?.pick(
+                    ((e.clientX - box.left) * 2) / box.width - 1,
+                    1 - ((e.clientY - box.top) * 2) / box.height,
+                    ends,
+                  ) ?? -1;
+                if (i < 0) return;
+                const idx = groups.findIndex((g) => g.indices.includes(i));
+                if (idx < 0) return;
+                if (idx !== active) {
+                  open(idx);
+                  select([i]);
+                } else {
+                  filter("");
+                  toggle(i);
+                }
+                turn(Math.floor(groups[idx].indices.indexOf(i) / 40));
+              }}
+            />
+            {boxing && shape && !busy && (
+              <StructureBox
+                pick={(from, to, add) => {
+                  const centres = scene.current?.projectCentres(shape.profile);
+                  if (!centres) return;
+                  const ids = inStructureBox(centres, from, to, solo ? new Set(highlighted) : undefined);
+                  const next = add ? [...new Set([...selected, ...ids])] : ids;
+                  if (next.length) {
+                    open(groups.findIndex((g) => g.indices.includes(next[0])));
+                  }
+                  select(next);
+                }}
+              />
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2 items-center mt-2">
+            <Button
+              size="sm"
+              disabled={busy}
+              aria-pressed={boxing}
+              variant={boxing ? "default" : "outline"}
+              onClick={() => boxMode(!boxing)}
+            >
+              {boxing ? t("返回旋轉", "Rotate") : t("框選", "Box select")}
+            </Button>
             <Button size="sm" variant="outline" onClick={() => isolate(!solo)}>
               {solo ? t("全部顯示", "Show all") : t("單獨查看", "Isolate")}
             </Button>
@@ -460,10 +535,15 @@ function Edit({
             )}
           </div>
           <p className="mt-2 text-xs text-stone-500">
-            {t(
-              "拖動旋轉，點選原件。青色為選取範圍。",
-              "Drag to rotate · click a part · teal shows the selection.",
-            )}
+            {boxing
+              ? t(
+                  "框選中心點，包括後方部件。Shift 加選，拖動已選件到左側組別。",
+                  "Includes centres at all depths. Shift adds. Drag the selection to a group.",
+                )
+              : t(
+                  "拖動旋轉，點選原件。青色為選取範圍。",
+                  "Drag to rotate · click a part · teal shows the selection.",
+                )}
           </p>
         </div>
         {group && (
@@ -474,11 +554,16 @@ function Edit({
                 className={input + " w-full mt-1"}
                 maxLength={60}
                 value={group.name}
-                onChange={(e) => change(groups.map((g, i) => (i === active ? { ...g, name: e.target.value } : g)))}
+                onChange={(e) =>
+                  change(groups.map((g, i) => (i === active ? { ...g, name: e.target.value } : g)))
+                }
               />
             </label>
             <p className="text-xs text-stone-500">
-              {t("組名將公開，請勿填寫工廠或私人資料。", "Public labels only. Omit factory and private details.")}
+              {t(
+                "組名將公開，請勿填寫工廠或私人資料。",
+                "Public labels only. Omit factory and private details.",
+              )}
             </p>
             <div className="flex justify-between">
               <button className="underline" onClick={() => select(group.indices)}>
@@ -486,7 +571,7 @@ function Edit({
               </button>
               <button onClick={() => select([])}>{t("取消選取", "Clear")}</button>
               <span>
-                {selected.length} / {group.indices.length}
+                {selected.length} {t("件", "selected")}
               </span>
             </div>
             <input
@@ -505,6 +590,9 @@ function Edit({
                 <button
                   className="border rounded py-1 aria-pressed:bg-teal-800 aria-pressed:text-white"
                   key={i}
+                  draggable={!busy && valid}
+                  onDragStart={(e) => drag(e, checked.has(i) ? selected : [i])}
+                  onDragEnd={endDrag}
                   aria-pressed={checked.has(i)}
                   onClick={() => toggle(i)}
                 >
@@ -523,6 +611,17 @@ function Edit({
                 </button>
               </div>
             )}
+            {!!selected.length && (
+              <div
+                draggable={!busy && valid}
+                data-testid="move-selection"
+                onDragStart={(e) => drag(e, selected)}
+                onDragEnd={endDrag}
+                className="text-center cursor-grab rounded border border-dashed border-teal-700 bg-teal-50 p-2 text-teal-900"
+              >
+                ⠿ {t("拖到左側組別", "Drag to a group")} · {selected.length}
+              </div>
+            )}
             <select
               aria-label="Destination"
               className={input + " w-full"}
@@ -532,7 +631,7 @@ function Edit({
               <option value={-1}>{t("＋ 新組別", "+ New group")}</option>
               {groups.map(
                 (g, i) =>
-                  i !== active && (
+                  (i !== active || selected.some((n) => !checkedInGroup.has(n))) && (
                     <option key={i} value={i}>
                       {g.name}
                     </option>
@@ -552,11 +651,11 @@ function Edit({
             <Button
               className="w-full"
               disabled={!selected.length || !valid || (target < 0 && !newName.trim())}
-              onClick={move}
+              onClick={() => move()}
             >
               {target < 0
                 ? t("建立組別", "Create group")
-                : selected.length === group.indices.length
+                : group.indices.every((i) => checked.has(i))
                   ? t("合併組別", "Merge groups")
                   : t("移動原件", "Move parts")}
             </Button>

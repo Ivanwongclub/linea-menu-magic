@@ -133,3 +133,17 @@ test("structure suggestions distinguish positions and template transfer respects
   assert.equal(matchPattern({profile:[null],layout:[layout[0]]},[profile[0]]),null);
   meshes.forEach(m=>{m.geometry.dispose();m.material.dispose()});
 });
+
+test('box selection includes overlapping centres, honours isolation and moves across groups',async()=>{
+ const {inStructureBox}=await import('../../../src/features/editor/lib/structureProfile.ts');
+ const {transfer,validLayout}=await import('../../../src/features/editor/lib/structureLayout.ts');
+ const centres=[[.1,.1],[.4,.3],[.4,.3],[.8,.9]];
+ const hits=inStructureBox(centres,[.6,.6],[.2,.2]);
+ assert.deepEqual(hits,[1,2]);
+ assert.deepEqual(inStructureBox(centres,[0,0],[1,1],new Set([1,3])),[1,3]);
+ const rows=[{name:'A',indices:[0,1]},{name:'B',indices:[2]},{name:'C',indices:[3]}];
+ const moved=transfer(rows,new Set(hits),2,'C');
+ assert.deepEqual(moved,[{name:'A',indices:[0]},{name:'C',indices:[1,2,3]}]);
+ assert(validLayout(moved,4));
+ assert.deepEqual(rows[0].indices,[0,1]);
+});

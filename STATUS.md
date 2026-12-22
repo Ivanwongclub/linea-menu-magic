@@ -1,3 +1,11 @@
+# P17.4–17.6 · Template recommendations, box selection and revision history
+
+Local dev only. Hold merge, push and deployment. Leave P3.3 for pre-release.
+
+- CMS Products → Structure Manager checks category, part count and geometry for series suggestions. Preview and apply explicitly. Box select uses projected centres at all depths, Shift adds, Isolate restricts selection. Drag selected parts to a group or use the destination menu.
+- Operator-only history starts when the migration is installed. Each superseded saved layout is archived transactionally. Restore loads a draft and saving creates a new revision. Automatic layouts are recalculated. No reconstruction of previously discarded revisions.
+- Local automated checks on 78 display models covered reversed profiles, synthetic rectangle selection, repartition (rename for singletons), SQL archive, restore and anonymous readback. Chrome component tests used a local API fixture with PostgreSQL for saves and history. #029 moved 431 parts and restored 18 groups, 2,200 ids. A synthetic 80-part private release matched one of two candidate profiles and merged 20 parts before restoration. No live uploads or writes.
+
 # P17.1–17.3 · Structure suggestions, thumbnails and series templates
 
 Local dev only. Hold merge, push and deployment. Leave P3.3 for pre-release.

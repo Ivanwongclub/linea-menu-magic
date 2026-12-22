@@ -106,6 +106,14 @@ export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[],litSele
     };
   }
   return {
+    projectCentres(profile:number[][]){
+      camera.updateMatrixWorld();
+      const v=new T.Vector3();
+      return profile.map(([x,y,z])=>{
+        v.set(x,y,z).project(camera);
+        return [(1+v.x)/2,(1-v.y)/2];
+      });
+    },
     face(layers:number[]){
       if(!face){
         face=displayFace(parts,layers);
