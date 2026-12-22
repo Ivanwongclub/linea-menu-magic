@@ -1,3 +1,11 @@
+# P21.1–21.4 · Multi-face layout options and fit sizes
+
+Local dev on ceca6fa8. Hold merge, push, deployment and P3.3. No changes to geometry, finish recipes or private sources.
+
+- Layout → Arrange layers searches the permitted six principal faces for one visible unpinned text and logo pair. Compare up to three face combinations, favour horizontal text and upright logos or request the existing logo angle. Inspect the proposed faces before applying. Suggest larger size uses the first successful sampled size, not a guaranteed minimum or stocked SKU. Resized proposals recheck the masks and footprints and commit size plus layout together. Other layer sets retain the existing solver.
+- P20 CSV baseline and P21 geometric replay on 78 full display models. WINC, square logo, 31 mm for #029 and 24 mm otherwise. Preview margin 0.5 mm and minimum type 1 mm. Initial front only 40/78 in both versions. Joint search at original size 61/78 (21 of 38 recovered). Another 16 at larger sample sizes, #025 unresolved. 67 models had multiple proposals. 73 first proposals were upright for both. Check angled text on #007, #011, #030 and #031. Not factory approval or 78 visual inspections.
+- Guest Chrome with local display assets and simulated empty CMS responses on P20 and P21. #072 24 mm back, #015 48 mm top with detail zoom, #029 31 mm upright logo 1.36 mm vs previous 2.51 mm at 22.5 degrees. Follow up on orientation/scale trade-offs and #025. 92 focused tests incl. unseen geometry and permission checks, app/node TypeScript and production build passed. External WINC-P21.html, WINC-P21-compare.png, WINC-P21-78.csv and incremental patch. No live writes.
+
 # P20.1–20.4 · Initial placement and resize
 
 Local dev only, based on c5993698. No merge, push or deployment. P3.3 stays deferred.

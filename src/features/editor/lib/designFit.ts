@@ -1,3 +1,4 @@
+import { orientedFit } from "./layoutOptions.ts";
 import type { Font } from "three/examples/jsm/loaders/FontLoader.js";
 import { fitLayer, fitsFace, overlapsArtwork, placementBoxes, type FaceMap } from "./faceSafety.ts";
 import { missingGlyphs } from "./jointLayout.ts";
@@ -26,6 +27,11 @@ export function locate(layer: Layer, others: Layer[], guide: Guide, fonts: Fonts
   const probe = layer.kind === "text" && layerRelief(layer).type === "emboss" && layer.placement.conform
     ? {...layer, placement: {...layer.placement, surfaceFit:true}} : layer;
   const {map, margin, minimum, target} = guide(probe);
+  if (probe.kind==="logo" || (probe.placement.layout==="straight" && !probe.placement.edge && !probe.placement.twoRows)) {
+    const aligned=orientedFit(map,probe,font,margin,minimum,avoid,[probe.placement.rotation_deg],
+      Math.max(.1,map.size/map.scale*.025),target);
+    if (aligned && valid(aligned)) return aligned;
+  }
   const search = probe.kind === "text" ? reserve(map,avoid) : map;
   const sized = (n:number):Layer => probe.kind === "text"
     ? {...probe,style:{...probe.style,text_size_mm:n}} : {...probe,content:{...probe.content,width_mm:n}};
