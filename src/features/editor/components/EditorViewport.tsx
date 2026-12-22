@@ -1,3 +1,5 @@
+import { LayerTextInput } from "./branding/LayerTextInput";
+import { ArtworkArrange } from "./ArtworkArrange";
 import {toFace,toModel,type LayoutFace} from "../lib/layoutFaces";
 import { useSyncExternalStore } from "react";
 import { loading, subscribeLoad } from "../lib/artworkLoading";
@@ -426,6 +428,11 @@ export function EditorViewport({
     return layer.visible && layer.content.type === "text" && box && crossesPlane(box, splitPlane)
       ? [layer.content.value] : [];
   }) : [];
+  const editText = useCanvasParts(s=>s.editText);
+  useEffect(()=>{
+    if (editText && editText!==selectedLayerId) useCanvasParts.setState({editText:null});
+  },[editText,selectedLayerId]);
+  useEffect(()=>()=>{useCanvasParts.setState({editText:null});},[url]);
   const selectedLayer = layers.find((l) => l.id === selectedLayerId) ?? null;
   // The baseline centre of an arc can be far from its rendered lettering.
   // Anchor the tray opposite the actual glyphs in the front view.
@@ -574,7 +581,7 @@ export function EditorViewport({
     controls.update();
   }, [partsReport, endInspection]);
 
-  const detailLayer = display && !alternate && !calibration && selectedLayer?.visible ? selectedLayer : null;
+  const detailLayer = selectedItems.length < 2 && display && !alternate && !calibration && selectedLayer?.visible ? selectedLayer : null;
   const inspectBox = detailLayer && textReport?.layerBoxes.get(detailLayer.id);
   const recessed = detailLayer && layerRelief(detailLayer).type === "deboss";
   const inspecting = !!detailLayer && detail === detailLayer.id;
@@ -628,7 +635,9 @@ export function EditorViewport({
   const eye=useCallback(()=>controlsRef.current?.object.position,[]);
   const editing=selectedLayer??outside[0];
   const dock=display && !alternate && !calibration ? host : null;
-  const guidePanel=!unchecked && editing && partsReport && !zoneDraft
+  const arranged = multiFace && selectedItems.length>1 && selectedItems.every(i=>i.kind==="layer")
+    ? layers.filter(l=>selectedItems.some(i=>i.id===l.id)) : [];
+  const guidePanel=!arranged.length && !unchecked && editing && partsReport && !zoneDraft
     ? <PlacementGuide logoSources={logoSources} rules={display?displayRules:null} docked={!!dock} multiFace={multiFace} front={frameModel} eye={eye} key={editing.id} layer={editing} groups={display?partsReport.groups:[]} en={en}/> : null;
   const dockItem = zoneDraft?.id ?? editing?.id;
   useEffect(()=>{
@@ -908,7 +917,14 @@ export function EditorViewport({
           <ViewportFallback />
         </div>
       )}
-      {showEditingGuides && !calibration && faceZ != null && selectedLayer && (
+      {showEditingGuides && editText && selectedLayer?.id===editText && selectedLayer.kind==="text" &&
+        <div className="absolute bottom-16 left-1/2 z-20 flex w-64 max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-lg border bg-white p-2 shadow-lg">
+          <LayerTextInput key={editText} layer={selectedLayer} autoFocus testId="canvas-text-input"
+            className="min-w-0 flex-1 rounded-md border border-teal-700 px-2 py-1.5 text-base"
+            onFinish={()=>useCanvasParts.setState({editText:null})}/>
+          <span className="text-xs text-teal-900">↵</span>
+        </div>}
+      {showEditingGuides && !calibration && faceZ != null && selectedLayer?.visible && (
         <HandlesOverlay key={selectedLayer.id} layer={selectedLayer} bridge={handleBridge} elements={handleElements} />
       )}
       {showEditingGuides && ruler && rulerMeasurements && (
@@ -916,6 +932,8 @@ export function EditorViewport({
       )}
       {!calibration && !alternate && !!partsReport?.groups.length && (
         <div className={`absolute ${trayAbove ? "top-3" : "bottom-3"} left-16 z-20 max-w-[70%] text-xs`}>
+          {dock && multiFace && !unchecked && !zoneDraft && layers.length>0 && createPortal(
+            <ArtworkArrange rules={displayRules??previewRules} key={url} layers={layers} items={arranged} logoSources={logoSources} en={en} front={frameModel}/>,dock)}
           {dock && guidePanel ? createPortal(guidePanel,dock) : guidePanel}
           {unchecked && <p role="status" className="bg-amber-100 p-2">{en?"Checking regions · export unavailable":"未能核實加工區 · 暫停匯出"}</p>}
           {prototype && <p className="bg-amber-100 p-2 text-amber-950">{partsReport.fixture === "button"

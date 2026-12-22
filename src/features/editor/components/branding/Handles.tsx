@@ -1,5 +1,7 @@
+import { editCanvasText } from "../../store/canvasParts";
+import { inkBounds, moveInk, snapInk, transformSet, type GuideLine } from "../../lib/artworkAlignment";
 import {toModel,toFace} from "../../lib/layoutFaces";
-import { useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -29,6 +31,8 @@ const RING_SEGMENTS = 96;
 export interface HandleBridge {
   facePoint: ((clientX: number, clientY: number) => FacePoint | null) | null;
   rects: Rect[];
+  lines?: GuideLine[];
+  span?: number;
 }
 
 export interface HandleElements {
@@ -105,6 +109,20 @@ export function HandleProjector({
     };
 
     const h = layerHandles(layer);
+    const multi = useEditorStore.getState().multiSelection.length>1;
+    if (multi && useEditorStore.getState().recipe.artwork_key) {
+      h.arcKnob = h.radius = null;
+      h.move = h.centre;
+    }
+    const guides = root.querySelector<SVGPathElement>("[data-guides]");
+    if (guides && bridge.current.lines?.length) {
+      const extent = bridge.current.span ?? 24;
+      guides.setAttribute("d",bridge.current.lines.map(({axis,value})=>{
+        const a=project(axis==="x"?{x:value,y:-extent}:{x:-extent,y:value});
+        const b=project(axis==="x"?{x:value,y:extent}:{x:extent,y:value});
+        return "M"+a.x+" "+a.y+" L"+b.x+" "+b.y;
+      }).join(" "));
+    } else if (guides?.hasAttribute("d")) guides.removeAttribute("d");
     const rects: Rect[] = [];
     place(arc, h.arcKnob);
     place(move, h.move);
@@ -157,8 +175,12 @@ export function HandlesOverlay({
   bridge: MutableRefObject<HandleBridge>;
   elements: MutableRefObject<HandleElements>;
 }) {
-  const { t } = useI18n();
-  const drag = useRef<{ start: DragStart; progress: DragProgress; pointerId: number } | null>(null);
+  const { t, language } = useI18n();
+  const [feedback,feedbackFor] = useState("");
+  const artwork=useEditorStore(s=>!!s.recipe.artwork_key);
+  const multi=useEditorStore(s=>s.multiSelection.length>1);
+  const en=language==="en";
+  const drag = useRef<{ start: DragStart; progress: DragProgress; pointerId: number; initial: Layer[]; peers: Layer[] } | null>(null);
   // 4i Q4: a finger gets no hover, so a handle under one says so while it is held.
   const [pressed, setPressed] = useState<HandleKind | null>(null);
 
@@ -166,12 +188,17 @@ export function HandlesOverlay({
     const at = bridge.current.facePoint?.(event.clientX, event.clientY);
     const store = useEditorStore.getState();
     const current = store.recipe.layers.find((l) => l.id === layer.id);
-    if (!at || !current) return;
+    if (!at || !current || drag.current || event.button!==0) return;
+    if (artwork && (current.layoutGroup?.pinned || (multi && store.multiSelection.some(i=>i.kind!=="layer")))) return;
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     const start: DragStart = { kind, layer: current, at };
-    drag.current = { start, progress: startProgress(start), pointerId: event.pointerId };
+    const ids = new Set(store.multiSelection.filter(i=>i.kind==="layer").map(i=>i.id));
+    const initial = store.recipe.layers.filter(l=>ids.has(l.id));
+    const peers = store.recipe.layers.filter(l=>l.visible && !ids.has(l.id) && (l.placement.face??"front")===(current.placement.face??"front"));
+    bridge.current.span=store.modelSizeMm??24;
+    drag.current = { start, progress: startProgress(start), pointerId: event.pointerId, initial, peers };
     setPressed(kind);
     store.beginDrag();
   };
@@ -181,22 +208,62 @@ export function HandlesOverlay({
     if (!active || active.pointerId !== event.pointerId) return;
     const at = bridge.current.facePoint?.(event.clientX, event.clientY);
     if (!at) return;
-    useEditorStore.getState().updateLayer(active.start.layer.id, dragPatch(active.start, active.progress, at));
+    const store = useEditorStore.getState();
+    const {start,initial,peers} = active;
+    const patch = dragPatch(start, active.progress, at);
+    const guide = store.guide;
+    if (!artwork || (start.kind!=="move" && !multi)) {
+      store.updateLayer(start.layer.id,patch);
+      return;
+    }
+    if (!guide || !initial.length) return;
+    const measure = (l:Layer)=>guide(l).boxes;
+    if (start.kind==="size" && start.layer.kind==="logo") {
+      const ratio=Math.hypot(at.x-start.layer.placement.centre_mm.x,at.y-start.layer.placement.centre_mm.y) /
+        Math.hypot(start.at.x-start.layer.placement.centre_mm.x,start.at.y-start.layer.placement.centre_mm.y);
+      feedbackFor(store.transformArtwork(transformSet(initial,measure,ratio),true) ? Math.round(ratio*100)+"%" : (en?"Cannot resize":"未能縮放"));
+      return;
+    }
+    const delta = {x:at.x-start.at.x,y:at.y-start.at.y};
+    const right=bridge.current.facePoint?.(event.clientX+6,event.clientY);
+    const down=bridge.current.facePoint?.(event.clientX,event.clientY+6);
+    const tolerance=(axis:"x"|"y")=>right&&down&&!event.altKey?
+      Math.min((bridge.current.span??24)*.025,Math.hypot(right[axis]-at[axis],down[axis]-at[axis])):0;
+    const {offset,lines}=snapInk(inkBounds(initial.flatMap(measure)),
+      peers.map(l=>inkBounds(measure(l))),delta,{x:tolerance("x"),y:tolerance("y")});
+    const apply=(p:FacePoint)=>store.transformArtwork(initial.map(l=>moveInk(l,p.x,p.y)),true);
+    const ok=apply(offset);
+    bridge.current.lines=ok?lines:[];
+    if (!ok && !(lines.length && apply(delta))) {
+      feedbackFor(en?"Check boundary or overlap":"請檢查邊界或重疊");
+      return;
+    }
+    const gap=lines.find(l=>l.gap!=null)?.gap;
+    const moved=ok?offset:delta;
+    feedbackFor(ok && gap!=null ? (en?"Gap ":"間距 ")+gap.toFixed(2)+" mm" :
+      "Δ "+moved.x.toFixed(2)+" / "+moved.y.toFixed(2)+" mm");
   };
 
   const onUp = (event: ReactPointerEvent<SVGGElement>) => {
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return;
     drag.current = null;
+    bridge.current.lines=[];
+    feedbackFor("");
     setPressed(null);
     useEditorStore.getState().endDrag();
   };
 
+  useEffect(()=>()=>{
+    bridge.current.lines=[];
+    if (drag.current) useEditorStore.getState().endDrag();
+  },[bridge]);
   const handlers = (kind: HandleKind, pressedClass = "") => ({
     onPointerDown: onDown(kind),
     onPointerMove: onMove,
     onPointerUp: onUp,
     onPointerCancel: onUp,
+    onLostPointerCapture: onUp,
     "data-pressed": pressed === kind,
     // The press state itself: the handle's own shape darkens while it is
     // held, so a finger sees what it has hold of.
@@ -206,13 +273,16 @@ export function HandlesOverlay({
 
   const r = HANDLE_HIT_PX / 2;
   return (
+    <>
+    {feedback && <div data-testid="drag-readout" className="pointer-events-none absolute bottom-16 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-lg bg-teal-950 px-3 py-1.5 text-xs tabular-nums text-white">{feedback}</div>}
     <svg
       ref={(el) => (elements.current.root = el)}
-      className={cn("pointer-events-none absolute inset-0 h-full w-full",layer.placement.surfaceFit && !pressed && "opacity-0 hover:opacity-100 focus-within:opacity-100")}
+      className={cn("pointer-events-none absolute inset-0 h-full w-full",layer.placement.surfaceFit && !pressed && "opacity-70 hover:opacity-100 focus-within:opacity-100")}
       style={{ visibility: "hidden" }}
       data-testid="layer-handles"
       data-layer-id={layer.id}
     >
+      <path data-guides="" stroke="#00a99a" strokeWidth={1.5} strokeDasharray="6 3" fill="none"/>
       <g ref={(el) => (elements.current.ring = el)} data-testid="handle-radius" aria-label={t("editor.handles.radius")} {...handlers("radius", "[&>path:last-of-type]:stroke-[2.5]")}>
         <path fill="none" stroke="transparent" strokeWidth={HANDLE_HIT_PX} style={{ pointerEvents: "stroke" }} />
         <path fill="none" stroke="hsl(var(--background))" strokeWidth={3} style={{ pointerEvents: "none" }} />
@@ -231,11 +301,12 @@ export function HandlesOverlay({
         <circle r={r} fill="transparent" />
         <rect x={-5} y={-5} width={10} height={10} fill="hsl(var(--background))" stroke="hsl(var(--foreground))" strokeWidth={1.5} />
       </g>
-      <g ref={(el) => (elements.current.move = el)} data-testid="handle-move" aria-label={t("editor.handles.move")} {...handlers("move", "[&>circle:last-of-type]:fill-foreground [&>path]:stroke-background")}>
+      <g ref={(el) => (elements.current.move = el)} data-testid="handle-move" onDoubleClick={()=>editCanvasText(layer.id)} aria-label={t("editor.handles.move")} {...handlers("move", "[&>circle:last-of-type]:fill-foreground [&>path]:stroke-background")}>
         <circle r={r} fill="transparent" />
         <circle r={7} fill="hsl(var(--background))" stroke="hsl(var(--foreground))" strokeWidth={1.5} />
         <path d="M-3.5 0H3.5M0 -3.5V3.5" stroke="hsl(var(--foreground))" strokeWidth={1.25} />
       </g>
     </svg>
+    </>
   );
 }

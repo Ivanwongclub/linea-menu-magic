@@ -1,3 +1,6 @@
+import { editCanvasText } from "../../store/canvasParts";
+import { brandingLayerId } from "../../lib/wireframeMeshes";
+import type { ThreeEvent } from "@react-three/fiber";
 import {toModel,faceAngle,facePitch,type LayoutFace} from "../../lib/layoutFaces";
 import { printedSurfaceHeight } from "../../lib/printedSurface";
 import { drape, surfaceZ } from "../../lib/surfaceText";
@@ -106,6 +109,7 @@ export interface TextSceneReport {
 }
 
 interface BrandingMeshesProps {
+  editable?: boolean;
   surfaceMap?: (face?:LayoutFace)=>FaceMap;
   layers: Layer[];
   /** The artwork behind each logo layer, by layer id (4k, 6a) — pending file or downloaded asset. */
@@ -385,7 +389,7 @@ function reliefMaterials(): ReliefMaterials {
  * opening mask, a depth punch, and the recess's walls and floor as their own
  * meshes (R2). Geometry only for display — never part of the measured model.
  */
-export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, material, layerMaterials, baseColourHex, baseGradient, gradientBounds, paintGroups, groupPaints, groupBounds, partGradientBounds, onGroupReady, onReport }: BrandingMeshesProps) {
+export function BrandingMeshes({ editable, surfaceMap, layers, logoSources, model, faceZ, material, layerMaterials, baseColourHex, baseGradient, gradientBounds, paintGroups, groupPaints, groupBounds, partGradientBounds, onGroupReady, onReport }: BrandingMeshesProps) {
   const [fonts, setFonts] = useState<Record<string, Font>>({});
   /** Bumped when a raster artwork finishes decoding, so the layout runs again. */
   const [textureVersion, setTextureVersion] = useState(0);
@@ -837,7 +841,12 @@ export function BrandingMeshes({ surfaceMap, layers, logoSources, model, faceZ, 
     }
   });
 
-  return <primitive object={group} />;
+  return <primitive object={group} onDoubleClick={editable ? (event: ThreeEvent<MouseEvent>)=>{
+    const id = brandingLayerId(event.object);
+    if (!id || event.delta>4 || !layers.some(l=>l.id===id && l.kind==="text")) return;
+    event.stopPropagation();
+    editCanvasText(id);
+  } : undefined} />;
 }
 
 /** A short, stable key per uploaded artwork, so the geometry cache isn't keyed by the whole file. */

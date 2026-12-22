@@ -84,8 +84,8 @@ export function FacePreview({context,side,layers,ratio=1,logoSources=empty}:{log
 }
 
 const empty:Record<string,LogoSource>={};
-export function LayoutDesk({context,layers,preview,active,rules,extent,en,front,ratio,logoSources=empty,arrangeGroup}:{
-  context:Context;layers:Layer[];preview?:Layer[];active:string;rules:Rules;extent:number;en:boolean;
+export function LayoutDesk({context,layers,preview,active,rules,extent,en,front,ratio,logoSources=empty,arrangeGroup,hasOverview}:{
+  hasOverview?:boolean;context:Context;layers:Layer[];preview?:Layer[];active:string;rules:Rules;extent:number;en:boolean;
   front:(face:LayoutFace)=>void;ratio:number;logoSources?:Record<string,LogoSource>;arrangeGroup:(id:string)=>void;
 }){
   const [picked,pick]=useState<string[]>([]);
@@ -103,8 +103,9 @@ export function LayoutDesk({context,layers,preview,active,rules,extent,en,front,
   const faceNames=en?["Front","Back","Left","Right","Top","Bottom"]:["正面","背面","左側","右側","頂面","底面"];
   const cls="rounded border border-teal-900/20 bg-white px-2 py-1 disabled:opacity-40 hover:border-teal-700";
   return <div className="mb-2 space-y-2" data-testid="layout-desk">
+    {(!hasOverview||preview)&&<>
     <button type="button" aria-expanded={open} className="flex w-full items-center justify-between font-semibold" onClick={()=>expand(!open)}>
-      {t("加工面預覽","Face previews")} <span>{open?"−":"＋"}</span></button>
+      {preview?t("試排預覽","Proposed layout"):t("加工面預覽","Face previews")} <span>{open?"−":"＋"}</span></button>
     {open&&<div className="grid grid-cols-3 gap-1">
       {processFaces.map((f,i)=>{
         const count=shown.filter(l=>(l.placement.face??"front")===f).length;
@@ -115,6 +116,7 @@ export function LayoutDesk({context,layers,preview,active,rules,extent,en,front,
       })}
       <small className="col-span-3">{t("位置示意　綠 · 文字　橙 · Logo　× 未開放","Footprints · Teal text / Orange logo / × Closed")}</small>
     </div>}
+    </>}
     {risks&&<p role="status" className="text-amber-900">{t("跨面位置接近，請覆核間距及凹刻深度。","Nearby faces · review spacing and cut depth.")}</p>}
     {shown.map(l=>{
       const {small,span,stroke}=reviewSize(l,rules.minText??1,strokes[l.id]?.strokeMm);

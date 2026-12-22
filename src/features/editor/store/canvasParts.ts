@@ -5,6 +5,7 @@ import { useEditorStore } from "./useEditorStore";
 
 type Menu = { x:number; y:number; hits:number[] };
 type CanvasParts = {
+  editText?: string | null;
   host?: HTMLDivElement|null;
   focus: {index:number} | null;
   box: boolean;
@@ -57,4 +58,12 @@ export function focusPart(index:number) {
   if (s.isolatedPartIndex!=null && s.isolatedPartIndex!==index) s.toggleIsolatePart(s.isolatedPartIndex);
   pickCanvasPart(index);
   useCanvasParts.setState({focus:{index},box:false,cycle:null});
+}
+
+export function editCanvasText(id:string) {
+  const state = useEditorStore.getState();
+  if (!state.recipe.artwork_key || state.zoneDraft || state.zonePicking || state.paintZoneId ||
+      !state.recipe.layers.some(l=>l.id===id && l.kind==="text" && l.visible)) return;
+  state.select({kind:"layer",id});
+  if (useEditorStore.getState().selection?.id===id) useCanvasParts.setState({editText:id});
 }

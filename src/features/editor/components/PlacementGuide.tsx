@@ -324,7 +324,7 @@ export function PlacementGuide({logoSources,rules,docked,layer,en,groups,front,e
         {en?"Preview":"預覽"} · {labels[face]} · {layer.kind==="logo"?(en?"Auto fit to apply":"自動定位以套用"):(en?"Smart Layout to apply":"智能排版以套用")}
       </div>}
     </div>}
-    {multiFace&&layoutFonts&&!!extent&&<JointLayout logoSources={logoSources} en={en} layers={layers} context={layoutFonts} extent={extent} rules={rules} front={front} active={layer.id} choice={choice}/>}
+    {multiFace&&layoutFonts&&!!extent&&<JointLayout hasOverview={docked} logoSources={logoSources} en={en} layers={layers} context={layoutFonts} extent={extent} rules={rules} front={front} active={layer.id} choice={choice}/>}
     {overlap && <p role="status" data-testid="overlap-warning" className="mb-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
       {en?"Possible overlap · Move a layer or auto-fit the logo.":"圖文可能重疊 · 請移動圖層或自動定位 Logo。"}
     </p>}

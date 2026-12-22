@@ -1,3 +1,4 @@
+import { validSet } from "../lib/artworkAlignment.ts";
 import {arrange,disjoint} from "../lib/multiLayout.ts";
 import { artworkScope, styleArtwork, type ArtworkStyle } from "../lib/artworkScope.ts";
 import { assignPartFinish, finishTargets } from "../lib/partFinishes.ts";
@@ -160,6 +161,7 @@ interface EditorState {
    * E2 U10 because the manufacturing strip left the viewport column for the
    * bottom of the workspace and still needs the edge-margin reference.
    */
+  transformArtwork: (edits:Layer[],continuous?:boolean)=>boolean;
   applyLayout: (layers:Layer[])=>void;
   groupLayout:(ids:string[],name:string)=>void;
   editLayoutGroup:(id:string,change:"unpack"|"pin"|{name:string})=>void;
@@ -717,6 +719,20 @@ export const useEditorStore = create<EditorState>((set) => ({
       return {...discrete(s,r=>({...r,layers:[...r.layers,...added]})),pendingLogos};
     });
     return copied;
+  },
+  transformArtwork: (edits,continuous=false) => {
+    let accepted=false;
+    set(s=>{
+      const {guide,faceCheck,recipe,multiSelection}=s;
+      const byId=new Map(edits.map(l=>[l.id,l]));
+      if (!recipe.artwork_key || !guide || !faceCheck || multiSelection.length!==byId.size ||
+          !multiSelection.every(item=>item.kind==="layer" && byId.has(item.id)) ||
+          !validSet(recipe.layers,edits,l=>guide(l).boxes,faceCheck)) return s;
+      accepted=true;
+      const next={...recipe,layers:recipe.layers.map(l=>byId.get(l.id)??l)};
+      return {...(continuous?{recipe:next}:discrete(s,()=>next)),faceBlocked:false};
+    });
+    return accepted;
   },
   applyLayout: layers=>set(s=>{
     const byId=new Map(layers.map(l=>[l.id,l]));

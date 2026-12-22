@@ -1198,6 +1198,7 @@ export function EditorModelScene({
           enabled={showEditingGuides && !editingZone && !calibration && !hover}
         />
         <BrandingMeshes
+          editable={showEditingGuides && !calibration && !editingZone && primaryParts && url.startsWith("display:")}
           surfaceMap={surfaceMap}
           layers={layers}
           logoSources={logoSources}

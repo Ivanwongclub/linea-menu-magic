@@ -1,3 +1,13 @@
+# P14.1–14.4 · Artwork alignment and face overview
+
+Local dev only. P3.3 stays deferred to pre-release. Geometry, Lab recipes, original file access, export and factory rules are unchanged.
+
+- Double-click lettering or its move handle to edit with the existing IME input. Drag by the move handle. Centre, peer edges and equal spacing use projected glyph and Logo bounds. Hold Alt to bypass snap.
+- Select multiple branding layers on one face to align, distribute (3+), resize, move or nudge. Validate every member against the current face, part, processing rules and other artwork before changing the recipe. A drag is one undo step. Cross-face sets stay on their assigned faces.
+- Design overview shows visible artwork footprints on six faces plus any used slopes. Clicking a thumbnail only changes the camera. Smart Layout proposals have their own preview.
+- Local Chrome guest run with verified display chunks and seeded text and SVG. All 78 rendered two glyphs and one Logo with the original triangle counts (27,558,797 total), cycling one approved Finish per design. 59 at 24 mm and 19 at 28–96 mm. All rejected an out-of-bounds group move. 56 same-face sets moved and undid. 22 cross-face sets rejected combined moves. One synthetic two-chunk perforated tag also passed via mocked CMS catalogue and storage responses. No live upload or factory sign-off.
+- #049 mouse checks covered direct glyph editing, snapping, Alt, group scale, alignment, drag, undo and preview changes. Local TypeScript app and node checks, build and 604 unit tests passed. ESLint on edited TS files reported five existing warnings.
+
 # P13.1–13.4 · Designer workspace and multi-face workflow
 
 Local dev only. P3.3 remains deferred to pre-release. No change to source geometry, approved Lab recipes, CMS access or processing thresholds.

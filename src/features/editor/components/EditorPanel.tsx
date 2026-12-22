@@ -121,7 +121,8 @@ export function EditorPanel({
   const draft = useEditorStore(s => s.zoneDraft?.id);
   const multiple = useEditorStore(s => s.multiSelection.length > 1);
   const subject = draft ?? (selected && selected.kind + "/" + selected.id);
-  const contextual = artwork && !alternateModel && !!subject && !draft && !multiple && selected?.kind === "layer";
+  const onlyLayers = useEditorStore(s=>s.multiSelection.every(i=>i.kind==="layer"));
+  const contextual = onlyLayers && artwork && !alternateModel && !!subject && !draft && selected?.kind === "layer";
   const [section, setSection] = useState<"layout" | "style" | "product">("layout");
   const showLayout = section === "layout" || (!workspace.wide && section === "product");
   const panel = useRef<HTMLDivElement>(null);

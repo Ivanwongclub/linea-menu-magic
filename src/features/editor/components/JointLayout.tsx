@@ -10,9 +10,9 @@ import type {LayoutFace} from "../lib/layoutFaces";
 
 type Context=NonNullable<ReturnType<typeof useEditorStore.getState>["layoutFonts"]>;
 type Offer={size:number;pair:Layer[];layers:Layer[];context:Context};
-export default function JointLayout({layers,context,extent,rules,front,en,active,choice,logoSources}:{
+export default function JointLayout({layers,context,extent,rules,front,en,active,choice,logoSources,hasOverview}:{
   layers:Layer[];context:Context;extent:number;rules?:Rules|null;front:(f:LayoutFace)=>void;
-  en:boolean;active:string;choice?:number;logoSources?:Record<string,LogoSource>;
+  en:boolean;active:string;choice?:number;hasOverview?:boolean;logoSources?:Record<string,LogoSource>;
 }){
   const [offer,show]=useState<Offer>();
   const [notice,say]=useState("");
@@ -72,7 +72,7 @@ export default function JointLayout({layers,context,extent,rules,front,en,active
     front(face);
   };
   return <section className="mb-2 rounded-lg bg-teal-50 p-2 text-xs text-teal-950">
-    <LayoutDesk layers={layers} context={context} active={active} rules={rules??previewRules} extent={extent}
+    <LayoutDesk hasOverview={hasOverview} layers={layers} context={context} active={active} rules={rules??previewRules} extent={extent}
       en={en} front={front} ratio={(offer?.size??extent)/extent} logoSources={logoSources}
       preview={offer?.pair} arrangeGroup={id=>void search(id)}/>
     {visible.length>1&&<button type="button" className="w-full rounded-md bg-teal-900 px-2 py-2 text-white disabled:opacity-50"
