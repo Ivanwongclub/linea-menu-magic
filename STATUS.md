@@ -1,3 +1,12 @@
+# P16.5 · Sales follow-up and quotation preview
+
+Local dev only. Hold merge, push and deployment. P3.3 remains a pre-release task.
+
+- Open CMS Enquiries. Queue counts cover all matching cases after search, Mine and status filters. Queues can overlap. Next follow-up is sorted earliest first. The visible staff list refreshes every minute while idle. Refresh the selected detail when its version changes.
+- Hong Kong calendar dates. A new enquiry, customer message or revision request is due the next day. A reply clears the task. An issued quote is due three days before expiry or on issue if later. Only the assigned salesperson may schedule or complete reminders. A later qualifying event starts the next cycle. Accepted, declined and closed cases leave the reminder queues. Expired is an independent signal. No reminder emails or automatic validity changes.
+- Both portals can preview the issued quote. Print / Save PDF uses an isolated A4 print frame. Disable browser headers and footers. Drafts are labelled. This uses browser printing, with no server archive or automated attachment.
+- Local Chrome verified expired vs due, reminder completion, customer privacy, printable customer and staff copies, acceptance and removal from reminders. Checked 70 bilingual lines over three A4 pages. SQL harness checks 35-case pagination and denial of stale or unauthorized actions. The local Supabase replay omitted the same unsupported legacy storage-admin grant as P16. Production SQL remains intact. Confirm follow-up policy and business identity before launch.
+
 # P15.1–15.4 · Designer controls and client review
 
 Local dev only. Hold merge, push and deployment. Keep P3.3 and production concurrency testing for the pre-release pass. Preserve original geometry and private sources, the ten approved Lab finishes and existing production safeguards. All paths must continue to work for new CMS models without SKU-specific code.

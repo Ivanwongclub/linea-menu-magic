@@ -2080,6 +2080,8 @@ export type Database = {
     }
     Functions: {
       sales_access: { Args: never; Returns: boolean }
+      sales_queue: { Args: { p: Json }; Returns: Json }
+      sales_followup: { Args: { p: Json }; Returns: undefined }
       sales_submit: { Args: { p: Json }; Returns: string }
       sales_inbox: { Args: { p: Json }; Returns: Json }
       sales_action: { Args: { p: Json }; Returns: undefined }

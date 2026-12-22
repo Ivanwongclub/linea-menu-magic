@@ -32,7 +32,7 @@ test "$(db -c "select to_regclass('public.artwork_jobs') is null")" = t
 db -f "$d/plan"
 db -f "$d/plan"
 generate existing | db -f -
-test "$(db -c 'select count(*) from winc_deploy.history')" = 11
+test "$(db -c 'select count(*) from winc_deploy.history')" = 12
 db -c "update winc_deploy.history set digest='drift'"
 if db -f "$d/plan" 2>"$d/error";then exit 1;fi
 grep 'checksum drift' "$d/error"
@@ -166,3 +166,42 @@ begin
 end $$;
 SQL
 echo 'Sales receipt, ownership, private notes, approval, amount, conflict and decline passed'
+
+db -f - <<'SQL'
+-- All changes below are confined to the disposable PostgreSQL cluster.
+insert into sales_cases(request_key,buyer,guest,contact,subject,message,assigned,state,draft)
+select gen_random_uuid(),'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',false,
+ '{"name":"Followup fixture"}','quote','Followup fixture','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','sent',
+ jsonb_build_object('until',(now() at time zone 'Asia/Hong_Kong')::date+case when n=1 then -1 else 2 end)
+from generate_series(1,35) n;
+insert into sales_events(case_id,kind,internal,payload,created_at)
+select id,'sent',false,draft,now()-interval '8 days' from sales_cases where message='Followup fixture';
+set local role authenticated;
+do $$
+declare args jsonb:='{"search":"Followup fixture","mine":"yes","queue":"expired"}';
+item jsonb; task jsonb; today date:=(now() at time zone 'Asia/Hong_Kong')::date;
+begin
+ perform set_config('test.uid','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',true);
+ assert sales_queue(args)->'counts'->>'late'='35';
+ assert sales_queue(args)->'counts'->>'soon'='34';
+ assert jsonb_array_length(sales_queue(args||'{"queue":"all","offset":30}'::jsonb)->'items')=5;
+ item:=sales_queue(args)->'items'->0;
+ task:=jsonb_build_object('id',item->>'id','action','schedule','version',0,'date',today);
+ perform sales_followup(task);
+ assert sales_queue(args)->'counts'->>'today'='1';
+ assert sales_queue(args)->'items'->0->>'expiry'=(today-1)::text;
+ begin
+   perform sales_followup(task);
+   raise exception 'stale version accepted';
+ exception when raise_exception then assert sqlerrm='Case changed';end;
+ perform sales_followup(task||'{"action":"complete","version":1}'::jsonb);
+ assert sales_queue(args)->'items'->0->>'due' is null;
+ perform set_config('test.uid','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',true);
+ assert jsonb_array_length(sales_inbox(task)->'items'->0->'events')=1;
+ begin
+   perform sales_queue(args);
+   raise exception 'Member opened staff queue';
+ exception when raise_exception then assert sqlerrm='Sales access required';end;
+end $$;
+SQL
+echo 'Follow-up pagination, expiry, schedule, stale write, completion and privacy passed'

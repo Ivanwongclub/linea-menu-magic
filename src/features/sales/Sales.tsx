@@ -6,9 +6,10 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import { Button } from "@/components/ui/button";
 import { RefreshCw, ArrowRight } from "lucide-react";
+import { Quotation } from "./Quotation";
 import "./sales.css";
 
-type Quote = {
+export type Quote = {
   number: number;
   currency: string;
   quantity: number;
@@ -26,7 +27,19 @@ type Entry = {
   delivery?: string;
   data: Partial<Quote> & { text?: string };
 };
-type Ticket = {
+const queues = {
+  all: "All enquiries",
+  late: "Overdue",
+  today: "Due today",
+  soon: "Expiring ≤ 3 days",
+  expired: "Expired quotes",
+  free: "Unassigned",
+};
+type Queue = keyof typeof queues;
+export type Ticket = {
+  due?: string;
+  expiry?: string;
+  tags?: Queue[];
   id: string;
   ref: string;
   state: string;
@@ -44,8 +57,15 @@ type Ticket = {
   draft?: Quote;
   events: Entry[];
 };
-type Inbox = { items: Ticket[]; staff?: { id: string; label: string }[]; approve: boolean };
+type Inbox = {
+  counts?: Partial<Record<Queue, number>>;
+  items: Ticket[];
+  staff?: { id: string; label: string }[];
+  approve: boolean;
+};
 const labels: Record<string, string> = {
+  schedule: "Reminder set",
+  complete: "Follow-up completed",
   new: "New",
   open: "In progress",
   draft: "Draft",
@@ -74,7 +94,7 @@ const labels: Record<string, string> = {
 const date = (s: string) => new Date(s).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Hong_Kong" }).format(new Date());
 async function inbox(p: Record<string, Json>) {
-  const { data, error } = await supabase.rpc("sales_inbox", { p });
+  const { data, error } = await supabase.rpc(p.staff && !p.id ? "sales_queue" : "sales_inbox", { p });
   if (error) throw error;
   return data as unknown as Inbox;
 }
@@ -105,15 +125,22 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
   const [params] = useSearchParams();
   const [search, setSearch] = useState(params.get("ref") || "");
   const [status, setStatus] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [queue, setQueue] = useState<Queue>("all");
   const [mine, setMine] = useState(false);
   const [offset, setOffset] = useState(0);
   const [selected, select] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const scope = { staff, key: token };
-  const filter = { ...scope, search, status, mine: mine ? "yes" : "", offset };
+  const filter = { ...scope, search, status, queue, mine: mine ? "yes" : "", offset };
   const config = { retry: false, gcTime: 0, refetchOnWindowFocus: false };
-  const list = useQuery({ ...config, queryKey: ["tickets", uid, filter], queryFn: () => inbox(filter) });
+  const list = useQuery({
+    ...config,
+    refetchInterval: staff && !editing && !busy ? 60000 : false,
+    queryKey: ["tickets", uid, filter],
+    queryFn: () => inbox(filter),
+  });
   const rows = list.data?.items.slice(0, 30) || [];
   const id = rows.find((x) => x.id === selected)?.id || rows[0]?.id;
   const detail = useQuery({
@@ -123,7 +150,10 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
     queryFn: () => inbox({ ...scope, id }),
   });
   const r = detail.data?.items[0];
+  const issued = r?.events.filter((ev) => ev.kind === "sent").at(-1);
+  const active = rows.find((t) => t.id === id);
   function reset() {
+    setEditing(false);
     setOffset(0);
     select("");
     setFailure("");
@@ -136,9 +166,12 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
     setBusy(true);
     setFailure("");
     try {
-      const { error } = await supabase.rpc("sales_action", {
-        p: { ...scope, id: r.id, version: r.version, action, ...fields },
-      });
+      const { error } = await supabase.rpc(
+        action === "schedule" || action === "complete" ? "sales_followup" : "sales_action",
+        {
+          p: { ...scope, id: r.id, version: r.version, action, ...fields },
+        },
+      );
       if (error) {
         setFailure(
           error.message.includes("Case changed")
@@ -147,6 +180,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
         );
         return;
       }
+      setEditing(false);
       select(r.id);
       await refresh();
     } catch {
@@ -182,6 +216,35 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
           </Button>
         </div>
       </header>
+      {staff && list.data && (
+        <nav aria-label="Follow-up queues" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-5">
+          {(Object.keys(queues) as Queue[]).map((k) => (
+            <button
+              type="button"
+              key={k}
+              aria-pressed={queue === k}
+              disabled={busy}
+              onClick={() => {
+                reset();
+                setQueue(k);
+              }}
+              className="text-left rounded border p-3 hover:bg-stone-50 aria-pressed:bg-teal-950 aria-pressed:text-white"
+            >
+              <span className="block text-xs">{queues[k]}</span>
+              <strong
+                className={
+                  "text-2xl " +
+                  (queue !== k && ["late", "expired"].includes(k) && list.data.counts?.[k]
+                    ? "text-orange-800"
+                    : "")
+                }
+              >
+                {list.data.counts?.[k] || 0}
+              </strong>
+            </button>
+          ))}
+        </nav>
+      )}
       {list.error || detail.error ? (
         <p role="alert">
           {staff
@@ -241,6 +304,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                   </label>
                 )}
               </div>
+              {staff && <div className="text-xs text-stone-500">Earliest follow-up first · Hong Kong time</div>}
               <div className="border divide-y max-h-96 lg:max-h-[65vh] overflow-auto">
                 {rows.map((t) => (
                   <button
@@ -249,6 +313,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                     disabled={busy}
                     key={t.id}
                     onClick={() => {
+                      setEditing(false);
                       select(t.id);
                       setFailure("");
                     }}
@@ -260,9 +325,30 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                       <span className="text-xs">{labels[t.state]}</span>
                     </div>
                     <div className="font-medium truncate my-1">
-                      {staff ? t.contact.name : t.name || t.product || labels[t.subject]}
+                      {staff ? t.contact.company || t.contact.name : t.name || t.product || labels[t.subject]}
                     </div>
-                    <div className="text-xs text-stone-500">{date(t.updated)}</div>
+                    {staff ? (
+                      <>
+                        <div className="text-xs text-stone-500 truncate">
+                          {t.product || t.contact.name} ·{" "}
+                          {detail.data?.staff?.find((u) => u.id === t.assigned)?.label || "Unassigned"}
+                        </div>
+                        <div className="flex flex-wrap gap-2 text-xs mt-2">
+                          {t.due && (
+                            <span
+                              className={
+                                t.tags?.includes("late") ? "text-orange-800 font-medium" : "text-teal-800"
+                              }
+                            >
+                              {t.tags?.includes("late") ? "Overdue" : "Follow up"} · {t.due}
+                            </span>
+                          )}
+                          {t.tags?.includes("expired") && <span className="text-red-800">Quote expired</span>}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="text-xs text-stone-500">{date(t.updated)}</div>
+                    )}
                   </button>
                 ))}
               </div>
@@ -273,13 +359,23 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
             </aside>
           )}
           <section className="min-w-0">
+            {staff && active && r && active.version !== r.version && !busy && (
+              <p role="status" className="p-3 bg-amber-50">
+                Updated by another user. Refresh before continuing.
+              </p>
+            )}
             {failure && (
               <p className="p-3 mb-3 bg-amber-50 text-red-800 sticky top-20 z-10" role="alert">
                 {failure}
               </p>
             )}
             {r && detail.data ? (
-              <fieldset disabled={busy} key={r.id + ":" + r.version} className="space-y-4 min-w-0">
+              <fieldset
+                onChange={() => setEditing(true)}
+                disabled={busy}
+                key={r.id + ":" + r.version}
+                className="space-y-4 min-w-0"
+              >
                 <div className="border p-5 space-y-3">
                   <div className="flex justify-between flex-wrap gap-2">
                     <small>
@@ -299,6 +395,19 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                       .join(" · ")}
                   </div>
                   <p className="whitespace-pre-wrap">{r.message}</p>
+                  {issued && r.state === "sent" && (
+                    <div className="flex items-center gap-3 flex-wrap rounded bg-teal-50 p-3">
+                      <b>
+                        {issued.data.currency}{" "}
+                        {issued.data.total?.toLocaleString("en-GB", { minimumFractionDigits: 2 })}
+                      </b>
+                      <span className="mr-auto">
+                        {String(issued.data.until) < today() ? "Expired" : "Valid through"} · {issued.data.until}{" "}
+                        (HK)
+                      </span>
+                      <Quotation ticket={r} quote={issued.data as Quote} issued={issued.at} />
+                    </div>
+                  )}
                   {r.snapshot && (
                     <details className="bg-stone-50 p-3">
                       <summary className="cursor-pointer">
@@ -336,6 +445,54 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                     </form>
                   )}
                 </div>
+                {staff && active && !["closed", "accepted", "declined"].includes(r.state) && (
+                  <div className="bg-stone-50 p-4 border rounded space-y-2">
+                    <div className="flex justify-between flex-wrap gap-2">
+                      <b className={active.tags?.includes("late") ? "text-orange-800" : "text-teal-900"}>
+                        {active.due
+                          ? (active.tags?.includes("late") ? "Overdue since " : "Follow up · ") + active.due
+                          : "No follow-up scheduled"}
+                      </b>
+                      {active.expiry && (
+                        <span>
+                          {active.tags?.includes("expired") ? "Quote expired" : "Quote valid through"} ·{" "}
+                          {active.expiry}
+                        </span>
+                      )}
+                    </div>
+                    {r.assigned === uid ? (
+                      <form
+                        className="flex flex-wrap gap-2 items-center"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void act("schedule", { date: String(new FormData(e.currentTarget).get("due")) });
+                        }}
+                      >
+                        <label className="max-w-48">
+                          <input
+                            aria-label="Follow-up date"
+                            type="date"
+                            name="due"
+                            min={today()}
+                            required
+                            defaultValue={active.due && active.due > today() ? active.due : today()}
+                          />
+                        </label>
+                        <Button variant="outline">Set reminder</Button>
+                        {active.due && (
+                          <Button variant="ghost" type="button" onClick={() => void act("complete")}>
+                            Mark done
+                          </Button>
+                        )}
+                      </form>
+                    ) : (
+                      <p className="text-xs">Assign this case to yourself to manage reminders.</p>
+                    )}
+                    <p className="text-xs text-stone-600">
+                      Internal only · changing this date does not extend a quote.
+                    </p>
+                  </div>
+                )}
                 {staff && r.subject === "quote" && r.assigned && (
                   <QuoteTools ticket={r} owner={uid === r.assigned} approve={detail.data.approve} act={act} />
                 )}
@@ -390,30 +547,28 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                       {ev.data.text && <p className="whitespace-pre-wrap">{ev.data.text}</p>}
                       {ev.kind === "sent" && (
                         <>
-                          <QuoteCard ticket={r} quote={ev.data as Quote} />
-                          {!staff &&
-                            r.state === "sent" &&
-                            ev.id === r.events.filter((x) => x.kind === "sent").at(-1)?.id && (
-                              <div className="flex gap-2">
-                                {String(ev.data.until) >= today() ? (
-                                  <Button
-                                    onClick={() =>
-                                      confirm("Accept this quotation and its terms?") && void act("accept")
-                                    }
-                                  >
-                                    Accept quote
-                                  </Button>
-                                ) : (
-                                  <span>Expired · request a revision</span>
-                                )}
+                          <QuoteCard ticket={r} quote={ev.data as Quote} issued={ev.at} />
+                          {!staff && r.state === "sent" && ev.id === issued?.id && (
+                            <div className="flex gap-2">
+                              {String(ev.data.until) >= today() ? (
                                 <Button
-                                  variant="outline"
-                                  onClick={() => confirm("Decline this quotation?") && void act("decline")}
+                                  onClick={() =>
+                                    confirm("Accept this quotation and its terms?") && void act("accept")
+                                  }
                                 >
-                                  Decline
+                                  Accept quote
                                 </Button>
-                              </div>
-                            )}
+                              ) : (
+                                <span>Expired · request a revision</span>
+                              )}
+                              <Button
+                                variant="outline"
+                                onClick={() => confirm("Decline this quotation?") && void act("decline")}
+                              >
+                                Decline
+                              </Button>
+                            </div>
+                          )}
                         </>
                       )}
                     </article>
@@ -442,11 +597,11 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
   );
 }
 
-function QuoteCard({ ticket: r, quote: q, draft = false }: { ticket: Ticket; quote: Quote; draft?: boolean }) {
+function QuoteCard({ ticket: r, quote: q, issued }: { ticket: Ticket; quote: Quote; issued?: string }) {
   return (
     <div className="bg-stone-50 my-3 p-4 space-y-2">
       <small>
-        WIN-CYC / {r.ref} / {draft ? "INTERNAL DRAFT" : "QUOTATION"} {q.number}
+        WIN-CYC / {r.ref} / {!issued ? "INTERNAL DRAFT" : "QUOTATION"} {q.number}
       </small>
       <div>
         {r.contact.company || r.contact.name} · {r.name || r.product || "Custom request"}
@@ -458,21 +613,7 @@ function QuoteCard({ ticket: r, quote: q, draft = false }: { ticket: Ticket; quo
         {q.quantity} pcs × {q.price} · Lead time {q.days} days · Valid through {q.until} (HK)
       </div>
       <p className="whitespace-pre-wrap">{q.terms}</p>
-      <button
-        type="button"
-        className="underline print:hidden"
-        onClick={(e) => {
-          const node = e.currentTarget.parentElement;
-          node?.classList.add("printing");
-          try {
-            window.print();
-          } finally {
-            node?.classList.remove("printing");
-          }
-        }}
-      >
-        Print / Save PDF
-      </button>
+      <Quotation ticket={r} quote={q} issued={issued} />
     </div>
   );
 }
@@ -497,7 +638,7 @@ function QuoteTools({
   return (
     <div className="border p-5 space-y-3">
       <small>QUOTATION · INTERNAL</small>
-      {q && ["draft", "approved"].includes(r.state) && <QuoteCard ticket={r} quote={q} draft />}
+      {q && ["draft", "approved"].includes(r.state) && <QuoteCard ticket={r} quote={q} />}
       {editable && (
         <details open={!["draft", "approved"].includes(r.state)}>
           <summary className="cursor-pointer font-medium">

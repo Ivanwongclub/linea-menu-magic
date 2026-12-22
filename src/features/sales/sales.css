@@ -19,14 +19,3 @@
   background: #eef7f5;
   box-shadow: inset 3px 0 #166458;
 }
-@media print {
-  body:has(.printing) *:not(.printing, .printing *, :has(.printing)) {
-    display: none !important;
-  }
-  body:has(.printing) *:has(.printing) {
-    display: block !important;
-    border: 0 !important;
-    padding: 0 !important;
-    margin: 0 !important;
-  }
-}

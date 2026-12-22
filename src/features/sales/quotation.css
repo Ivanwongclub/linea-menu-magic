@@ -1,0 +1,121 @@
+.winc-sheet,
+.winc-sheet * {
+  box-sizing: border-box;
+}
+.winc-sheet {
+  margin: auto;
+  padding: 8%;
+  max-width: 210mm;
+  background: white;
+  color: #19312f;
+  font:
+    14px/1.55 Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.winc-sheet .sheet-head,
+.winc-sheet .sheet-parties,
+.winc-sheet .sheet-total,
+.winc-sheet .sheet-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  break-inside: avoid;
+}
+.winc-sheet .sheet-head {
+  border-bottom: 3px solid #144d45;
+  padding-bottom: 24px;
+  font-size: 12px;
+  letter-spacing: 0.09em;
+}
+.winc-sheet .sheet-head b,
+.winc-sheet strong {
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+.winc-sheet .sheet-head div + div,
+.winc-sheet .sheet-parties > div + div {
+  text-align: right;
+}
+.winc-sheet .sheet-parties {
+  margin: 38px 0;
+}
+.winc-sheet .sheet-parties > div:first-child {
+  max-width: 59%;
+}
+.winc-sheet small {
+  display: block;
+  color: #4e716b;
+  font:
+    bold 10px/1.6 Arial,
+    sans-serif;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  margin: 12px 0 5px;
+  break-after: avoid;
+}
+.winc-sheet h2 {
+  font-size: 19px;
+  margin: 0 0 6px;
+}
+.winc-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  break-inside: avoid;
+}
+.winc-sheet th {
+  font-size: 11px;
+  padding: 12px 3px;
+  border-block: 1px solid #537872;
+  text-align: right;
+}
+.winc-sheet td {
+  padding: 18px 3px;
+  vertical-align: top;
+}
+.winc-sheet :is(td, th):first-child {
+  text-align: left;
+  width: 40%;
+}
+.winc-sheet .sheet-total {
+  background: #eff5f3;
+  padding: 16px;
+  border-top: 1px solid #537872;
+  margin-bottom: 32px;
+}
+.winc-sheet section {
+  padding: 6px 0;
+}
+.winc-sheet .sheet-terms {
+  white-space: pre-wrap;
+  widows: 3;
+  orphans: 3;
+}
+.winc-sheet .sheet-foot {
+  margin-top: 66px;
+  border-top: 1px solid #b9c8c5;
+  padding-top: 14px;
+  font-size: 11px;
+  color: #4e716b;
+}
+@media screen and (max-width: 600px) {
+  .winc-sheet {
+    padding: 4%;
+    font-size: 12px;
+  }
+  .winc-sheet .sheet-head b,
+  .winc-sheet strong {
+    font-size: 18px;
+  }
+}
+@media print {
+  .winc-sheet {
+    padding: 0;
+    margin: 0;
+    max-width: none;
+    print-color-adjust: exact;
+  }
+}
