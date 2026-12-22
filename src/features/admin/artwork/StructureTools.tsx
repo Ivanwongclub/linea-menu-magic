@@ -1,3 +1,4 @@
+import {templates} from "./batchReview";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Mesh } from "three";
@@ -18,20 +19,6 @@ type Props = {
   apply: (g: StructureGroup[]) => void;
   disabled: boolean;
 };
-async function templates() {
-  const rows = [];
-  for (let i = 0; ; i += 300) {
-    const { data, error } = await supabase
-      .from("structure_templates")
-      .select("id,label,source_key,category,parts")
-      .order("label")
-      .order("id")
-      .range(i, i + 299);
-    if (error) throw error;
-    rows.push(...data);
-    if (data.length < 300) return rows;
-  }
-}
 export function StructureTools({ en, meshes, groups, profile, modelKey, category, apply, disabled }: Props) {
   const t = (zh: string, english: string) => (en ? english : zh);
   const [mode, setMode] = useState<"names" | "templates" | null>(null);

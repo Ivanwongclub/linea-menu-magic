@@ -2091,6 +2091,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      apply_structure_template: {
+        Args: {k:string;parts:number;expected:number;layout:Json;template_id:string;category_name:string;private_model:boolean}
+        Returns: number
+      }
       artwork_structure: { Args: { k: string }; Returns: Json }
       save_artwork_structure: { Args: { k: string; parts: number; expected: number; layout?: Json }; Returns: number }
       sales_access: { Args: never; Returns: boolean }

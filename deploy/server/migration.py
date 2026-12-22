@@ -17,7 +17,7 @@ BASELINE = [
 TRIAL_RPC = '20261220100000_editor_trials'
 FUNCTIONS = [TRIAL_RPC, '20261222010000_joint_trial_size', '20261222020000_multi_face_trial']
 FOLLOWUPS = '20261222040000_sales_followups'
-FILES = [*BASELINE, *FUNCTIONS, '20261222030000_sales_inbox', FOLLOWUPS, '20261222050000_artwork_structures', '20261222060000_structure_templates', '20261222070000_structure_history']
+FILES = [*BASELINE, *FUNCTIONS, '20261222030000_sales_inbox', FOLLOWUPS, '20261222050000_artwork_structures', '20261222060000_structure_templates', '20261222070000_structure_history', '20261222080000_batch_structure']
 CHECK = """
 DO $checks$
 BEGIN
@@ -59,7 +59,7 @@ REVOKE ALL ON winc_deploy.history FROM PUBLIC,anon,authenticated;
         digest = sha256(raw).hexdigest()
         source = raw.decode()
         tables = re.findall(r'(?im)^create table public\.([a-z_]+)', source)
-        if not tables and name not in FUNCTIONS and name != FOLLOWUPS:
+        if not tables and name not in FUNCTIONS and name not in (FOLLOWUPS, '20261222080000_batch_structure'):
             raise ValueError(name)
         sql.append(f"""
 DO $$ BEGIN

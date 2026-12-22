@@ -32,7 +32,7 @@ test "$(db -c "select to_regclass('public.artwork_jobs') is null")" = t
 db -f "$d/plan"
 db -f "$d/plan"
 generate existing | db -f -
-test "$(db -c 'select count(*) from winc_deploy.history')" = 15
+test "$(db -c 'select count(*) from winc_deploy.history')" = 16
 db -c "update winc_deploy.history set digest='drift'"
 if db -f "$d/plan" 2>"$d/error";then exit 1;fi
 grep 'checksum drift' "$d/error"
@@ -226,6 +226,15 @@ begin
  insert into structure_templates(label,source_key,category,parts,layout,profile)
  values('Series A','1111111111111111','Panels',1,'[{"name":"Plate","indices":[0]}]','[[0,0,0,2,2,2,24,12]]');
  assert (select count(*) from structure_templates)=1;
+ assert apply_structure_template('abcdab0000000001',1,0,'[{"name":"Plate","indices":[0]}]',(select id from structure_templates),'Panels',false)=1;
+ begin
+   perform apply_structure_template('abcdab0000000001',1,0,'[{"name":"Plate","indices":[0]}]',(select id from structure_templates),'Panels',false);
+   raise exception 'Overwrite';
+ exception when raise_exception then assert sqlerrm='Structure changed';end;
+ begin
+   perform apply_structure_template('1212121212121212',1,0,'[{"name":"Plate","indices":[0]}]',(select id from structure_templates),'Panels',true);
+   raise exception 'Private mismatch';
+ exception when raise_exception then assert sqlerrm='Release changed';end;
  assert save_artwork_structure('abc123abcd123abc',1,0,null)=1;
  assert save_artwork_structure('abc123abcd123abc',1,1,'[{"name":"A","indices":[0]}]')=2;
  assert save_artwork_structure('abc123abcd123abc',1,2,null)=3;
@@ -241,6 +250,10 @@ begin
  perform set_config('test.uid','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',true);
  assert not exists(select from structure_templates);
  assert not exists(select from structure_history);
+ begin
+   perform apply_structure_template('1212121212121212',1,0,null,null,'Panels',false);
+   raise exception 'Permission';
+ exception when raise_exception then assert sqlerrm='Operator required';end;
  delete from structure_templates;
  assert not found;
  assert not has_table_privilege('anon','public.structure_templates','SELECT');

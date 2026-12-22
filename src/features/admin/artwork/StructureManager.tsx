@@ -1,3 +1,4 @@
+import { StructureBatch } from "./StructureBatch";
 import { StructureHistory } from "./StructureHistory";
 import { StructureBox } from "./StructureBox";
 import { StructureTools } from "./StructureTools";
@@ -70,6 +71,7 @@ export default function StructureManager({ close, en }: { close: () => void; en:
     [key, choose] = useState(""),
     [dirty, mark] = useState(false),
     [busy, lock] = useState(false);
+  const [batch, showBatch] = useState(false);
   const current = list.find((m) => m.key === key);
   const leave = () => !dirty || confirm(t("放棄未儲存的修改？", "Discard unsaved changes?"));
   useEffect(() => {
@@ -91,10 +93,23 @@ export default function StructureManager({ close, en }: { close: () => void; en:
           ← {t("產品", "Products")}
         </button>
         <h1 className="text-2xl font-semibold mr-auto">{t("結構管理", "Structure Manager")}</h1>
+        <Button
+          disabled={busy || isLoading || isError}
+          onClick={() => {
+            if (leave()) {
+              mark(false);
+              choose("");
+              showBatch(!batch);
+            }
+          }}
+        >
+          {batch ? t("返回款式", "Browse artwork") : t("批量覆核", "Batch review")}
+        </Button>
         <input
           type="search"
           className={input + " w-40"}
           aria-label="Model search"
+          disabled={busy}
           placeholder={t("搜尋款號", "Search artwork")}
           value={search}
           onChange={(e) => filter(e.target.value)}
@@ -102,7 +117,7 @@ export default function StructureManager({ close, en }: { close: () => void; en:
         <select
           aria-label="Artwork"
           className={input + " max-w-full"}
-          disabled={busy}
+          disabled={busy || batch}
           value={key}
           onChange={(e) => {
             if (leave()) {
@@ -124,7 +139,18 @@ export default function StructureManager({ close, en }: { close: () => void; en:
             ))}
         </select>
       </div>
-      {isLoading ? (
+      <div hidden={!batch}>
+        <StructureBatch
+          list={choices}
+          en={en}
+          lock={lock}
+          open={(id) => {
+            showBatch(false);
+            choose(id);
+          }}
+        />
+      </div>
+      {batch ? null : isLoading ? (
         "…"
       ) : isError ? (
         <p role="alert">{t("無法讀取，請檢查素材庫權限。", "Check artwork access and connection.")}</p>

@@ -1,3 +1,12 @@
+# P18.1–18.4 · CMS batch structure review and operator guide
+
+Local dev only. Hold merge, push and deployment. Leave P3.3 for pre-release.
+
+- Products → Structure Manager → Batch review checks visible search results by scope. Unique compatible templates can be applied after confirmation. Alerts and Needs review separate file issues from missing or ambiguous templates. Selection and scan results are session-only. Rescan after edits. The batch RPC rejects existing revisions, deleted templates and changed release visibility. Applying structures does not publish private uploads.
+- Local Chrome and isolated Supabase: four OBJ uploads, three scaled/reordered 80-part panels matched and one 60-part panel needed review. Verified re-scan protection, ten approval thumbnails, local publication of A2 only, guest readback and 20-part selection. Ran worker conversion directly with local operator storage and queue SQL as converter. Excluded the legacy storage-admin grant in the test copy. This did not exercise the production worker daemon or its service credentials.
+- The single panel template did not cover any of the 78 catalogue models. Separate synthetic reversed-template tests decoded all 228 chunks (21,758 parts and 27,558,797 faces). 71 writes matched guest readback. Header discrepancies 032, 033, 039, 062, 064 and 072 plus point layers 008 were blocked. Duplicate candidates on 029 correctly required manual selection. These counts do not estimate real series coverage.
+- Nine-page Traditional Chinese operator PDF, interactive demo, comparison and CSV are external deliverables. No artwork or test data committed.
+
 # P17.4–17.6 · Template recommendations, box selection and revision history
 
 Local dev only. Hold merge, push and deployment. Leave P3.3 for pre-release.
