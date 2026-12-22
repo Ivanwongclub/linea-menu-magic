@@ -169,7 +169,8 @@ interface EditorState {
   applyPair: (pair:import("../lib/jointLayout").Pair) => void;
   layoutFonts: { fonts:Record<string,import("three/examples/jsm/loaders/FontLoader.js").Font>;
     getMap:(face:import("../lib/layoutFaces").LayoutFace)=>import("../lib/faceSafety").FaceMap; ready: string[]; failed: string[]; retry: () => void } | null;
-  guide: ((layer:Layer)=>{map:import("../lib/faceSafety").FaceMap;margin:number;target?:number;boxes:ReturnType<typeof import("../lib/faceSafety").placementBoxes>}) | null;
+  pendingPlacements: Layer[];
+  guide: ((layer:Layer,ratio?:number)=>{minimum:number;map:import("../lib/faceSafety").FaceMap;margin:number;target?:number;boxes:ReturnType<typeof import("../lib/faceSafety").placementBoxes>}) | null;
   traceEdge: ((layer:Layer)=>Layer|null) | null;
   trialFit: ((layer:Layer,size:number)=>Layer|null)|null;
   fitArtwork: ((layer: Layer,smart?:boolean,choices?:Layer[],path?:"straight"|"circle"|"edge") => Layer | null) | null;
@@ -248,7 +249,7 @@ interface EditorState {
   /** Return to the live product/finish binding; Undo restores the pinned version context. */
   clearVersionContext: () => void;
   /** `ratio` = new variant mm / old variant mm; layers scale with the product (C10). */
-  setSizeVariantId: (id: string, ratio?: number) => void;
+  setSizeVariantId: (id: string, ratio?: number, fitted?:Layer[]) => void;
   setPartFinish: (key: string, indices: number[], finish: string | null) => void;
   setFinishId: (id: string) => void;
   setColourId: (id: string) => void;
@@ -448,6 +449,7 @@ const resetModelState = {
   modelFrame: null,
   layoutFonts:null, guide:null, trialFit:null, traceEdge:null, fitArtwork: null,
   suggestPlacement: null,
+  pendingPlacements: [],
   faceCheck: null,
   faceBlocked: false,
   modelSizeMm: null,
@@ -542,6 +544,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   modelFrame: null,
   layoutFonts:null, guide:null, trialFit:null, traceEdge:null, fitArtwork: null,
   suggestPlacement: null,
+  pendingPlacements: [],
   faceCheck: null,
   faceBlocked: false,
   modelSizeMm: null,
@@ -583,8 +586,8 @@ export const useEditorStore = create<EditorState>((set) => ({
     set((s) => ({ ...editorHistoryFields(applyDocumentDiscrete(history(s), versionRecipe, snapshot)), ...syncLocalAppearance(s, versionRecipe), selection: null, multiSelection: [], hoveredPartIndex: null, paintZoneId: null, zoneDraft: null, zonePicking: false }));
   },
   clearVersionContext: () => set((s) => editorHistoryFields(applyDocumentDiscrete(history(s), withoutSourceVersion(s.recipe), null))),
-  setSizeVariantId: (id, ratio = 1) =>
-    set((s) => ({ ...discrete(s, (r) => ({ ...r, size_variant_id: id, layers: scaleLayers(r.layers, ratio) })), zoneDraft: null, zonePicking: false, paintZoneId: null })),
+  setSizeVariantId: (id, ratio = 1, fitted) =>
+    set((s) => ({ ...discrete(s, (r) => ({ ...r, size_variant_id: id, layers: fitted ?? scaleLayers(r.layers, ratio) })), zoneDraft: null, zonePicking: false, paintZoneId: null })),
   setPartAdditive: partAdditive => set({partAdditive}),
   styleSelection: (style,continuous=false) => set(s=>{
     const report = s.partsReport;
@@ -673,6 +676,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       ...discrete(s, (r) => ({ ...r, layers: [...r.layers, layer] })),
       selection: { kind: "layer", id: layer.id },
       multiSelection: [{ kind: "layer", id: layer.id }],
+      pendingPlacements: s.recipe.artwork_key && layer.kind==="logo" ? [...s.pendingPlacements,layer] : s.pendingPlacements,
       ...(pendingLogo ? { pendingLogos: { ...s.pendingLogos, [layer.id]: pendingLogo } } : {}),
     })),
   mirrorLayer: (id) =>
@@ -758,14 +762,16 @@ export const useEditorStore = create<EditorState>((set) => ({
         if (patch.placement || patch.content || s.faceCheck(old) === true) {
           // Content edits may require a different centre. Do not silently
           // move a drag across a hole or accept an out-of-bounds result.
-          const centre = !patch.placement && patch.content && s.suggestPlacement?.(next);
+          const centre = !old.layoutGroup?.pinned && !patch.placement && patch.content && s.suggestPlacement?.(next);
           // Keep the buyer's typed value, but never draw invalid artwork.
           if (!centre && !(s.recipe.artwork_key && patch.content && "value" in patch.content && !patch.placement))
             return { faceBlocked: true };
           if (centre) next.placement = { ...next.placement, centre_mm: centre };
         }
       }
-      return { faceBlocked: false, recipe: { ...s.recipe, layers: s.recipe.layers.map(l => l === old ? next : l) } };
+      const typing = s.recipe.artwork_key && patch.content && "value" in patch.content && !patch.placement;
+      return { faceBlocked: false, pendingPlacements: typing ? [...s.pendingPlacements.filter(l=>l.id!==id),next] : s.pendingPlacements,
+        recipe: { ...s.recipe, layers: s.recipe.layers.map(l => l === old ? next : l) } };
     }),
   copyPartStyle: (index) =>
     set((s) => {

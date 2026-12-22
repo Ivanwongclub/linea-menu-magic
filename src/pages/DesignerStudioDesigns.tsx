@@ -14,7 +14,7 @@ import { useVisibleDesigns } from "@/features/editor/hooks/useVisibleDesigns";
  * and a design whose catalogue product was retired is still the buyer's work.
  */
 const DesignerStudioDesigns = () => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const location = useLocation();
   const { session, loading: authLoading } = useAuth();
 
@@ -58,7 +58,7 @@ const DesignerStudioDesigns = () => {
                     {design.product ? `${design.product.name}${design.product.item_code ? ` · ${design.product.item_code}` : ""}` : t("designs.noProduct")}
                   </p>
                   <p className="text-[11px] text-muted-foreground" data-testid="design-meta" data-versions={design.versions}>
-                    {t("designs.versions", { n: design.versions })} ·{" "}
+                    {design.draft_updated_at && !design.versions ? (language==="en"?"Draft saved":"草稿已儲存") : t("designs.versions", { n: design.versions })} ·{" "}
                     {t("designs.updated", { when: new Date(design.draft_updated_at ?? design.updated_at).toLocaleString() })}
                   </p>
                 </div>

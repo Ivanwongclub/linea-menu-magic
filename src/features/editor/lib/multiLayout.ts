@@ -22,7 +22,7 @@ export function disjoint(layers:Layer[],fonts:Fonts){
 
 // Reserve occupied pixels for search only. Always validate again against
 // the original mask and the rotated outlines before returning any group.
-function reserve(map:FaceMap,boxes:Boxes){
+export function reserve(map:FaceMap,boxes:Boxes){
   if(!boxes.length)return map;
   const {size:n,scale}=map,mid=(n-1)/2,cells=map.cells.slice();
   for(const box of boxes){

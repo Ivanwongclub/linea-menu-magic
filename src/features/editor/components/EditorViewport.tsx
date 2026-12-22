@@ -19,6 +19,8 @@ import { CanvasPartMenu } from "./CanvasPartMenu";
 import { Canvas, createPointerEvents, useLoader } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import { reflow } from "../lib/designFit";
+import { useDesignFit } from "../hooks/useDesignFit";
 import { toast } from "sonner";
 import { Box, Download } from "lucide-react";
 import { EditorToolbox } from "./EditorToolbox";
@@ -343,6 +345,7 @@ export function EditorViewport({
   const outside = useMemo(() => layers.filter(l => l.visible && faceCheck?.(l) === false), [layers, faceCheck]);
   const safeLayers = useMemo(()=>display ? layers.map(l=>outside.includes(l)?{...l,visible:false}:l) : layers,[display,layers,outside]);
   const en = language === "en";
+  useDesignFit(display && !unchecked && !zoneDraft, en);
   const [offer,setOffer]=useState<{source:Layer[];check:typeof faceCheck;target:string;edits:Layer[]}>();
   const pendingFit=offer?.source===layers && offer.check===faceCheck && offer.target===selectedLayerId?offer:null;
   const fitFirst = () => {
@@ -355,7 +358,8 @@ export function EditorViewport({
         const invalid=outside.find(l=>l.id===selectedLayerId)??outside[0];
         if(invalid.layoutGroup?.pinned)return toast.error(en?"Unpin the layer before fitting.":"請先解除固定圖層。");
         const fixed=visible.map(l=>outside.includes(l)?l:{...l,layoutGroup:{id:"keep",name:"",pinned:true}});
-        const layout=pendingFit?.edits??arrange(context.getMap,displayRules??previewRules,fixed,context.fonts,sizePrimaryMm,sizePrimaryMm);
+        const sameFace = !pendingFit && store.guide ? reflow(fixed,store.guide,context.fonts) : null;
+        const layout=pendingFit?.edits??sameFace??arrange(context.getMap,displayRules??previewRules,fixed,context.fonts,sizePrimaryMm,sizePrimaryMm);
         const proposed=visible.map(l=>outside.includes(l)?layout?.find(x=>x.id===l.id)??l:l);
         store.select({kind:"layer",id:invalid.id});
         if(layout && proposed.every(l=>store.faceCheck?.(l)===true)){

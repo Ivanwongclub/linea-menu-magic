@@ -21,6 +21,7 @@ export function PlacementGuide({logoSources,rules,docked,layer,en,groups,front,e
   const layoutFonts=useEditorStore(s=>s.layoutFonts);
   const [compact,collapse]=useState(false);
   const [open,toggle]=useState(false);
+  const [partSearch,setPartSearch]=useState("");
   const [choice,choose]=useState(layer.placement.targetPart);
   const [result,setResult]=useState("");
   const [options,setOptions]=useState<Layer[]>([]);
@@ -353,10 +354,11 @@ export function PlacementGuide({logoSources,rules,docked,layer,en,groups,front,e
     </div>}
     {open&&<p className="mb-2 text-[11px] leading-relaxed text-slate-600">{en?"Preview only · Keep the whole design away from holes and edges.":"排版預覽 · 整個圖文須避開孔洞及邊緣。"}</p>}
     {groups.length>0&&<div className="flex flex-wrap gap-1 mb-1">
+      {groups.length>40&&<input type="search" aria-label={en?"Find part":"搜尋部件"} placeholder={en?"Find part by number or name":"輸入部件編號或名稱"} value={partSearch} onChange={e=>setPartSearch(e.target.value)} className="w-full rounded border px-2 py-1.5"/>}
       <select data-testid="layout-part" aria-label={en?"Layout part":"定位部件"} className="min-w-0 max-w-[55%] rounded-md border border-slate-200 bg-white px-1 py-1.5" value={choice??""}
         disabled={busy} onChange={e=>{setHint(undefined);choose(e.target.value===""?undefined:Number(e.target.value));toggle(true);setResult("");setOptions([])}}>
         <option value="">{en?"Auto · visible parts":"自動 · 可見部件"}</option>
-        {groups.map((g,i)=><option key={i} value={i} disabled={!g.visible||!authorised(face,i)}>#{i+1} {g.name.replace(/^#\d+\s*/,"")}</option>)}
+        {groups.map((g,i)=>choice===i || ('#'+(i+1)+' '+g.name).toLowerCase().includes(partSearch.trim().toLowerCase()) ? <option key={i} value={i} disabled={!g.visible||!authorised(face,i)}>#{i+1} {g.name.replace(/^#\d+\s*/,"")}</option> : null)}
       </select>
       {layer.kind==="text"&&<button type="button" data-testid="smart-layout" disabled={!ready || busy || !authorised(face,choice)} onClick={()=>smart()} className="flex-1 rounded-md bg-teal-900 px-2 py-2 text-white disabled:opacity-50">{busy?(en?"Finding…":"排版中…"):(en?"Smart Layout":"智能排版")}</button>}
     </div>}

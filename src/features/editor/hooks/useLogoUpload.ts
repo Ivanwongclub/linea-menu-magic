@@ -46,16 +46,7 @@ export function useLogoUpload({ faceDiameterMm, minDepthMm }: { faceDiameterMm: 
   const { t } = useI18n();
   const { user, primaryBrand } = useAuth();
   const { isStaff } = useDesignerStaffStatus();
-  const insert = useEditorStore((s) => s.addLayer);
-  const addLayer: typeof insert = (layer,pending)=>{
-    const s=useEditorStore.getState();
-    // Fit before insertion so a valid placement and upload share one undo step.
-    if (layer.kind==="logo" && s.recipe.artwork_key && !s.localModel && s.faceCheck && (s.faceCheck(layer)===false || s.recipe.layers.some(other=>other.visible))) {
-      const fit=s.fitArtwork?.(layer,true);
-      if(fit && s.faceCheck(fit)===true) return insert(fit,pending);
-    }
-    insert(layer,pending);
-  };
+  const addLayer = useEditorStore((s) => s.addLayer);
   const fileInput = useRef<HTMLInputElement>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);

@@ -1,3 +1,12 @@
+# P20.1–20.4 · Initial placement and resize
+
+Local dev only, based on c5993698. No merge, push or deployment. P3.3 stays deferred.
+
+- Typed text and new logos wait for placement data. Keep valid positions, reserve visible neighbours on the same face, respect the selected part, masks and pinned groups. Refine the size search and try two rows for a straight label if necessary. Product size commits on blur, Enter or a step. Recompute clearance in mm before applying the whole resize or retain the original size. Large part lists support filtering. Drafts without manual versions now show saved status.
+- Offline replay of 78 public display models, original display precision, preview rules (0.5 mm margin, 1 mm minimum), front, WINC then square SVG footprint at 24 mm except #029 at 31 mm. Reconstructed baseline using the original centre suggestion and smart logo search. Initial non-overlapping pair 8/78 → 40/78. New text 49, logo 54. Of the 40 pairs, 33 passed at 80% size. The others (036, 047, 050, 053, 060, 067, 077) need another layout or size. This is a constrained geometry check, not 78 visual or factory approvals. No per-product code, source geometry or finish edits.
+- Local Chrome guest, intercepted catalogue and empty CMS responses. #029 alone and after WINC the logo fits at 2.51 mm (previous manual 0.78). Text at 1 mm still needs stroke review. 24.8 mm gives angled two-row type and a 1.77 mm logo. 12 mm refused from 31. Part #2200 searchable. Practice pull reflows at 12 mm. Review orientation before sign-off. Member and sales evidence in the client report is from P19. No new live mailbox or CMS publication tests.
+- 89 focused unit tests including unseen hollow geometry, TypeScript app/node, touched source ESLint and production build passed. Handoff outside Git: WINC-P20-client.pdf, WINC-P20.html (interactive screenshot walkthrough), WINC-P20-compare.png, WINC-P20-78.csv, incremental patch. Next: approved-side alternatives for 38 front failures and orientation-aware readability review. Retain P19 production checks.
+
 # P19.1–19.4 · Customer acceptance review
 
 Local audit of dev 92c397c2 only. No application edits, merge, push or deployment. P3.3 remains deferred.

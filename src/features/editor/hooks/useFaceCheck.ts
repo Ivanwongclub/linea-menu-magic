@@ -85,13 +85,17 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
     const permitted=(l:Layer)=>!l.placement.face||l.placement.face==="front"||
       (multiFace && !fixture && [...processFaces,...slopes].includes(l.placement.face) &&
        l.placement.surfaceFit && l.placement.conform && (processFaces.some(f=>f===l.placement.face)||(l.kind==="text"&&layerRelief(l).type==="emboss")));
-    const face = (layer:Layer) => {
+    const face = (layer:Layer, ratio=1) => {
       const raised=layer.kind==="text" && layer.placement.surfaceFit && layer.placement.conform && layerRelief(layer).type==="emboss";
       const view=layer.placement.face??"front";
       const map=getMap(view);
       if(!permitted(layer))return {...map,cells:new Uint16Array(map.cells.length)};
       const op = operation(layer);
       const key=view+":"+op+(raised?"-surface":"");
+      if (ratio !== 1) {
+        const resized = clearance({...map,scale:map.scale/ratio},!!raised);
+        return rules ? restrictFace(resized,rules,op,view,!!raised) : resized;
+      }
       if(!masks.has(key)){
         const base=raised?clearance(map,true):map;
         masks.set(key,rules?restrictFace(base,rules,op,view,!!raised):base);
@@ -103,7 +107,7 @@ export function useFaceCheck(model: Object3D, extent: number, hidden: number[], 
     const faceCheck: FaceCheck = layer => !!permitted(layer)&&!tooSmall(layer)&&fitsFace(face(layer), layer, layer.kind === "text" ? fonts[layer.content.font.key] : undefined, rules?.margin, part(layer));
     useEditorStore.setState({ faceCheck,
       layoutFonts: { fonts,getMap,ready: Object.keys(fonts), failed, retry: () => { setFailed([]); retryFonts(); } },
-      guide:layer=>({map:face(layer),margin:rules?.margin??.5,target:part(layer),boxes:placementBoxes(layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined)}),
+      guide:(layer,ratio)=>({map:face(layer,ratio),minimum:rules?.minText??1,margin:rules?.margin??.5,target:part(layer),boxes:placementBoxes(layer,layer.kind==="text"?fonts[layer.content.font.key]:undefined)}),
       traceEdge:layer=>layer.kind==="text"&&!tooSmall(layer)?(fitEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer)) ?? fitSideEdge(face(layer),layer,fonts[layer.content.font.key],rules?.margin??.5,part(layer))):null,
       trialFit:(layer,size)=>{
         if(!multiFace || fixture || !permitted(layer))return null;

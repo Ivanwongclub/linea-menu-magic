@@ -1,3 +1,6 @@
+import { reflow, hasArtwork } from "../lib/designFit";
+import { scaleLayers } from "../lib/recipe";
+import { toast } from "sonner";
 import { ArtworkFit } from "./ArtworkFit";
 import { finishNames } from "../lib/materials/approvedPreview";
 import { SurfaceImage } from "@/features/editor/components/SurfaceImage";
@@ -57,7 +60,17 @@ export function ArtworkControls({models,product,size,disabled,onSize,onSwitch}:P
   const results=models.filter(m=>!m.pinnedOnly && matchesTrial(m,intent) && (category==="examples" ? !m.chunks.length : m.chunks.length && (!category||category===m.category)) &&
     ('#'+m.id+' '+m.category).toLowerCase().includes(filter.trim().toLowerCase()));
   function change(n:number) {
-    if (n>=1 && n<=500 && n!==size) onSize(String(n));
+    setInput(String(size));
+    if (!(n>=1 && n<=500 && n!==size)) return;
+    const {recipe,guide,layoutFonts,setSizeVariantId} = useEditorStore.getState();
+    if (!recipe.artwork_key || !recipe.layers.some(hasArtwork)) return onSize(String(n));
+    if (!layoutFonts || !guide) return toast.info(en?"Wait for the model to load.":"請等待模型載入。");
+    const ratio = n/size;
+    const scaled = scaleLayers(recipe.layers,ratio);
+    const fitted = reflow(scaled,l=>guide(l,ratio),layoutFonts.fonts);
+    if (!fitted) return toast.warning(en?"No safe layout. Size unchanged. Try a larger size or shorter text.":"未找到安全排版，已保留原尺寸。請試較大尺寸或縮短文字。");
+    setSizeVariantId(String(n),ratio,fitted);
+    if (fitted.some((l,i)=>l!==scaled[i])) toast.success(en?"Layout adjusted to fit "+n+" mm":"已按 "+n+" mm 重新排版");
   }
   function reset() {
     if (!window.confirm(en?"Reset size, finish, colours and layers for this design? You can undo this.":"還原此設計的尺寸、表面處理、顏色及圖層？可使用復原撤銷。")) return;
@@ -77,8 +90,8 @@ export function ArtworkControls({models,product,size,disabled,onSize,onSwitch}:P
       <div className="flex items-center rounded border">
         <button className="h-8 w-8" type="button" aria-label={en?"Decrease size":"減小尺寸"} disabled={size<=1} onClick={()=>change(Math.max(1,+(size-1).toFixed(6)))}>−</button>
         <input className="w-16 border-x bg-transparent py-2 text-center tabular-nums" aria-label="Size (mm)" inputMode="decimal"
-          value={input} onChange={e=>{const v=e.target.value;if(/^\d{0,3}(\.\d{0,6})?$/.test(v)){setInput(v);change(+v)}}}
-          onBlur={()=>setInput(String(size))} onKeyDown={e=>{if(e.key==="Enter") e.currentTarget.blur()}}/>
+          value={input} onChange={e=>{const v=e.target.value;if(/^\d{0,3}(\.\d{0,6})?$/.test(v)){setInput(v)}}}
+          onBlur={()=>change(+input)} onKeyDown={e=>{if(e.key==="Enter") e.currentTarget.blur()}}/>
         <button className="h-8 w-8" type="button" aria-label={en?"Increase size":"加大尺寸"} disabled={size>=500} onClick={()=>change(Math.min(500,+(size+1).toFixed(6)))}>+</button>
       </div>
     </div>
