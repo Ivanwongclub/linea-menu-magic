@@ -6,7 +6,7 @@ import { compilePreviewFinish } from "./materials/approvedPreview";
 import { buildStudioScene,BALANCED_CALIBRATION_STUDIO } from "./studioEnvironment";
 import { GL_SETTINGS } from "./renderSettings";
 
-export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[]){
+export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[],litSelection=false){
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,stencil:true});
   Object.assign(renderer,GL_SETTINGS);
   renderer.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -39,7 +39,7 @@ export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[]){
   controls.addEventListener("change",render);
   const relief=productRelief(parts,24);
   let material:ReturnType<typeof compilePreviewFinish>;
-  const accent=new T.MeshBasicMaterial({color:0x28d5c2,side:T.DoubleSide});
+  const accent=litSelection?new T.MeshStandardMaterial({color:0x16bfae,roughness:.36,metalness:.52,side:T.DoubleSide}):new T.MeshBasicMaterial({color:0x28d5c2,side:T.DoubleSide});
   const point=new T.PointsMaterial({size:6,color:0xffbb58,depthTest:false});
   const meshes=parts.map(g=>new T.Mesh(g,[accent,accent] as T.Material[]));
   const markers=parts.map(g=>new T.Points(g,[point]));
@@ -47,7 +47,7 @@ export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[]){
   const origin=camera.position.clone();
   // Split only at chunk and visibility boundaries. Even 11k layers need a
   // single draw per chunk until the user changes the selection.
-  function show(ends:number[],selected:number,hidden:Set<number>,solo:boolean,points:boolean){
+  function show(ends:number[],selected:number|ReadonlySet<number>,hidden:Set<number>,solo:boolean,points:boolean){
     let base=0,layer=0;
     const bounds=new T.Box3(),v=new T.Vector3();
     meshes.forEach((mesh,k)=>{
@@ -56,7 +56,7 @@ export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[]){
       let start=0;
       while(start<p.count){
         const stop=Math.min(p.count,ends[layer]*3-base);
-        const active=layer===selected;
+        const active=typeof selected==="number"?layer===selected:selected.has(layer);
         if(!hidden.has(layer)&&(!solo||active)){
           const index=active&&!solo?1:0;
           const last=g.groups[g.groups.length-1];

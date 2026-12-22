@@ -30,6 +30,7 @@ import {
   type AdminProductStatus,
 } from "@/features/admin/hooks/useAdminProducts";
 
+const StructureManager = lazy(() => import("@/features/admin/artwork/StructureManager"));
 const IntakeAdmin = lazy(() => import("@/features/admin/artwork/IntakeAdmin"));
 const ProcessingAdmin = lazy(() => import("@/features/admin/processing/ProcessingAdmin"));
 const ALL = "__all__";
@@ -91,6 +92,7 @@ export function StatusBadge({ status, isPublic }: { status: string; isPublic: bo
 type SupabaseError = { message: string; code?: string };
 
 export default function AdminProducts() {
+  const [structure,setStructure] = useState(false);
   const [intake,setIntake] = useState(false);
   const [processing, setProcessing] = useState(false);
   const navigate = useNavigate();
@@ -274,6 +276,7 @@ export default function AdminProducts() {
 
   const busy = setStatus.isPending || publish.isPending;
 
+  if (structure) return <Suspense fallback={<p>…</p>}><StructureManager close={()=>setStructure(false)} en={language==="en"}/></Suspense>;
   if (intake) return <Suspense fallback={<p>…</p>}>
     <IntakeAdmin products={products} close={()=>setIntake(false)} en={language==="en"}/>
   </Suspense>;
@@ -294,6 +297,7 @@ export default function AdminProducts() {
         <Button size="sm" className="ml-auto" onClick={()=>setIntake(true)}>
           {language==="en"?"Artwork centre":language==="zh-Hans"?"模型处理中心":"模型處理中心"}
         </Button>
+        <Button size="sm" variant="outline" onClick={()=>setStructure(true)}>{language==="en"?"Structure Manager":language==="zh-Hans"?"结构管理":"結構管理"}</Button>
         <Button size="sm" variant="outline" onClick={()=>setProcessing(true)}>
           {language==="en"?"Processing regions":language==="zh-Hans"?"加工区域管理":"加工區域管理"}
         </Button>

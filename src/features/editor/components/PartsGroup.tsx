@@ -1,3 +1,4 @@
+import {useStructure} from "../hooks/useStructure";
 import { emptyRecipe } from "../lib/recipe";
 import { structureSets } from "../lib/structureSets";
 import { focusPart, useCanvasParts } from "../store/canvasParts";
@@ -67,9 +68,10 @@ export function PartsGroup({
   // source meshes when only independent branding layers have changed.
   const {artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones}=recipe;
   const paintLayers=paint_groups?.length?recipe.layers:undefined;
+  const layout=useStructure(display&&!preview?artwork_key:undefined,meshes?.length??0);
   const structure=useMemo(()=>meshes?structureSets(meshes,{
     ...emptyRecipe(),artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones,layers:paintLayers??[],
-  },inspection?.rules):[],[meshes,inspection?.rules,artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones,paintLayers]);
+  },inspection?.rules,layout):[],[layout,meshes,inspection?.rules,artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones,paintLayers]);
   const [raw,showRaw]=useState(false);
   const clusters = useMemo(() => meshes ? componentGroups(meshes) : [], [meshes]);
   const [local,setLocal] = useState(()=>{
@@ -265,7 +267,7 @@ export function PartsGroup({
         <button type="button" className="w-full rounded border bg-teal-50 p-2 text-xs text-teal-950" data-testid="toggle-source" onClick={()=>showRaw(!raw)}>
           {language==="en"?"Structure":"結構"} {structure.length} · {language==="en"?"Source":"原件"} {meshes?.length} · {raw?(language==="en"?"Group":"分組"):(language==="en"?"Expand":"展開")}
         </button>
-        {compact&&structure.map(({indices,column,row,scoped},i)=>{
+        {compact&&structure.map(({indices,name,column,row,scoped},i)=>{
           const members=indices.filter(n=>available.has(n));
           const en=language==="en";
           const position=(en?["Upper ","","Lower "]:["上","","下"])[row]+(en?["left","centre","right"]:["左","中","右"])[column];
@@ -273,7 +275,7 @@ export function PartsGroup({
             className="flex w-full items-center justify-between rounded border px-2 py-1.5 text-xs hover:bg-teal-50 aria-pressed:bg-teal-100"
             aria-pressed={!!members.length&&members.every(n=>selectedParts.has(n))}
             onClick={()=>{useEditorStore.getState().setEditorTool("select");select(null);selectRange(members.map(n=>({kind:"part",id:String(n)})))}}>
-            <span>{i+1} · {position} {scoped?(en?"· Process":"· 加工區"):""}</span><span>× {members.length}</span>
+            <span className="min-w-0 break-words text-left">{name??(i+1+" · "+position)} {scoped?(en?"· Process":"· 加工區"):""}</span><span>× {members.length}</span>
           </button>;
         })}
       </div>}

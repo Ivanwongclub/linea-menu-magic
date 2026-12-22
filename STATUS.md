@@ -1,3 +1,12 @@
+# P17 · CMS Structure Manager
+
+Local dev only. Hold merge, push and deployment. Leave P3.3 for pre-release.
+
+- CMS Products → Structure Manager. Existing artwork operators can select converted or published models, rotate and pick in 3D, rename, split and move pieces, merge whole groups, undo, save or reset to automatic. Use customer-facing names only. Private releases remain restricted until publication. A replacement model has a separate key and requires its own review.
+- Structure is computed on opening a converted model. Eligible dense models use parent groups or position, preserving material and processing boundaries. A small or fragmented model defaults to individual parts until someone saves a layout. These are navigation groups, not verified factory assemblies. CMS labels apply to the corresponding source indices, which remain unchanged. Customized materials and individually scoped processing areas can subdivide a named group in the editor.
+- Editor Layers → Parts → All layers, clear search, select a group or Expand → select a part → Group. While active the editor refreshes the structure every 30 seconds and on return to the tab. No model reload is required. Existing selection is preserved.
+- Local verification used all 78 catalogue entries, 228 chunks, 27,558,797 triangles and 21,758 source indices. 27 automatic group layouts and 51 raw lists. Tested writes, anonymous readback, partition integrity and reset for every model. Browser checks covered #029 (18 groups, split to 19, merge, rename, select 447, expand, reset) and a new CMS-uploaded 80-part OBJ (4 groups, private save, local review, publish and 20-part selection). Used the converter function with local operator storage access and SQL job calls. The isolated Supabase replay skipped the unsupported legacy storage-admin grant. The deployment SQL harness includes the original grant. No production writes.
+
 # P16.5 · Sales follow-up and quotation preview
 
 Local dev only. Hold merge, push and deployment. P3.3 remains a pre-release task.

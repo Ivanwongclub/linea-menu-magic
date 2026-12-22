@@ -2079,6 +2079,8 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      artwork_structure: { Args: { k: string }; Returns: Json }
+      save_artwork_structure: { Args: { k: string; parts: number; expected: number; layout?: Json }; Returns: number }
       sales_access: { Args: never; Returns: boolean }
       sales_queue: { Args: { p: Json }; Returns: Json }
       sales_followup: { Args: { p: Json }; Returns: undefined }

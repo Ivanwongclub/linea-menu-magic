@@ -1,15 +1,31 @@
+import {validLayout,type StructureGroup} from "./structureLayout.ts";
 import type { Mesh } from "three";
 import { materialKey } from "./partSelection.ts";
 import type { DraftRecipe } from "./recipe.ts";
 import type { Rules } from "./processingRules.ts";
 
 // A navigation aid only. Keep the source indices for manufacturing, hiding and export.
-export function structureSets(meshes:Mesh[], recipe:DraftRecipe, rules?:Rules|null) {
+export function structureSets(meshes:Mesh[], recipe:DraftRecipe, rules?:Rules|null,layout?:StructureGroup[]|null) {
+  const specific=new Set(rules?.areas.flatMap(a=>a.part==null?[]:[a.part]));
+  if(validLayout(layout,meshes.length)){
+    // A saved label never overrides per-part process rules or a designer's custom finishes.
+    return layout.flatMap(group=>{
+      const buckets=new Map<string,number[]>();
+      for(const i of group.indices){
+        const key=specific.has(i)?"part"+i:materialKey(recipe,i);
+        if(!buckets.has(key)) buckets.set(key,[]);
+        buckets.get(key)!.push(i);
+      }
+      return [...buckets.values()].map((indices,i)=>({
+        indices,name:group.name+(buckets.size>1?" · "+(i+1):""),scoped:specific.has(indices[0]),
+        useSource:false,column:1,row:1
+      }));
+    });
+  }
   if(meshes.length<64)return [];
   const ids=meshes.map(m=>m.userData.sourceParent);
   const parents=new Set(ids);
   const useSource=ids.every(Number.isSafeInteger)&&parents.size>1&&parents.size<=48;
-  const specific=new Set(rules?.areas.flatMap(a=>a.part==null?[]:[a.part]));
   const groups=new Map<string,number[]>();
   meshes.forEach((m,i)=>{
     if(!m.geometry.boundingBox)m.geometry.computeBoundingBox();
@@ -30,6 +46,6 @@ export function structureSets(meshes:Mesh[], recipe:DraftRecipe, rules?:Rules|nu
     }
     const column=right<0?0:left>0?2:1;
     const row=bottom>0?0:top<0?2:1;
-    return {indices,column,row,scoped:specific.has(indices[0]),useSource};
+    return {indices,name:undefined,column,row,scoped:specific.has(indices[0]),useSource};
   });
 }

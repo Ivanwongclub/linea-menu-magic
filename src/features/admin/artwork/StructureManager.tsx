@@ -1,0 +1,551 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import type { Mesh } from "three";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { catalogue, loadDisplay, type DisplayModel } from "../../editor/lib/displayGeometry";
+import { displayLayers } from "../../editor/lib/displayLayers";
+import { emptyRecipe } from "../../editor/lib/recipe";
+import { viewer } from "../../editor/lib/artworkViewer";
+import { finishNames } from "../../editor/lib/materials/approvedPreview";
+import { structureSets } from "../../editor/lib/structureSets";
+import { transfer, validLayout, type StructureGroup } from "../../editor/lib/structureLayout";
+import { readStructure } from "../../editor/hooks/useStructure";
+import { rulesSchema } from "../../editor/lib/processingRules";
+
+type Model = DisplayModel & { private?: boolean };
+async function models(signal: AbortSignal) {
+  const access = await supabase.rpc("artwork_access").abortSignal(signal);
+  if (!access.data) throw Error("Operator required");
+  const list: Model[] = await catalogue(signal, true);
+  for (let from = 0; ; from += 300) {
+    const { data, error } = await supabase
+      .from("artwork_releases")
+      .select("serial_no,model_key,category,layers,chunks")
+      .neq("stage", "live")
+      .order("serial_no")
+      .range(from, from + 299)
+      .abortSignal(signal);
+    if (error) throw error;
+    for (const r of data)
+      list.push({
+        id: "A" + r.serial_no,
+        key: r.model_key,
+        kind: "obj",
+        private: true,
+        layers: r.layers,
+        chunks: r.chunks,
+        category: r.category,
+        parents: [],
+        cards: [],
+        points: [],
+        missing: 0,
+        faces: r.layers.reduce((a, b) => a + b, 0),
+      });
+    if (data.length < 300) break;
+  }
+  return list;
+}
+
+const input = "border rounded px-3 h-9 min-w-0 bg-white text-sm";
+export default function StructureManager({ close, en }: { close: () => void; en: boolean }) {
+  const t = (zh: string, english: string) => (en ? english : zh);
+  const {
+    data: list = [],
+    isError,
+    isLoading,
+  } = useQuery({
+    queryKey: ["structure-models"],
+    queryFn: ({ signal }) => models(signal),
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const [search, filter] = useState(""),
+    [key, choose] = useState(""),
+    [dirty, mark] = useState(false),
+    [busy, lock] = useState(false);
+  const current = list.find((m) => m.key === key);
+  const leave = () => !dirty || confirm(t("放棄未儲存的修改？", "Discard unsaved changes?"));
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  const choices = list.filter((m) =>
+    ("#" + m.id + " " + m.category).toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  return (
+    <div className="space-y-4 text-sm">
+      <div className="flex items-center flex-wrap gap-3">
+        <button disabled={busy} onClick={() => leave() && close()}>
+          ← {t("產品", "Products")}
+        </button>
+        <h1 className="text-2xl font-semibold mr-auto">{t("結構管理", "Structure Manager")}</h1>
+        <input
+          type="search"
+          className={input + " w-40"}
+          aria-label="Model search"
+          placeholder={t("搜尋款號", "Search artwork")}
+          value={search}
+          onChange={(e) => filter(e.target.value)}
+        />
+        <select
+          aria-label="Artwork"
+          className={input + " max-w-full"}
+          disabled={busy}
+          value={key}
+          onChange={(e) => {
+            if (leave()) {
+              mark(false);
+              choose(e.target.value);
+            }
+          }}
+        >
+          <option value="">
+            {t("選擇款式", "Choose artwork")} ({choices.length})
+          </option>
+          {list
+            .filter((m) => m === current || choices.includes(m))
+            .map((m) => (
+              <option value={m.key} key={m.key}>
+                #{m.id} · {m.category} · {m.layers.length} {t("件", "parts")}{" "}
+                {m.private ? t("私人", "Private") : ""}
+              </option>
+            ))}
+        </select>
+      </div>
+      {isLoading ? (
+        "…"
+      ) : isError ? (
+        <p role="alert">{t("無法讀取，請檢查素材庫權限。", "Check artwork access and connection.")}</p>
+      ) : current ? (
+        <Edit key={key} m={current} {...{ en, mark, lock, dirty, busy }} />
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          {choices.map((m) => (
+            <button
+              className="rounded border p-4 text-left hover:bg-teal-50"
+              key={m.key}
+              onClick={() => choose(m.key)}
+            >
+              <b>
+                #{m.id} · {m.category}
+              </b>
+              <p>
+                {m.layers.length.toLocaleString()} {t("件", "parts")} {m.private ? t("· 私人", "· Private") : ""}
+              </p>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Edit({
+  m,
+  en,
+  mark,
+  lock,
+  dirty,
+  busy,
+}: {
+  m: Model;
+  en: boolean;
+  mark: (v: boolean) => void;
+  lock: (v: boolean) => void;
+  dirty: boolean;
+  busy: boolean;
+}) {
+  const t = (zh: string, english: string) => (en ? english : zh);
+  const canvas = useRef<HTMLCanvasElement>(null),
+    scene = useRef<ReturnType<typeof viewer> | null>(null);
+  const [groups, set] = useState<StructureGroup[]>([]),
+    [original, base] = useState<StructureGroup[]>([]);
+  const [revision, rev] = useState(0),
+    [progress, report] = useState(0),
+    [attempt, retry] = useState(0);
+  const [active, focus] = useState(0),
+    [selected, select] = useState<number[]>([]),
+    [target, to] = useState(-1),
+    [newName, name] = useState("");
+  const [solo, isolate] = useState(false),
+    [state, say] = useState("loading"),
+    [auto, automatic] = useState(true);
+  const [query, filter] = useState(""),
+    [page, turn] = useState(0),
+    [history, remember] = useState<StructureGroup[][]>([]);
+  const ends = useMemo(() => {
+    let end = 0;
+    return m.layers.map((n) => (end += n));
+  }, [m]);
+  const start = useRef([0, 0]);
+  useEffect(() => {
+    const ctrl = new AbortController(),
+      signal = ctrl.signal;
+    say("loading");
+    set([]);
+    base([]);
+    report(0);
+    async function load() {
+      const record = await readStructure(m.key, m.layers.length, signal);
+      const rules = await supabase
+        .from("artwork_processing")
+        .select("rules")
+        .eq("model_key", m.key)
+        .eq("stage", "live")
+        .abortSignal(signal)
+        .maybeSingle();
+      if (rules.error) throw rules.error;
+      const geometries = await loadDisplay(m, signal, (n) => report(Math.round(n * 100)));
+      try {
+        signal.throwIfAborted();
+        const root = displayLayers(geometries, m.layers, m.points);
+        const meshes = root.children as Mesh[];
+        meshes.forEach((x, i) => (x.userData.sourceParent = m.parents?.[i]));
+        const rows = structureSets(meshes, emptyRecipe(), rules.data ? rulesSchema.parse(rules.data.rules) : null);
+        const defaults = rows.length
+          ? rows.map(({ indices, row, column }, i) => ({
+              name:
+                [
+                  ["Upper left", "Upper centre", "Upper right"],
+                  ["Left", "Centre", "Right"],
+                  ["Lower left", "Lower centre", "Lower right"],
+                ][row][column] +
+                " " +
+                (i + 1),
+              indices,
+            }))
+          : m.layers.map((_, i) => ({ name: "Part " + (i + 1), indices: [i] }));
+        meshes.forEach((x) => x.geometry.dispose());
+        const mat = meshes[0].material;
+        if (!Array.isArray(mat)) mat.dispose();
+        scene.current = viewer(canvas.current!, geometries, true);
+        scene.current.apply(finishNames[3]);
+        base(defaults);
+        set(record.groups ?? defaults);
+        automatic(!record.groups);
+        rev(record.revision);
+        isolate(false);
+        focus(0);
+        select([]);
+        turn(0);
+        filter("");
+        to(-1);
+        remember([]);
+        mark(false);
+        say("ready");
+      } catch (error) {
+        geometries.forEach((x) => x.dispose());
+        throw error;
+      }
+    }
+    load().catch(() => {
+      if (!signal.aborted) say("error");
+    });
+    return () => {
+      ctrl.abort();
+      scene.current?.dispose();
+      scene.current = null;
+    };
+  }, [m, attempt, mark]);
+  const group = groups[active];
+  const highlighted = selected.length ? selected : group?.indices;
+  useEffect(() => {
+    if (highlighted) scene.current?.show(ends, new Set(highlighted), new Set(), solo, false);
+  }, [highlighted, ends, solo]);
+  function open(i: number) {
+    focus(i);
+    select([]);
+    to(-1);
+    name("");
+    filter("");
+    turn(0);
+  }
+  function change(next: StructureGroup[], reset = false) {
+    remember((prev) => [...prev.slice(-14), groups]);
+    set(next);
+    automatic(reset);
+    mark(true);
+    say("ready");
+  }
+  const valid = validLayout(groups, m.layers.length);
+  function move() {
+    const dest = target < 0 ? newName.trim() : groups[target]?.name;
+    if (!dest || !selected.length) return;
+    const next = transfer(groups, new Set(selected), target, dest);
+    if (!validLayout(next, m.layers.length)) {
+      say("invalid");
+      return;
+    }
+    change(next);
+    open(next.findIndex((g) => g.name === dest));
+  }
+  async function save() {
+    if (!valid || busy) return;
+    lock(true);
+    try {
+      const { data, error } = await supabase.rpc("save_artwork_structure", {
+        k: m.key,
+        parts: m.layers.length,
+        layout: auto ? null : groups.map((g) => ({ name: g.name.trim(), indices: g.indices })),
+        expected: revision,
+      });
+      if (error || !data) {
+        say(error?.message.includes("changed") ? "conflict" : "failed");
+        return;
+      }
+      rev(data);
+      if(!auto)set(groups.map(g=>({...g,name:g.name.trim()})));
+      mark(false);
+      say("saved");
+      remember([]);
+    } catch {
+      say("failed");
+    } finally {
+      lock(false);
+    }
+  }
+  const items = group?.indices.filter((i) => String(i + 1).includes(query.replace(/^#/, ""))) ?? [];
+  const checked = new Set(selected);
+  const toggle = (i: number) => select(checked.has(i) ? selected.filter((n) => n !== i) : [...selected, i]);
+  return (
+    <>
+      <div className="flex gap-3 items-center flex-wrap">
+        <b>#{m.id}</b>
+        <span>
+          {groups.length} {t("組", "groups")} · {m.layers.length.toLocaleString()} {t("原件", "parts")}
+        </span>
+        <span className="text-teal-800 mr-auto">
+          {auto ? t("自動", "Automatic") : t("自訂", "Custom")} · v{revision} {dirty ? " •" : ""}
+        </span>
+        <Button
+          variant="ghost"
+          disabled={busy || !history.length}
+          onClick={() => {
+            set(history.at(-1)!);
+            remember(history.slice(0, -1));
+            automatic(history.at(-1) === original);
+            open(0);
+            say("ready");
+          }}
+        >
+          {t("復原", "Undo")}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={busy || !original.length || auto}
+          onClick={() => {
+            change(original, true);
+            open(0);
+          }}
+        >
+          {t("恢復自動", "Reset to auto")}
+        </Button>
+        <Button disabled={busy || !dirty || !valid || state === "conflict"} onClick={save}>
+          {busy ? "…" : m.private ? t("儲存私人設定", "Save privately") : t("儲存並同步", "Save & sync")}
+        </Button>
+      </div>
+      {state === "loading" && (
+        <p>
+          {t("載入模型", "Loading artwork")} {progress}%
+        </p>
+      )}
+      {["error", "failed", "conflict"].includes(state) && (
+        <p role="alert">
+          {state === "conflict"
+            ? t("另一位同事已更新此款。", "Another editor saved changes.")
+            : t("操作失敗，請檢查網絡及權限。", "Check connection and permissions.")}{" "}
+          <button
+            className="underline"
+            onClick={() => {
+              if (!dirty || confirm(t("放棄本機修改？", "Discard local edits?"))) retry(attempt + 1);
+            }}
+          >
+            {t("重新載入", "Reload")}
+          </button>
+        </p>
+      )}
+      {state === "saved" && (
+        <p role="status" className="text-teal-800">
+          {m.private
+            ? t("已儲存，發布後才會顯示。", "Saved privately until release.")
+            : t("已儲存，Editor 將自動同步。", "Saved · Editor will sync automatically.")}
+        </p>
+      )}
+      {group && (!valid || state === "invalid") && (
+        <p role="alert">{t("請使用不重複的組名。", "Use a unique name for each group.")}</p>
+      )}
+      <div className="grid gap-3 lg:grid-cols-[230px_1fr_290px]">
+        <fieldset disabled={busy} className="border rounded p-2 max-h-[570px] overflow-auto">
+          <h2 className="p-2 font-semibold">{t("結構", "Structure")}</h2>
+          {groups.map((g, i) => (
+            <button
+              key={i}
+              data-testid="structure-row"
+              className="flex justify-between gap-1 w-full text-left rounded px-2 py-2 hover:bg-stone-50 aria-pressed:bg-teal-900 aria-pressed:text-white"
+              aria-pressed={active === i}
+              onClick={() => open(i)}
+            >
+              <span className="truncate">{g.name}</span>
+              <span>{g.indices.length}</span>
+            </button>
+          ))}
+        </fieldset>
+        <div className="min-w-0">
+          <canvas
+            aria-label="Structure preview"
+            ref={canvas}
+            className="w-full h-[490px] bg-stone-100 rounded"
+            onPointerDown={(e) => (start.current = [e.clientX, e.clientY])}
+            onPointerUp={(e) => {
+              if (busy || !group || Math.hypot(e.clientX - start.current[0], e.clientY - start.current[1]) > 4)
+                return;
+              const box = e.currentTarget.getBoundingClientRect();
+              const i =
+                scene.current?.pick(
+                  ((e.clientX - box.left) * 2) / box.width - 1,
+                  1 - ((e.clientY - box.top) * 2) / box.height,
+                  ends,
+                ) ?? -1;
+              if (i < 0) return;
+              const idx = groups.findIndex((g) => g.indices.includes(i));
+              if (idx < 0) return;
+              if (idx !== active) {
+                open(idx);
+                select([i]);
+              } else {
+                filter("");
+                toggle(i);
+              }
+              turn(Math.floor(groups[idx].indices.indexOf(i) / 40));
+            }}
+          />
+          <div className="flex gap-2 items-center mt-2">
+            <Button size="sm" variant="outline" onClick={() => isolate(!solo)}>
+              {solo ? t("全部顯示", "Show all") : t("單獨查看", "Isolate")}
+            </Button>
+            <button onClick={() => scene.current?.reset()}>{t("重設視角", "Reset view")}</button>
+            {!m.private && (
+              <a
+                target="_blank"
+                rel="noreferrer"
+                className="ml-auto underline"
+                href={"/designer-studio/editor/new?artwork=" + m.id}
+              >
+                3D Editor ↗
+              </a>
+            )}
+          </div>
+          <p className="mt-2 text-xs text-stone-500">
+            {t(
+              "拖動旋轉，點選原件。青色為選取範圍。",
+              "Drag to rotate · click a part · teal shows the selection.",
+            )}
+          </p>
+        </div>
+        {group && (
+          <fieldset disabled={busy} className="p-3 border rounded space-y-3 min-w-0">
+            <label className="block font-semibold">
+              {t("組名", "Group name")}
+              <input
+                className={input + " w-full mt-1"}
+                maxLength={60}
+                value={group.name}
+                onChange={(e) => change(groups.map((g, i) => (i === active ? { ...g, name: e.target.value } : g)))}
+              />
+            </label>
+            <p className="text-xs text-stone-500">
+              {t("組名將公開，請勿填寫工廠或私人資料。", "Public labels only. Omit factory and private details.")}
+            </p>
+            <div className="flex justify-between">
+              <button className="underline" onClick={() => select(group.indices)}>
+                {t("全組", "Select group")}
+              </button>
+              <button onClick={() => select([])}>{t("取消選取", "Clear")}</button>
+              <span>
+                {selected.length} / {group.indices.length}
+              </span>
+            </div>
+            <input
+              type="search"
+              aria-label="Part number"
+              className={input + " w-full"}
+              placeholder={t("搜尋組內編號", "Find part in group")}
+              value={query}
+              onChange={(e) => {
+                filter(e.target.value);
+                turn(0);
+              }}
+            />
+            <div className="grid grid-cols-3 gap-1 max-h-44 overflow-auto">
+              {items.slice(page * 40, page * 40 + 40).map((i) => (
+                <button
+                  className="border rounded py-1 aria-pressed:bg-teal-800 aria-pressed:text-white"
+                  key={i}
+                  aria-pressed={checked.has(i)}
+                  onClick={() => toggle(i)}
+                >
+                  #{i + 1}
+                </button>
+              ))}
+            </div>
+            {items.length > 40 && (
+              <div className="flex justify-between">
+                <button disabled={!page} onClick={() => turn(page - 1)}>
+                  ←
+                </button>
+                {page + 1} / {Math.ceil(items.length / 40)}
+                <button disabled={(page + 1) * 40 >= items.length} onClick={() => turn(page + 1)}>
+                  →
+                </button>
+              </div>
+            )}
+            <select
+              aria-label="Destination"
+              className={input + " w-full"}
+              value={target}
+              onChange={(e) => to(Number(e.target.value))}
+            >
+              <option value={-1}>{t("＋ 新組別", "+ New group")}</option>
+              {groups.map(
+                (g, i) =>
+                  i !== active && (
+                    <option key={i} value={i}>
+                      {g.name}
+                    </option>
+                  ),
+              )}
+            </select>
+            {target < 0 && (
+              <input
+                aria-label="New group name"
+                className={input + " w-full"}
+                placeholder={t("新組名", "New group name")}
+                maxLength={60}
+                value={newName}
+                onChange={(e) => name(e.target.value)}
+              />
+            )}
+            <Button
+              className="w-full"
+              disabled={!selected.length || !valid || (target < 0 && !newName.trim())}
+              onClick={move}
+            >
+              {target < 0
+                ? t("建立組別", "Create group")
+                : selected.length === group.indices.length
+                  ? t("合併組別", "Merge groups")
+                  : t("移動原件", "Move parts")}
+            </Button>
+          </fieldset>
+        )}
+      </div>
+    </>
+  );
+}

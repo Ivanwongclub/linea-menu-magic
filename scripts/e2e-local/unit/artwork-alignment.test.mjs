@@ -93,3 +93,23 @@ test('structure navigation keeps every source id, separates styles and part-spec
   assert.deepEqual(structureSets(meshes.slice(0,4),recipe),[]);
   geo.dispose();
 });
+
+import { transfer, validLayout } from "../../../src/features/editor/lib/structureLayout.ts";
+
+test("published groups partition every source part and preserve designer and processing boundaries",()=>{
+  const source=[{name:"Shell",indices:[0,1,2]},{name:"Loop",indices:[3]}];
+  assert.ok(validLayout(source,4));
+  assert.ok(!validLayout(source,5));
+  assert.ok(!validLayout([source[0],{name:"Other",indices:[2]}],4));
+  assert.ok(!validLayout([source[0],{name:" shell ",indices:[3]}],4));
+  const split=transfer(source,new Set([1]),-1,"Insert");
+  const moved=transfer(split,new Set([0]),1,"");
+  assert.deepEqual(moved.map(g=>g.indices),[[2],[0,3],[1]]);
+  assert.deepEqual(transfer(split,new Set([1]),0,""),source);
+  const recipe={...emptyRecipe(),artwork_key:"source",finish_id:"A",part_finishes:{1:"B"}};
+  const rows=structureSets([{}, {}, {}, {}],recipe,{areas:[{part:2}]},source);
+  assert.deepEqual(rows.map(g=>g.indices),[[0],[1],[2],[3]]);
+  assert.equal(rows[2].scoped,true);
+  assert.equal(rows[3].name,"Loop");
+  assert.deepEqual(structureSets([{},{}],recipe,null,source),[]);
+});

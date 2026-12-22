@@ -32,7 +32,7 @@ test "$(db -c "select to_regclass('public.artwork_jobs') is null")" = t
 db -f "$d/plan"
 db -f "$d/plan"
 generate existing | db -f -
-test "$(db -c 'select count(*) from winc_deploy.history')" = 12
+test "$(db -c 'select count(*) from winc_deploy.history')" = 13
 db -c "update winc_deploy.history set digest='drift'"
 if db -f "$d/plan" 2>"$d/error";then exit 1;fi
 grep 'checksum drift' "$d/error"
@@ -73,6 +73,15 @@ insert into storage.objects(bucket_id,name) values('editor-surfaces',repeat('d',
 insert into designs values(gen_random_uuid(),auth.uid(),'{"artwork_key":"1111111111111111"}');
 do $$ begin
   assert editor_trials()='{}'::jsonb;
+  assert save_artwork_structure('1111111111111111',1,0,'[{"name":"Loop","indices":[0]}]')=1;
+  begin
+    perform save_artwork_structure('1111111111111111',1,0,null);
+    raise exception 'Stale write accepted';
+  exception when raise_exception then assert sqlerrm='Structure changed'; end;
+  begin
+    perform save_artwork_structure('1111111111111111',1,1,'[{"name":"Loop","indices":[0,0]}]');
+    raise exception 'Duplicate accepted';
+  exception when raise_exception then assert sqlerrm='Each part must occur exactly once'; end;
   perform release_artwork(array[repeat('b',64)],array[1],'publish');
   assert editor_trials()#>>'{1111111111111111,size}'='24' and editor_trials()::text !~ 'private';
 end $$;
@@ -94,6 +103,8 @@ set local role anon;
 do $$ begin
   assert editor_trials()='{}'::jsonb;
   assert not exists(select from artwork_processing where stage='draft');
+  assert artwork_structure('1111111111111111') is null;
+  assert not has_function_privilege('anon','public.save_artwork_structure(text,integer,integer,jsonb)','EXECUTE');
 end $$;
 SQL
 echo 'Trial privacy, draft isolation, publication, withdrawal and pinned design passed'
