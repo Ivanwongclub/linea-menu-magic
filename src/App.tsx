@@ -34,6 +34,7 @@ const loadDesignerStudioTrimLibrary = () => import("./pages/DesignerStudioTrimLi
 const loadDesignerStudioDesigns = () => import("./pages/DesignerStudioDesigns");
 const loadEditorRoute = () => import("./features/editor/EditorRoute");
 const LocalModelPreview = lazy(() => import("./features/editor/pages/LocalModelPreview"));
+const Sales = lazy(() => import("./features/sales/Sales"));
 const MaterialCalibration = lazy(() => import("./features/editor/pages/MaterialCalibration"));
 const loadDesignerStudioWorkspace = () => import("./pages/DesignerStudioWorkspace");
 const loadComposerPage = () => import("./features/designer/pages/ComposerPage");
@@ -234,6 +235,7 @@ const App = () => (
                     }
                   >
                     <Route index element={<Navigate to="products" replace />} />
+                    <Route path="enquiries" element={withRouteSuspense(<Sales staff />)} />
                     <Route path="products" element={withRouteSuspense(<AdminProducts />)} />
                     <Route path="products/new" element={withRouteSuspense(<AdminProductEditor />)} />
                     <Route path="products/:id" element={withRouteSuspense(<AdminProductEditor />)} />
@@ -258,6 +260,7 @@ const App = () => (
                     <Route path="/designer-studio" element={withRouteSuspense(<DesignerStudio />)} />
                     <Route path="/designer-studio/trim-library" element={withRouteSuspense(<DesignerStudioTrimLibrary />)} />
                     <Route path="/designer-studio/login" element={withRouteSuspense(<DesignerStudioLogin />)} />
+                    <Route path="/designer-studio/enquiries" element={withRouteSuspense(<Sales />)} />
                     <Route path="/designer-studio/designs" element={withRouteSuspense(<DesignerStudioDesigns />)} />
                     <Route path="/designer-studio/editor" element={<EditorBareRedirect />} />
                     <Route path="/designer-studio/editor/new" element={withRouteSuspense(<EditorRoute />)} />

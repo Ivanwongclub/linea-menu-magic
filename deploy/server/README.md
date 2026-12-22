@@ -57,3 +57,19 @@ bash deploy.sh
 - SQL 交易失敗會撤銷未提交的變更。完成提交後保留相容結構與 winc_deploy.history，不會以舊備份覆蓋新設計。運行目錄 .winc-release/schema.dump 只含結構，完整資料復原須由 DBA 執行。
 - 切換或驗收失敗時腳本會嘗試自動復原並以非零結束。先查日誌及服務狀態，若已復原，切勿再次回滾。若仍有 pending.json，排除故障、確認佇列空閒後執行 rollback，再執行 verify。原站未有 Worker 時回滾會移除新 Worker，此時只核對原站服務。
 - 保留 .winc-release、舊映像和部署日誌。若佇列忙碌、有人修改設計或核對失敗，先釐清原因。不要清空佇列、重設資料庫或刪除映像。若要重新上線，從已核准的修正版本再執行部署。
+
+### Sales inbox activation (P16)
+
+The cumulative SQL plan installs the inbox with no sales staff. Grant only to approved existing catalogue editors using a trusted SQL session. Replace the UUID and display name, and enable approval only when authorized.
+
+```sql
+insert into public.sales_staff(user_id,label,can_approve)
+select user_id,'Sales desk',false from public.catalogue_editors
+where user_id = '<approved-auth-user-uuid>'::uuid;
+```
+
+Verify one inserted row. A designated approver needs can_approve=true. Removing the sales_staff row revokes sales access and unassigns that person's cases. Check /admin/enquiries with both authorized and unauthorized accounts. Contact intake and portal replies persist even without email.
+
+Optional notifications require a separately configured trusted scheduled job. Run `python3 deploy/server/sales-mail.py` every minute with psql available. Use a protected environment with PGHOST, PGPORT, PGDATABASE (database name), PGUSER and PGPASSFILE. Use a restricted database identity with schema usage, SELECT on sales_notifications, sales_events(id,case_id), sales_cases(id,buyer,ref), auth.users(id,email,email_confirmed_at), UPDATE on sales_notifications and matching RLS policies for that identity. Never grant these privileges to public API roles. Set SALES_ORIGIN (HTTPS site origin), SALES_FROM, SALES_TO (one monitored sales mailbox), SALES_SMTP_HOST, SALES_SMTP_PORT (default 587), and optionally SALES_SMTP_USER and SALES_SMTP_PASSWORD. Remote SMTP requires STARTTLS. Loopback 127.0.0.1 is for a trusted local relay. No credentials in the repo.
+
+The job processes at most 50 notifications per invocation. A successful SMTP handoff does not guarantee inbox delivery. Notification links require login. Customer messages go to the sales mailbox as reference-only notices. Replies and quotations notify verified members only. Guests must keep the private receipt link. Do not log or forward it. Alert on nonzero job exit and monitor overdue or exhausted events (delivered is null and attempts >= 8). After correcting delivery issues, requeue only confirmed failures by resetting attempts to 0 and due to now() for the affected event IDs. A crash after SMTP acceptance may cause duplicate notification. Before release, verify the mailbox, rate limits at the proxy, and customer retention policy. Disabling the scheduler does not erase cases.

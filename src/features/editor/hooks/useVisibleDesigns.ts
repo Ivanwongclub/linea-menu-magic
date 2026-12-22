@@ -10,7 +10,7 @@ export async function fetchVisibleDesigns(): Promise<VisibleDesignRow[]> {
   const { data, error } = await supabase
     .from("designs")
     .select(
-      "id, name, status, updated_at, draft_updated_at, artwork:draft_recipe->>artwork_key, product:products ( slug, name, item_code ), " +
+      "id, owner_id, name, status, updated_at, draft_updated_at, artwork:draft_recipe->>artwork_key, product:products ( slug, name, item_code ), " +
         "design_versions!design_versions_design_id_fkey ( id )",
     )
     .order("updated_at", { ascending: false });
@@ -19,6 +19,7 @@ export async function fetchVisibleDesigns(): Promise<VisibleDesignRow[]> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return ((data ?? []) as any[]).map((row) => ({
     id: row.id as string,
+    owner_id: row.owner_id,
     name: row.name as string,
     status: row.status as string,
     updated_at: row.updated_at as string,

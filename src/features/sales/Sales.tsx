@@ -1,0 +1,576 @@
+import { useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/features/auth/AuthProvider";
+import { supabase } from "@/integrations/supabase/client";
+import type { Json } from "@/integrations/supabase/types";
+import { Button } from "@/components/ui/button";
+import { RefreshCw, ArrowRight } from "lucide-react";
+import "./sales.css";
+
+type Quote = {
+  number: number;
+  currency: string;
+  quantity: number;
+  price: number;
+  days: number;
+  until: string;
+  terms: string;
+  total: number;
+};
+type Entry = {
+  kind: string;
+  id: number;
+  by: string;
+  at: string;
+  delivery?: string;
+  data: Partial<Quote> & { text?: string };
+};
+type Ticket = {
+  id: string;
+  ref: string;
+  state: string;
+  version: number;
+  subject: string;
+  name?: string;
+  quantity?: number;
+  product?: string;
+  message: string;
+  assigned?: string;
+  updated: string;
+  guest: boolean;
+  contact: { name: string; email: string; phone: string; company: string };
+  snapshot?: { recipe: { finish_id?: string; size_variant_id?: string; layers?: unknown[] } };
+  draft?: Quote;
+  events: Entry[];
+};
+type Inbox = { items: Ticket[]; staff?: { id: string; label: string }[]; approve: boolean };
+const labels: Record<string, string> = {
+  new: "New",
+  open: "In progress",
+  draft: "Draft",
+  approved: "Approved",
+  sent: "Quote issued",
+  revision: "Revision requested",
+  accepted: "Accepted",
+  declined: "Declined",
+  closed: "Closed",
+  quote: "RFQ",
+  sample: "Sample",
+  custom: "Custom",
+  other: "General",
+  partnership: "Partnership",
+  note: "Private note",
+  reply: "Reply",
+  message: "Message",
+  assign: "Assigned",
+  approve: "Approved",
+  accept: "Accepted",
+  decline: "Declined",
+  revise: "Revision requested",
+  close: "Closed",
+  submitted: "Received",
+};
+const date = (s: string) => new Date(s).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Hong_Kong" }).format(new Date());
+async function inbox(p: Record<string, Json>) {
+  const { data, error } = await supabase.rpc("sales_inbox", { p });
+  if (error) throw error;
+  return data as unknown as Inbox;
+}
+export default function Sales({ staff = false }: { staff?: boolean }) {
+  const { session, loading } = useAuth();
+  const { hash } = useLocation();
+  const key = !staff && hash ? hash.slice(1) : "";
+  if (loading) return null;
+  if (!session && !key)
+    return (
+      <div className="p-16 text-center">
+        <Link className="underline" to="/designer-studio/login?next=/designer-studio/enquiries">
+          Sign in to view your enquiries
+        </Link>{" "}
+        or use your private receipt link.
+      </div>
+    );
+  return (
+    <Workspace
+      key={String(staff) + key + session?.user.id}
+      staff={staff}
+      token={key}
+      uid={session?.user.id || ""}
+    />
+  );
+}
+function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: string }) {
+  const [params] = useSearchParams();
+  const [search, setSearch] = useState(params.get("ref") || "");
+  const [status, setStatus] = useState("");
+  const [mine, setMine] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [selected, select] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  const scope = { staff, key: token };
+  const filter = { ...scope, search, status, mine: mine ? "yes" : "", offset };
+  const config = { retry: false, gcTime: 0, refetchOnWindowFocus: false };
+  const list = useQuery({ ...config, queryKey: ["tickets", uid, filter], queryFn: () => inbox(filter) });
+  const rows = list.data?.items.slice(0, 30) || [];
+  const id = rows.find((x) => x.id === selected)?.id || rows[0]?.id;
+  const detail = useQuery({
+    ...config,
+    queryKey: ["ticket", uid, scope, id],
+    enabled: !!id,
+    queryFn: () => inbox({ ...scope, id }),
+  });
+  const r = detail.data?.items[0];
+  function reset() {
+    setOffset(0);
+    select("");
+    setFailure("");
+  }
+  async function refresh() {
+    await Promise.all([list.refetch(), ...(id ? [detail.refetch()] : [])]);
+  }
+  async function act(action: string, fields: Record<string, string> = {}) {
+    if (!r || busy) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      const { error } = await supabase.rpc("sales_action", {
+        p: { ...scope, id: r.id, version: r.version, action, ...fields },
+      });
+      if (error) {
+        setFailure(
+          error.message.includes("Case changed")
+            ? "This enquiry has changed. Refresh and review before retrying."
+            : "Update failed. Check permissions, terms and expiry, then refresh.",
+        );
+        return;
+      }
+      select(r.id);
+      await refresh();
+    } catch {
+      setFailure("Connection interrupted. Refresh and check the history before repeating this action.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="sales mx-auto max-w-7xl py-6 px-4 text-sm">
+      <header className="flex gap-4 justify-between items-center flex-wrap mb-6">
+        <div>
+          <small>{staff ? "SALES DESK" : "DESIGNER STUDIO"}</small>
+          <h1 className="text-3xl font-semibold mt-1">
+            {staff ? "Enquiries & quotes" : token ? "Private enquiry" : "My enquiries"}
+          </h1>
+        </div>
+        <div className="flex gap-2">
+          {!staff && (
+            <Button asChild variant="outline">
+              <Link to="/contact">New enquiry</Link>
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              setFailure("");
+              void refresh();
+            }}
+          >
+            <RefreshCw size={14} className="mr-2" /> Refresh
+          </Button>
+        </div>
+      </header>
+      {list.error || detail.error ? (
+        <p role="alert">
+          {staff
+            ? "Unable to open inbox. Check your sales access and connection."
+            : "Unable to load enquiries. Check your link and connection."}
+        </p>
+      ) : (
+        <div className={token ? "max-w-3xl mx-auto" : "grid gap-6 lg:grid-cols-[310px_1fr]"}>
+          {!token && (
+            <aside className="space-y-3">
+              <input
+                type="search"
+                aria-label="Search"
+                placeholder="Search reference, name or product"
+                value={search}
+                onChange={(e) => {
+                  reset();
+                  setSearch(e.target.value);
+                }}
+              />
+              <div className="flex gap-3 items-center">
+                <select
+                  aria-label="Status"
+                  value={status}
+                  onChange={(e) => {
+                    reset();
+                    setStatus(e.target.value);
+                  }}
+                >
+                  <option value="">All statuses</option>
+                  {[
+                    "new",
+                    "open",
+                    ...(staff ? ["draft", "approved"] : []),
+                    "sent",
+                    "revision",
+                    "accepted",
+                    "declined",
+                    "closed",
+                  ].map((k) => (
+                    <option key={k} value={k}>
+                      {labels[k]}
+                    </option>
+                  ))}
+                </select>
+                {staff && (
+                  <label className="flex gap-2 shrink-0 items-center">
+                    <input
+                      type="checkbox"
+                      checked={mine}
+                      onChange={() => {
+                        reset();
+                        setMine(!mine);
+                      }}
+                    />
+                    Mine
+                  </label>
+                )}
+              </div>
+              <div className="border divide-y max-h-96 lg:max-h-[65vh] overflow-auto">
+                {rows.map((t) => (
+                  <button
+                    className="block w-full text-left p-4 hover:bg-stone-50"
+                    aria-current={t.id === id}
+                    disabled={busy}
+                    key={t.id}
+                    onClick={() => {
+                      select(t.id);
+                      setFailure("");
+                    }}
+                  >
+                    <div className="flex justify-between gap-1">
+                      <small>
+                        {t.ref} · {labels[t.subject]}
+                      </small>
+                      <span className="text-xs">{labels[t.state]}</span>
+                    </div>
+                    <div className="font-medium truncate my-1">
+                      {staff ? t.contact.name : t.name || t.product || labels[t.subject]}
+                    </div>
+                    <div className="text-xs text-stone-500">{date(t.updated)}</div>
+                  </button>
+                ))}
+              </div>
+              <div className="flex justify-between">
+                {offset > 0 && <button onClick={() => setOffset(offset - 30)}>Previous</button>}
+                {list.data?.items.length === 31 && <button onClick={() => setOffset(offset + 30)}>Next</button>}
+              </div>
+            </aside>
+          )}
+          <section className="min-w-0">
+            {failure && (
+              <p className="p-3 mb-3 bg-amber-50 text-red-800 sticky top-20 z-10" role="alert">
+                {failure}
+              </p>
+            )}
+            {r && detail.data ? (
+              <fieldset disabled={busy} key={r.id + ":" + r.version} className="space-y-4 min-w-0">
+                <div className="border p-5 space-y-3">
+                  <div className="flex justify-between flex-wrap gap-2">
+                    <small>
+                      {r.ref} / {labels[r.subject]}
+                    </small>
+                    <strong data-testid="state" className="bg-teal-50 text-teal-900 px-3 py-1 rounded-full">
+                      {labels[r.state]}
+                    </strong>
+                  </div>
+                  <h2 className="font-semibold text-xl">
+                    {r.name || r.product || labels[r.subject]}{" "}
+                    {r.quantity && " · " + r.quantity.toLocaleString() + " pcs"}
+                  </h2>
+                  <div>
+                    {[r.contact.name, r.contact.company, r.contact.email, r.contact.phone]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                  <p className="whitespace-pre-wrap">{r.message}</p>
+                  {r.snapshot && (
+                    <details className="bg-stone-50 p-3">
+                      <summary className="cursor-pointer">
+                        Design at submission · {r.product} {String(r.snapshot.recipe?.finish_id || "")} ·{" "}
+                        {Array.isArray(r.snapshot.recipe?.layers) ? r.snapshot.recipe.layers.length : 0}{" "}
+                        {r.snapshot.recipe?.layers?.length === 1 ? "layer" : "layers"}
+                      </summary>
+                      <pre className="text-xs overflow-auto max-h-60">
+                        {JSON.stringify(r.snapshot.recipe, null, 2)}
+                      </pre>
+                    </details>
+                  )}
+                  {staff && r.guest && (
+                    <p className="text-stone-600 text-xs">
+                      Guest · replies appear on their private link. Email address unverified. Follow up directly if
+                      needed.
+                    </p>
+                  )}
+                  {staff && r.state !== "closed" && (
+                    <form
+                      className="flex gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void act("assign", { owner: String(new FormData(e.currentTarget).get("owner")) });
+                      }}
+                    >
+                      <select name="owner" aria-label="Owner" defaultValue={r.assigned || uid}>
+                        {detail.data.staff?.map((u) => (
+                          <option value={u.id} key={u.id}>
+                            {u.label}
+                          </option>
+                        ))}
+                      </select>
+                      <Button variant="outline">{r.assigned ? "Reassign" : "Assign"}</Button>
+                    </form>
+                  )}
+                </div>
+                {staff && r.subject === "quote" && r.assigned && (
+                  <QuoteTools ticket={r} owner={uid === r.assigned} approve={detail.data.approve} act={act} />
+                )}
+                {r.state !== "closed" && (
+                  <form
+                    className="space-y-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+                      if (action) void act(action, { text: String(new FormData(e.currentTarget).get("text")) });
+                    }}
+                  >
+                    <textarea
+                      name="text"
+                      maxLength={4000}
+                      rows={2}
+                      required
+                      placeholder={staff && r.assigned !== uid ? "Internal note" : "Write a message…"}
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      {staff ? (
+                        <>
+                          <Button variant="outline" value="note">
+                            Private note
+                          </Button>
+                          {r.assigned === uid && <Button value="reply">Reply to customer</Button>}
+                        </>
+                      ) : (
+                        <>
+                          <Button value="message">Send message</Button>
+                          {r.state === "sent" && (
+                            <Button variant="outline" value="revise">
+                              Request revision
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </form>
+                )}
+                <div className="divide-y border">
+                  {[...r.events].reverse().map((ev) => (
+                    <article key={ev.id} className="p-4">
+                      <div className="flex gap-2 justify-between text-xs text-stone-500 mb-1">
+                        <span>
+                          <b className="text-stone-800">{labels[ev.kind]}</b> · {ev.by}
+                        </span>
+                        <span>
+                          {date(ev.at)} {ev.delivery && " · Email " + ev.delivery}
+                        </span>
+                      </div>
+                      {ev.data.text && <p className="whitespace-pre-wrap">{ev.data.text}</p>}
+                      {ev.kind === "sent" && (
+                        <>
+                          <QuoteCard ticket={r} quote={ev.data as Quote} />
+                          {!staff &&
+                            r.state === "sent" &&
+                            ev.id === r.events.filter((x) => x.kind === "sent").at(-1)?.id && (
+                              <div className="flex gap-2">
+                                {String(ev.data.until) >= today() ? (
+                                  <Button
+                                    onClick={() =>
+                                      confirm("Accept this quotation and its terms?") && void act("accept")
+                                    }
+                                  >
+                                    Accept quote
+                                  </Button>
+                                ) : (
+                                  <span>Expired · request a revision</span>
+                                )}
+                                <Button
+                                  variant="outline"
+                                  onClick={() => confirm("Decline this quotation?") && void act("decline")}
+                                >
+                                  Decline
+                                </Button>
+                              </div>
+                            )}
+                        </>
+                      )}
+                    </article>
+                  ))}
+                </div>
+                {staff &&
+                  r.assigned === uid &&
+                  ["open", "accepted", "declined", "revision", "draft"].includes(r.state) && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        confirm("Close this enquiry? Further replies will be disabled.") && void act("close")
+                      }
+                    >
+                      Close enquiry
+                    </Button>
+                  )}
+              </fieldset>
+            ) : (
+              <p>{list.isFetching || detail.isFetching ? "Loading…" : "No enquiries found."}</p>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuoteCard({ ticket: r, quote: q, draft = false }: { ticket: Ticket; quote: Quote; draft?: boolean }) {
+  return (
+    <div className="bg-stone-50 my-3 p-4 space-y-2">
+      <small>
+        WIN-CYC / {r.ref} / {draft ? "INTERNAL DRAFT" : "QUOTATION"} {q.number}
+      </small>
+      <div>
+        {r.contact.company || r.contact.name} · {r.name || r.product || "Custom request"}
+      </div>
+      <div className="text-xl font-semibold">
+        {q.currency} {q.total.toFixed(2)}
+      </div>
+      <div>
+        {q.quantity} pcs × {q.price} · Lead time {q.days} days · Valid through {q.until} (HK)
+      </div>
+      <p className="whitespace-pre-wrap">{q.terms}</p>
+      <button
+        type="button"
+        className="underline print:hidden"
+        onClick={(e) => {
+          const node = e.currentTarget.parentElement;
+          node?.classList.add("printing");
+          try {
+            window.print();
+          } finally {
+            node?.classList.remove("printing");
+          }
+        }}
+      >
+        Print / Save PDF
+      </button>
+    </div>
+  );
+}
+
+function QuoteTools({
+  ticket: r,
+  owner,
+  approve,
+  act,
+}: {
+  ticket: Ticket;
+  owner: boolean;
+  approve: boolean;
+  act: (a: string, f?: Record<string, string>) => Promise<void>;
+}) {
+  const q = r.draft;
+  const [price, setPrice] = useState(String(q?.price || ""));
+  const expired = q && q.until < today();
+  const editable =
+    owner && (["open", "draft", "approved", "revision"].includes(r.state) || (r.state === "sent" && expired));
+  if (!editable && !(r.state === "draft" && approve)) return null;
+  return (
+    <div className="border p-5 space-y-3">
+      <small>QUOTATION · INTERNAL</small>
+      {q && ["draft", "approved"].includes(r.state) && <QuoteCard ticket={r} quote={q} draft />}
+      {editable && (
+        <details open={!["draft", "approved"].includes(r.state)}>
+          <summary className="cursor-pointer font-medium">
+            {r.state === "open" ? "Prepare quotation" : "Edit terms & price"}
+          </summary>
+          <form
+            className="space-y-3 mt-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const form = new FormData(e.currentTarget);
+              void act("draft", {
+                price,
+                currency: String(form.get("currency")),
+                days: String(form.get("days")),
+                until: String(form.get("until")),
+                text: String(form.get("terms")),
+              });
+            }}
+          >
+            <div className="grid gap-3 sm:grid-cols-4">
+              <label>
+                Currency
+                <select name="currency" defaultValue={q?.currency || "HKD"}>
+                  {["HKD", "USD", "EUR", "CNY"].map((k) => (
+                    <option key={k}>{k}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Unit price
+                <input
+                  name="price"
+                  required
+                  type="number"
+                  min="0.0001"
+                  step="0.0001"
+                  max="1000000000"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                />
+              </label>
+              <label>
+                Lead days
+                <input name="days" required min="1" max="3650" type="number" defaultValue={q?.days} />
+              </label>
+              <label>
+                Valid through
+                <input name="until" required type="date" min={today()} defaultValue={q?.until} />
+              </label>
+            </div>
+            <textarea
+              required
+              name="terms"
+              maxLength={4000}
+              defaultValue={q?.terms}
+              placeholder="Payment, delivery, taxes and conditions"
+            />
+            <div className="flex gap-4 items-center">
+              <Button>Save draft</Button>{" "}
+              {price && "Estimated total " + (Number(price) * Number(r.quantity)).toFixed(2)}
+            </div>
+          </form>
+        </details>
+      )}
+      {expired && <p>Expired · update the validity date before issuing.</p>}
+      {!expired &&
+        r.state === "draft" &&
+        (approve ? <Button onClick={() => void act("approve")}>Approve quote</Button> : <p>Awaiting approval</p>)}
+      {!expired && r.state === "approved" && owner && (
+        <Button onClick={() => confirm("Publish to the customer portal?") && void act("sent")}>
+          Issue quote <ArrowRight className="ml-2" size={14} />
+        </Button>
+      )}
+    </div>
+  );
+}

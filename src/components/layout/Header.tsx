@@ -390,6 +390,10 @@ const Header = () => {
                     <DropdownMenuItem onClick={() => navigate("/designer-studio/workspace?tab=library")}>
                       {t("header.cta.myWorkspace")}
                     </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => navigate("/designer-studio/designs")}>My designs</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => navigate("/designer-studio/enquiries")}>
+                      My enquiries
+                    </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={handleSignOut}>
                       <LogOut className="w-3.5 h-3.5 mr-2" />

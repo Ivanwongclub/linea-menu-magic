@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -21,7 +23,12 @@ const NAV_ITEMS = [
  * language choice follows them between the site and the CMS.
  */
 export default function AdminLayout() {
-  const { signOut } = useAuth();
+  const { signOut, session } = useAuth();
+  const { data: sales } = useQuery({
+    queryKey: ["sales-access", session?.user.id],
+    enabled: !!session,
+    queryFn: async () => (await supabase.rpc("sales_access")).data,
+  });
   const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
@@ -56,6 +63,7 @@ export default function AdminLayout() {
                 );
               })}
               <Link className="px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground" to="/admin/material-lab">Material Lab</Link>
+              {sales && <Link className="px-3 py-1.5 text-sm font-medium" to="/admin/enquiries">Enquiries</Link>}
             </nav>
           </div>
           <div className="flex items-center gap-2">

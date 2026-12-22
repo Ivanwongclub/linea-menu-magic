@@ -1,4 +1,5 @@
 export interface VisibleDesignRow {
+  owner_id?: string;
   id: string;
   name: string;
   status: string;

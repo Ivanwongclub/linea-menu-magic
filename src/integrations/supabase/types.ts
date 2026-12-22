@@ -2079,6 +2079,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      sales_access: { Args: never; Returns: boolean }
+      sales_submit: { Args: { p: Json }; Returns: string }
+      sales_inbox: { Args: { p: Json }; Returns: Json }
+      sales_action: { Args: { p: Json }; Returns: undefined }
       save_artwork_review: {
         Args: { p_sha:string; p_category:string; p_subtype:string; p_finish:string; p_revision:number; p_name:string|null; p_code:string|null; p_category_id:string|null }
         Returns: Database["public"]["Tables"]["artwork_reviews"]["Row"]

@@ -16,7 +16,7 @@ create function user_is_designer_staff(uuid) returns boolean language sql as $$s
 create function user_has_design_share(uuid,uuid) returns boolean language sql as $$select false$$;
 create table auth.users(id uuid primary key);
 create table public.products(id uuid primary key,model_storage_path text,model_scale_factor float,model_scale_status text,is_public boolean);
-create table public.designs(id uuid,owner_id uuid,draft_recipe jsonb);
+create table public.designs(id uuid primary key,owner_id uuid,draft_recipe jsonb,name text,product_id uuid,draft_updated_at timestamptz);
 create table public.design_versions(design_id uuid,recipe jsonb);
 create table storage.buckets(id text primary key,name text,public bool,file_size_limit bigint);
 create table storage.objects(bucket_id text,name text);
@@ -32,7 +32,7 @@ test "$(db -c "select to_regclass('public.artwork_jobs') is null")" = t
 db -f "$d/plan"
 db -f "$d/plan"
 generate existing | db -f -
-test "$(db -c 'select count(*) from winc_deploy.history')" = 10
+test "$(db -c 'select count(*) from winc_deploy.history')" = 11
 db -c "update winc_deploy.history set digest='drift'"
 if db -f "$d/plan" 2>"$d/error";then exit 1;fi
 grep 'checksum drift' "$d/error"
@@ -97,3 +97,72 @@ do $$ begin
 end $$;
 SQL
 echo 'Trial privacy, draft isolation, publication, withdrawal and pinned design passed'
+
+# Exercise the public operations with separate guest, buyer and sales identities.
+db -f - <<'SQL'
+create or replace function auth.uid() returns uuid language sql as
+$$select nullif(current_setting('test.uid',true),'')::uuid$$;
+insert into auth.users values ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+insert into sales_staff values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','Sales',true);
+insert into designs(id,owner_id,draft_recipe,name) values
+('cccccccc-cccc-cccc-cccc-cccccccccccc','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','{"layers":[]}','Demo');
+set local role anon;
+do $$
+declare k uuid:=gen_random_uuid(); p jsonb:=jsonb_build_object('key',k,'name','Guest','subject','sample','message','Sample','email','guest@example.test');
+ref text; t jsonb;
+begin
+ ref:=sales_submit(p);
+ assert sales_submit(p)=ref;
+ assert sales_inbox('{}')->'items'='[]'::jsonb;
+ t:=sales_inbox(p)->'items'->0;
+ assert t->>'ref'=ref;
+ begin
+   perform sales_action(jsonb_build_object('id',t->>'id','version',0,'action','message','text','forged'));
+   raise exception 'Missing key allowed';
+ exception when raise_exception then assert sqlerrm='Access denied'; end;
+end $$;
+set local role authenticated;
+do $$
+declare buyer text:='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'; agent text:='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+req jsonb:=jsonb_build_object('key',gen_random_uuid(),'name','Buyer','subject','quote','quantity',1500,
+ 'design','cccccccc-cccc-cccc-cccc-cccccccccccc','message','Quote','email','buyer@example.test');
+t jsonb; a jsonb; owner jsonb;
+begin
+ perform set_config('test.uid',agent,true);
+ begin
+   perform sales_submit(req);
+   raise exception 'Cross-account request allowed';
+ exception when raise_exception then assert sqlerrm='Select your own saved design';end;
+ perform set_config('test.uid',buyer,true);
+ perform sales_submit(req);
+ begin
+   perform sales_inbox('{"staff":true}');
+   raise exception 'Staff role bypass';
+ exception when raise_exception then assert sqlerrm='Sales access required';end;
+ owner:=jsonb_build_object('id',sales_inbox('{}')->'items'->0->>'id');
+ a:=owner||'{"staff":true}'::jsonb;
+ perform set_config('test.uid',agent,true);
+ perform sales_action(a||jsonb_build_object('action','assign','owner',agent,'version',0));
+ perform sales_action(a||'{"action":"note","text":"internal","version":1}'::jsonb);
+ perform sales_action(a||jsonb_build_object('action','draft','price','3.20','text','terms','days',18,'currency','HKD','until',current_date+10,'version',2));
+ begin
+   perform sales_action(a||'{"action":"sent","version":3}'::jsonb);
+   raise exception 'Unapproved quote sent';
+ exception when raise_exception then assert sqlerrm='Action unavailable';end;
+ perform set_config('test.uid',buyer,true);
+ t:=sales_inbox(owner)->'items'->0;
+ assert t->>'draft' is null and jsonb_array_length(t->'events')=1 and t->'snapshot'->>'name'='Demo';
+ perform set_config('test.uid',agent,true);
+ perform sales_action(a||'{"action":"approve","version":3}'::jsonb);
+ perform sales_action(a||'{"action":"sent","version":4}'::jsonb);
+ perform set_config('test.uid',buyer,true);
+ assert (sales_inbox(owner)->'items'->0->'events'->1->'data'->>'total')::numeric=4800;
+ begin
+   perform sales_action(owner||'{"action":"accept","version":4}'::jsonb);
+   raise exception 'Stale acceptance';
+ exception when raise_exception then assert sqlerrm like 'Case changed%';end;
+ perform sales_action(owner||'{"action":"decline","version":5}'::jsonb);
+ assert sales_inbox(owner)->'items'->0->>'state'='declined';
+end $$;
+SQL
+echo 'Sales receipt, ownership, private notes, approval, amount, conflict and decline passed'

@@ -32,6 +32,7 @@ const DesignerStudioDesigns = () => {
     <section className="px-6 py-12 lg:px-10">
       <div className="mx-auto max-w-5xl space-y-6" data-testid="designs-page">
         <div className="space-y-1">
+          <Link className="float-right text-sm underline" to="/designer-studio/enquiries">My enquiries</Link>
           <h1 className="text-xl font-bold tracking-tight text-foreground">{t("designs.title")}</h1>
           <p className="max-w-md text-sm text-muted-foreground">{t("designs.subtitle")}</p>
         </div>
@@ -48,7 +49,7 @@ const DesignerStudioDesigns = () => {
         ) : (
           <ul className="divide-y divide-border border border-border" data-testid="designs-list">
             {designs.map((design) => (
-              <li key={design.id} className="flex items-center gap-4 p-4" data-testid="design-row" data-design-id={design.id}>
+              <li key={design.id} className="flex flex-wrap items-center gap-4 p-4" data-testid="design-row" data-design-id={design.id}>
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <p className="truncate text-sm text-foreground" data-testid="design-name">
                     {design.name}
@@ -61,6 +62,9 @@ const DesignerStudioDesigns = () => {
                     {t("designs.updated", { when: new Date(design.draft_updated_at ?? design.updated_at).toLocaleString() })}
                   </p>
                 </div>
+                {design.owner_id === session.user.id && design.draft_updated_at && (
+                  <Button asChild size="sm"><Link to={"/contact?design=" + design.id}>Request quote</Link></Button>
+                )}
                 <Button asChild variant="outline" size="sm" className="shrink-0 rounded-none text-xs tracking-[0.05em]" data-testid="design-open">
                   <Link to={`/designer-studio/editor/${design.id}`}>{t("designs.open")}</Link>
                 </Button>
