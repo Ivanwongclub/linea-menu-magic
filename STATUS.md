@@ -1,3 +1,14 @@
+# P19.1–19.4 · Customer acceptance review
+
+Local audit of dev 92c397c2 only. No application edits, merge, push or deployment. P3.3 remains deferred.
+
+- Chrome with isolated Supabase and separate guest, authenticated designer and sales sessions. Sign-in fixtures bypassed the login UI. 85 focused unit checks and deployment SQL regression passed. The scratch replay omitted the unsupported legacy storage-admin grant, while the SQL test used the repository migration. P18 upload and template results are earlier evidence. No new 1,000-item trial.
+- At #029, 31 mm, Rose Gold, WINC initially landed in the opening and was hidden. Auto fit reduced 3.72 mm lettering to 1.00 mm (stroke 0.165 mm). The SVG fitted at 0.78 mm. Both persisted across reload and reopening, but the logo was barely legible at full view. Structure showed 18 groups and 2,200 source parts. Selected 447 together and part 9 individually. Export Pro downloaded a 10,322,360 byte GLB with 2,205 meshes. Guest export requested sign-in. No external viewer retest.
+- Exercised all three practice shapes plus #001 (test centre exclusion published locally and enforced), #050 and #058. Shrinking a practice pull from 24 to 12 mm hid the old lettering until another Auto fit. Tested outlined SVG, oversized SVG rejection and PNG intake. JPEG and the customer's rejected file remain unverified.
+- Contact received, assigned and answered with private notes isolated. A saved design RFQ captured two layers. Two quote cycles, revision, acceptance and close verified. Local SMTP sink received four sales and three member notices. No external messages or production access.
+- P0 before launch: verify target installation, mailbox and scheduler, contacts, sales permissions, guest links and sign-off policy. Before manufacturing approval obtain three reference IDs, sizes, type and stroke minima, edge and hole clearances and process/face permissions. P1: placement on creation and resize, readability, logo feedback, distinguish autosave from version count, measure representative bulk throughput. P2: searchable part targeting and validated series terminology.
+- External handoff WINC-P19.html and WINC-P19-overview.png. Interactive report covers ten questions plus export with 50 screenshot steps. No raw model or test fixtures in Git.
+
 # P18.1–18.4 · CMS batch structure review and operator guide
 
 Local dev only. Hold merge, push and deployment. Leave P3.3 for pre-release.
