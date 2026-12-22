@@ -32,7 +32,7 @@ test "$(db -c "select to_regclass('public.artwork_jobs') is null")" = t
 db -f "$d/plan"
 db -f "$d/plan"
 generate existing | db -f -
-test "$(db -c 'select count(*) from winc_deploy.history')" = 13
+test "$(db -c 'select count(*) from winc_deploy.history')" = 14
 db -c "update winc_deploy.history set digest='drift'"
 if db -f "$d/plan" 2>"$d/error";then exit 1;fi
 grep 'checksum drift' "$d/error"
@@ -216,3 +216,21 @@ begin
 end $$;
 SQL
 echo 'Follow-up pagination, expiry, schedule, stale write, completion and privacy passed'
+
+db -f - <<'SQL'
+insert into artwork_operators(user_id) values('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa') on conflict do nothing;
+set local role authenticated;
+do $$
+begin
+ perform set_config('test.uid','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',true);
+ insert into structure_templates(label,source_key,category,parts,layout,profile)
+ values('Series A','1111111111111111','Panels',1,'[{"name":"Plate","indices":[0]}]','[[0,0,0,2,2,2,24,12]]');
+ assert (select count(*) from structure_templates)=1;
+ perform set_config('test.uid','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',true);
+ assert not exists(select from structure_templates);
+ delete from structure_templates;
+ assert not found;
+ assert not has_table_privilege('anon','public.structure_templates','SELECT');
+end $$;
+SQL
+echo 'Operator-only series templates and member isolation passed'

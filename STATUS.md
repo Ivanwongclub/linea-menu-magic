@@ -1,3 +1,11 @@
+# P17.1–17.3 · Structure suggestions, thumbnails and series templates
+
+Local dev only. Hold merge, push and deployment. Leave P3.3 for pre-release.
+
+- CMS Products → Structure Manager suggests bilingual position and shape labels when first opening an unsaved layout. Review Suggest names before replacing saved labels. CMS and Editor group lists draw thumbnails from display geometry.
+- Artwork operators can save a named series and preview a match on a compatible model of the same category and part count. Confirm the draft before saving. Only names and membership transfer. Re-tessellation, changed orientation and ambiguous geometry may need manual grouping.
+- Automated local checks covered 78 models, 21,758 indices and 27,558,797 triangles. All passed drawing commands, bilingual label validation, template round trip, reversed membership and anonymous layout readback. Chrome checks covered #029 (18 groups, first selection 447 of 2,200) and two new 80-piece CMS uploads with 1.25× scale and reversed order, local worker invoked directly, incompatible template blocked, private draft and local publication verified. No production writes.
+
 # P17 · CMS Structure Manager
 
 Local dev only. Hold merge, push and deployment. Leave P3.3 for pre-release.

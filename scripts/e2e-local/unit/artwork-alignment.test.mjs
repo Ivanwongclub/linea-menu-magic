@@ -113,3 +113,23 @@ test("published groups partition every source part and preserve designer and pro
   assert.equal(rows[3].name,"Loop");
   assert.deepEqual(structureSets([{},{}],recipe,null,source),[]);
 });
+
+import {describeParts,matchPattern,suggestedNames} from "../../../src/features/editor/lib/structureProfile.ts";
+
+test("structure suggestions distinguish positions and template transfer respects reordered source parts",()=>{
+  const meshes=[-4,0,4].map(x=>new Mesh(new BoxGeometry(1,5,1).toNonIndexed().translate(x,0,0)));
+  const profile=describeParts(meshes);
+  const layout=suggestedNames(profile,[{indices:[0]},{indices:[1]},{indices:[2]}],true);
+  assert.ok(validLayout(layout,3));
+  assert.match(layout[0].name,/Left.*Strip/);
+  const pattern={profile,layout};
+  const target=profile.slice().reverse();
+  assert.deepEqual(matchPattern(pattern,target).map(g=>g.indices),[[2],[1],[0]]);
+  assert.equal(matchPattern(pattern,target.slice(1)),null);
+  assert.equal(matchPattern(pattern,target.map(r=>r.map((v,i)=>i===3?v*2:v))),null);
+  const duplicate=[profile[0],profile[0],profile[2]];
+  assert.equal(matchPattern({layout,profile:duplicate},duplicate),null);
+  assert.ok(matchPattern({layout:[{name:"Pair",indices:[0,1]},layout[2]],profile:duplicate},duplicate));
+  assert.equal(matchPattern({profile:[null],layout:[layout[0]]},[profile[0]]),null);
+  meshes.forEach(m=>{m.geometry.dispose();m.material.dispose()});
+});

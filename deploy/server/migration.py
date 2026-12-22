@@ -17,7 +17,7 @@ BASELINE = [
 TRIAL_RPC = '20261220100000_editor_trials'
 FUNCTIONS = [TRIAL_RPC, '20261222010000_joint_trial_size', '20261222020000_multi_face_trial']
 FOLLOWUPS = '20261222040000_sales_followups'
-FILES = [*BASELINE, *FUNCTIONS, '20261222030000_sales_inbox', FOLLOWUPS, '20261222050000_artwork_structures']
+FILES = [*BASELINE, *FUNCTIONS, '20261222030000_sales_inbox', FOLLOWUPS, '20261222050000_artwork_structures', '20261222060000_structure_templates']
 CHECK = """
 DO $checks$
 BEGIN

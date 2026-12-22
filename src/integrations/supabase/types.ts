@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      structure_templates: {
+        Row: { id: string; label: string; source_key: string; category: string; parts: number; layout: Json; profile: Json; created_at: string; created_by: string | null }
+        Insert: { label: string; source_key: string; category: string; parts: number; layout: Json; profile: Json }
+        Update: never
+        Relationships: []
+      }
       brand_memberships: {
         Row: {
           brand_id: string

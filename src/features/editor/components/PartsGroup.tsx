@@ -1,3 +1,5 @@
+import {StructureThumbnail} from "./StructureThumbnail";
+import {describeParts,suggestedNames} from "../lib/structureProfile";
 import {useStructure} from "../hooks/useStructure";
 import { emptyRecipe } from "../lib/recipe";
 import { structureSets } from "../lib/structureSets";
@@ -72,6 +74,8 @@ export function PartsGroup({
   const structure=useMemo(()=>meshes?structureSets(meshes,{
     ...emptyRecipe(),artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones,layers:paintLayers??[],
   },inspection?.rules,layout):[],[layout,meshes,inspection?.rules,artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones,paintLayers]);
+  const profile=useMemo(()=>meshes&&meshes.length>=64&&!layout?describeParts(meshes):null,[meshes,layout]);
+  const suggested=useMemo(()=>profile?suggestedNames(profile,structure,language==="en"):[],[profile,structure,language]);
   const [raw,showRaw]=useState(false);
   const clusters = useMemo(() => meshes ? componentGroups(meshes) : [], [meshes]);
   const [local,setLocal] = useState(()=>{
@@ -272,10 +276,11 @@ export function PartsGroup({
           const en=language==="en";
           const position=(en?["Upper ","","Lower "]:["上","","下"])[row]+(en?["left","centre","right"]:["左","中","右"])[column];
           return <button type="button" key={indices[0]} disabled={!members.length} data-testid="structure-set"
-            className="flex w-full items-center justify-between rounded border px-2 py-1.5 text-xs hover:bg-teal-50 aria-pressed:bg-teal-100"
+            className="flex w-full gap-1 items-center justify-between rounded border px-1 py-1 text-xs hover:bg-teal-50 aria-pressed:bg-teal-100"
             aria-pressed={!!members.length&&members.every(n=>selectedParts.has(n))}
             onClick={()=>{useEditorStore.getState().setEditorTool("select");select(null);selectRange(members.map(n=>({kind:"part",id:String(n)})))}}>
-            <span className="min-w-0 break-words text-left">{name??(i+1+" · "+position)} {scoped?(en?"· Process":"· 加工區"):""}</span><span>× {members.length}</span>
+            {meshes&&<StructureThumbnail meshes={meshes} indices={indices}/>}
+            <span className="min-w-0 flex-1 break-words text-left">{name??suggested[i]?.name??(i+1+" · "+position)} {scoped?(en?"· Process":"· 加工區"):""}</span><span>× {members.length}</span>
           </button>;
         })}
       </div>}

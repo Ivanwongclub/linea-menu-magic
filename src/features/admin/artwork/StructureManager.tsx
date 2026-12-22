@@ -1,3 +1,6 @@
+import { StructureTools } from "./StructureTools";
+import { describeParts, suggestedNames } from "../../editor/lib/structureProfile";
+import { StructureThumbnail } from "../../editor/components/StructureThumbnail";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Mesh } from "three";
@@ -165,6 +168,9 @@ function Edit({
   const t = (zh: string, english: string) => (en ? english : zh);
   const canvas = useRef<HTMLCanvasElement>(null),
     scene = useRef<ReturnType<typeof viewer> | null>(null);
+  // Language switches must not reload geometry or discard an edited name.
+  const initialEnglish=useRef(en);
+  const [shape, analyse] = useState<{ meshes: Mesh[]; profile: number[][] }>();
   const [groups, set] = useState<StructureGroup[]>([]),
     [original, base] = useState<StructureGroup[]>([]);
   const [revision, rev] = useState(0),
@@ -191,6 +197,7 @@ function Edit({
     say("loading");
     set([]);
     base([]);
+    analyse(undefined);
     report(0);
     async function load() {
       const record = await readStructure(m.key, m.layers.length, signal);
@@ -209,20 +216,15 @@ function Edit({
         const meshes = root.children as Mesh[];
         meshes.forEach((x, i) => (x.userData.sourceParent = m.parents?.[i]));
         const rows = structureSets(meshes, emptyRecipe(), rules.data ? rulesSchema.parse(rules.data.rules) : null);
-        const defaults = rows.length
-          ? rows.map(({ indices, row, column }, i) => ({
-              name:
-                [
-                  ["Upper left", "Upper centre", "Upper right"],
-                  ["Left", "Centre", "Right"],
-                  ["Lower left", "Lower centre", "Lower right"],
-                ][row][column] +
-                " " +
-                (i + 1),
-              indices,
-            }))
-          : m.layers.map((_, i) => ({ name: "Part " + (i + 1), indices: [i] }));
-        meshes.forEach((x) => x.geometry.dispose());
+        const profile = describeParts(meshes);
+        const defaults = suggestedNames(
+          profile,
+          rows.length ? rows : m.layers.map((_, i) => ({ indices: [i] })),
+          initialEnglish.current,
+        );
+        analyse({ meshes, profile });
+        // These CPU-only layer views share the viewer's source buffers. Keep them
+        // mounted for thumbnail drawing and release references on model change.
         const mat = meshes[0].material;
         if (!Array.isArray(mat)) mat.dispose();
         scene.current = viewer(canvas.current!, geometries, true);
@@ -301,7 +303,7 @@ function Edit({
         return;
       }
       rev(data);
-      if(!auto)set(groups.map(g=>({...g,name:g.name.trim()})));
+      if (!auto) set(groups.map((g) => ({ ...g, name: g.name.trim() })));
       mark(false);
       say("saved");
       remember([]);
@@ -324,6 +326,20 @@ function Edit({
         <span className="text-teal-800 mr-auto">
           {auto ? t("自動", "Automatic") : t("自訂", "Custom")} · v{revision} {dirty ? " •" : ""}
         </span>
+        {shape && group && (
+          <StructureTools
+            en={en}
+            {...shape}
+            groups={groups}
+            disabled={busy || !valid}
+            category={m.category}
+            modelKey={m.key}
+            apply={(next) => {
+              change(next);
+              open(0);
+            }}
+          />
+        )}
         <Button
           variant="ghost"
           disabled={busy || !history.length}
@@ -381,18 +397,19 @@ function Edit({
       {group && (!valid || state === "invalid") && (
         <p role="alert">{t("請使用不重複的組名。", "Use a unique name for each group.")}</p>
       )}
-      <div className="grid gap-3 lg:grid-cols-[230px_1fr_290px]">
+      <div className="grid gap-3 lg:grid-cols-[295px_1fr_290px]">
         <fieldset disabled={busy} className="border rounded p-2 max-h-[570px] overflow-auto">
           <h2 className="p-2 font-semibold">{t("結構", "Structure")}</h2>
           {groups.map((g, i) => (
             <button
               key={i}
               data-testid="structure-row"
-              className="flex justify-between gap-1 w-full text-left rounded px-2 py-2 hover:bg-stone-50 aria-pressed:bg-teal-900 aria-pressed:text-white"
+              className="flex items-center gap-2 w-full text-left rounded px-2 py-1.5 hover:bg-stone-50 aria-pressed:bg-teal-900 aria-pressed:text-white"
               aria-pressed={active === i}
               onClick={() => open(i)}
             >
-              <span className="truncate">{g.name}</span>
+              {shape && <StructureThumbnail meshes={shape.meshes} indices={g.indices} />}
+              <span className="flex-1 min-w-0 break-words">{g.name}</span>
               <span>{g.indices.length}</span>
             </button>
           ))}
