@@ -33,6 +33,7 @@ const target:UploadTarget={
   }
 };
 export default function IntakeAdmin({products,close,en}:{products:AdminProductRow[];close:()=>void;en:boolean}){
+  const [tab,show]=useState(0);
   const [refresh,update]=useState(0);
   const access=useQuery({queryKey:["artwork_access"],queryFn:async()=>{
     const {data,error}=await supabase.rpc("artwork_access");
@@ -40,8 +41,9 @@ export default function IntakeAdmin({products,close,en}:{products:AdminProductRo
     return data;
   },retry:false,gcTime:0});
   return <>
-    {access.data===true&&<ReleaseCentre api={centre} en={en} refresh={refresh}/>}
-    <IntakeDesk onComplete={()=>update(n=>n+1)} products={products} close={close} en={en} target={access.data===true?target:undefined}/>
-    {access.data===true&&<div className="intake"><PrivateCatalogue en={en}/></div>}
+    <div className="flex gap-5 mb-4">{(en?["Upload","Review & publish","Originals"]:["上載","覆核及發布","原檔"]).map((label,i)=><button key={i} className={tab===i?"border-b-2 border-current":""} onClick={()=>show(i)}>{label}</button>)}</div>
+    {tab===1&&access.data===true&&<ReleaseCentre api={centre} en={en} refresh={refresh}/>}
+    {tab===0&&<IntakeDesk onComplete={()=>update(n=>n+1)} products={products} close={close} en={en} target={access.data===true?target:undefined}/>}
+    {tab===2&&access.data===true&&<div className="intake"><PrivateCatalogue en={en}/></div>}
   </>;
 }

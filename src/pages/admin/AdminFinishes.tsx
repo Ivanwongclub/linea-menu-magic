@@ -138,7 +138,7 @@ export default function AdminFinishes() {
             </div>
           )}
 
-          <div className="border border-border">
+          <div className="border border-border max-h-[54vh] overflow-auto">
             <Table>
               <TableHeader>
                 <TableRow>

@@ -384,6 +384,8 @@ export default function ProductDetail() {
                 </div>
               </div>
 
+              {product.size_text&&<p>{language==="en"?"Size":"尺寸"} · {product.size_text}</p>}
+              {product.material_content&&<p>{language==="en"?"Material content":"物料成分"} · {product.material_content}</p>}
               {/* Brief description */}
               {description && (
                 <p className="text-sm text-muted-foreground leading-relaxed mb-5 line-clamp-3">
@@ -442,7 +444,7 @@ export default function ProductDetail() {
                 {/* 5b R1: the editor entry is offered only where it will open. */}
                 {ready3D && (
                   <Button variant="outline" size="lg" className="w-full gap-2 h-11 text-sm" asChild data-testid="product-design-3d">
-                    <Link to={editorUrlForProduct(product.slug)}>
+                    <Link to={product.artwork_key?"/designer-studio/editor/new?artwork="+product.artwork_key:editorUrlForProduct(product.slug)}>
                       <Palette className="h-4 w-4" />
                       {t('product.cta.designIn3D')}
                     </Link>

@@ -7,7 +7,7 @@ import AttachmentsPanel from "@/components/admin/taxonomy/AttachmentsPanel";
 import ComplianceStandardsPanel from "@/components/admin/taxonomy/ComplianceStandardsPanel";
 import FinishAxesPanel from "@/components/admin/taxonomy/FinishAxesPanel";
 
-const TABS = [
+export const TABS = [
   { value: "families", key: "admin.tax.tab.families", Panel: FamiliesPanel },
   { value: "categories", key: "admin.tax.tab.categories", Panel: CategoriesPanel },
   { value: "materials", key: "admin.tax.tab.materials", Panel: MaterialsPanel },
@@ -16,25 +16,32 @@ const TABS = [
   { value: "finish-axes", key: "admin.tax.tab.finishAxes", Panel: FinishAxesPanel },
 ];
 
-export default function AdminTaxonomy() {
+import { useLabels } from "./Library";
+import Options from "./Options";
+export default function AdminTaxonomy({ initial = "families" }: { initial?: string }) {
+  const l = useLabels();
   const { t } = useI18n();
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-light tracking-wide text-foreground">{t("admin.tax.title")}</h1>
+        <h1 className="text-xl font-light tracking-wide text-foreground">{l("Settings", "設定", "设置")}</h1>
         <p className="text-sm text-muted-foreground">{t("admin.tax.subtitle")}</p>
       </div>
 
-      <Tabs defaultValue="families">
+      <Tabs defaultValue={initial}>
         <TabsList className="flex-wrap h-auto">
           {TABS.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value}>
               {t(tab.key)}
             </TabsTrigger>
           ))}
+          <TabsTrigger value="options">{l("Origins & units", "產地及單位", "产地及单位")}</TabsTrigger>
         </TabsList>
+        <TabsContent value="options">
+          <Options />
+        </TabsContent>
         {TABS.map(({ value, Panel }) => (
-          <TabsContent key={value} value={value} className="pt-4">
+          <TabsContent key={value} value={value} className="pt-4 max-h-[58vh] overflow-auto">
             <Panel />
           </TabsContent>
         ))}

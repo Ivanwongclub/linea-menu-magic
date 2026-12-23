@@ -1,5 +1,12 @@
 // Keep one chunk in flight. A stalled body, not just the initial response,
 // must be covered by the deadline. Only verified bytes reach the decoder.
+async function readChunk(hash:string,signal:AbortSignal){
+  const {supabase,publicConfig}=await import("@/integrations/supabase/client");
+  const {data}=await supabase.auth.getSession();
+  const headers=new Headers({apikey:publicConfig.supabasePublishableKey});
+  if(data.session)headers.set("Authorization","Bearer "+data.session.access_token);
+  return fetch("/display/"+hash+".gz",{signal,headers,cache:"no-store"});
+}
 export async function displayChunk(hash: string, signal: AbortSignal, timeoutMs = 45000, download?: (hash:string,signal:AbortSignal)=>Promise<Response>) {
   if (!/^[0-9a-f]{64}$/.test(hash)) throw Error("Invalid chunk");
   for (let attempt = 0; ; attempt++) {
@@ -10,9 +17,7 @@ export async function displayChunk(hash: string, signal: AbortSignal, timeoutMs 
     const timer = setTimeout(abort, timeoutMs);
     let retryable = true;
     try {
-      const res = download ? await download(hash,request.signal) : await fetch("/display/" + hash + ".gz", {
-        signal: request.signal, cache: attempt ? "reload" : "default",
-      });
+      const res = download ? await download(hash,request.signal) : await readChunk(hash,request.signal);
       if (!res.ok) {
         retryable = res.status === 408 || res.status >= 500;
         await res.body?.cancel();

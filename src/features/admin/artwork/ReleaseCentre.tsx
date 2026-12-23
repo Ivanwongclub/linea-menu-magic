@@ -21,7 +21,7 @@ export default function ReleaseCentre({api,en,refresh,demo=false}:{api:Centre;en
   const [busy,work]=useState(false);
   const [message,say]=useState("");
   const [page,go]=useState(0);
-  const states:Record<string,string>={queued:t("排隊中","Queued"),working:t("分析中","Analysing"),failed:t("需處理","Check"),archived:t("已封存","Archived"),review:t("待覆核","Review"),approved:t("可發布","Approved"),live:t("已發布","Live")};
+  const states:Record<string,string>={queued:t("排隊中","Queued"),working:t("分析中","Analysing"),failed:t("需處理","Check"),archived:t("已停用","Disabled"),review:t("待覆核","Review"),approved:t("可發布","Approved"),live:t("已發布","Live")};
   async function read(){
     set(await api.list());check([]);go(0);
   }
@@ -44,18 +44,18 @@ export default function ReleaseCentre({api,en,refresh,demo=false}:{api:Centre;en
   function change(rows:Release[],action:"publish"|"withdraw"){
     const families=entries.filter(e=>rows.some(r=>r.fingerprint===e.fingerprint)).map(e=>e.job?.family??e.fingerprint);
     if(new Set(families).size!==families.length){say(t("同款只可選一個版本","Select one edition per SKU"));return}
-    const text=action==="publish"?t("同 SKU 的現行版本會封存。公開完整精度顯示模型及縮圖？任何人可擷取幾何。","Archive current editions of matching SKUs and publish full-resolution geometry and thumbnails for anyone to access?"):t("從公開清單移除。繼續？","Remove from the public catalogue. Continue?");
+    const text=action==="publish"?t("同貨號的舊版本將會停用。只有已關聯及發布的產品才會向獲授權的使用者顯示。繼續？","Replace the current edition? Only linked, published products appear to eligible visitors."):t("從公開清單移除。繼續？","Remove from the public catalogue. Continue?");
     if(confirm(text+"\n"+rows.map(r=>"#A"+r.serial_no).join(", ")))void perform(()=>api.change(rows,action));
   }
   return <section className="intake releases">
-    <div className="in-bar"><div><small>WINC / ARTWORK CENTRE</small><h1>{t("模型處理中心","Artwork centre")}</h1></div>
-      <a href="#private-intake">↓ {t("批量上載","Upload batch")}</a><button disabled={busy} onClick={()=>perform(async()=>{})}>{t("重新整理","Refresh")}</button>
-      <button className="in-primary" disabled={busy||!batch.length} onClick={()=>change(batch,"publish")}>{t("發布至 Editor","Publish to Editor")} · {batch.length}</button></div>
+    <div className="in-bar"><div><small>{t("素材中心","ARTWORK CENTRE")}</small><h1>{t("模型處理中心","Artwork centre")}</h1></div>
+      <button disabled={busy} onClick={()=>perform(async()=>{})}>{t("重新整理","Refresh")}</button>
+      <button className="in-primary" disabled={busy||!batch.length} onClick={()=>change(batch,"publish")}>{t("發布至編輯器","Publish to Editor")} · {batch.length}</button></div>
     {demo&&<p>{t("互動示範 · 只在此頁模擬發布","Demo · publication stays in this page")}</p>}
     <div className="in-stats">{Object.entries(states).map(([key,name])=><button key={key} aria-pressed={filter===key} onClick={()=>{show(filter===key?"":key);go(0);check([])}}>{name}<strong>{entries.filter(e=>state(e)===key).length}</strong></button>)}</div>
-    <input placeholder={t("搜尋款號、檔案或 SKU","Find artwork, file or SKU")} value={query} onChange={e=>{search(e.target.value);go(0);check([])}}/>
+    <input placeholder={t("搜尋款號、檔案或貨號","Find artwork, file or SKU")} value={query} onChange={e=>{search(e.target.value);go(0);check([])}}/>
     {message&&<p role="alert">{message}</p>}
-    {!visible.length&&<p>{t("暫無符合項目，可在下方批量上載。","No matches. Upload a batch below.")}</p>}
+    {!visible.length&&<p>{t("暫無符合項目。","No matches.")}</p>}
     {visible.slice(page*12,page*12+12).map(e=>{
       const r=e.release;
       return <div className="release-row" key={e.fingerprint}>

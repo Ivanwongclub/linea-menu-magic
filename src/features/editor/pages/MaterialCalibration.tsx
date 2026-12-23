@@ -1,3 +1,4 @@
+import {useI18n} from "@/features/i18n/I18nProvider";
 import { SurfaceImage } from "@/features/editor/components/SurfaceImage";
 import { useQuery } from "@tanstack/react-query";
 import { catalogue } from "../lib/displayGeometry";
@@ -92,18 +93,21 @@ export default function MaterialCalibration() {
   const importSerial = useRef(0);
   const [packError, setPackError] = useState("");
   const [query, setQuery] = useState("");
-  const [shape, setShape] = useState<PreviewGeometry>(import.meta.env.PROD || new URLSearchParams(window.location.search).has("artwork") ? "product" : "disc");
+  const [shape, setShape] = useState<PreviewGeometry>(location.pathname.startsWith("/admin/") || import.meta.env.PROD || new URLSearchParams(window.location.search).has("artwork") ? "product" : "disc");
   const [couponSize, setCouponSize] = useState(30);
   const [cylinderDiameter, setCylinderDiameter] = useState(30);
+  const {language:uiLanguage}=useI18n();
+  const label=(en:string,tw:string,cn=tw)=>uiLanguage==="en"?en:uiLanguage==="zh-Hans"?cn:tw;
   const params = new URLSearchParams(window.location.search);
   const requestedArtwork = "#" + (params.get("artwork") ?? "073");
+  const focusedModel=location.pathname.startsWith("/admin/")&&!params.has("artwork")?sessionStorage.getItem("cms-model"):null;
   const [showReference, setShowReference] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [productSearch, setProductSearch] = useState("");
   const productCatalog = useEditorProductsWithModels(shape === "product");
   const artworkList = useQuery({
     queryKey: ["lab-display-list"], enabled: shape === "product", staleTime: 60000,
-    queryFn: ({signal}) => catalogue(signal),
+    queryFn: ({signal}) => catalogue(signal,location.pathname.startsWith("/admin/")?"admin":false),
   });
   const artworks = (artworkList.data ?? []).map(m=>displayProduct(m,24));
   const allProducts = [...artworks, ...productCatalog.products];
@@ -111,7 +115,7 @@ export default function MaterialCalibration() {
     ? item.name + " " + item.item_code
     : item.name + " " + item.item_code + " " + item.slug).toLowerCase().includes(productSearch.trim().toLowerCase()));
   const selectedProduct = selectedProductId ? allProducts.find(item => item.id === selectedProductId)
-    : artworks.find(item=>item.item_code===requestedArtwork) ?? artworks.find(item=>item.item_code==="#073") ?? artworks[0];
+    : artworks.find(item=>item.id==="display:"+focusedModel) ?? artworks.find(item=>item.item_code===requestedArtwork) ?? artworks.find(item=>item.item_code==="#073") ?? artworks[0];
   const artwork = selectedProduct?.id.startsWith("display:");
   const film = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -617,8 +621,8 @@ export default function MaterialCalibration() {
   const applied = finishNames.filter(id => status(id) === "Applied").length;
   return <main className={`fl-shell${focusPreview ? " fl-preview-focus" : ""}`}>
     <header className="fl-header">
-      {import.meta.env.PROD && <a href="/admin/finishes" className="text-xs underline">← CMS</a>}
-      <h1><Aperture aria-hidden="true" size={22}/> Material &amp; Finish Lab</h1>
+
+      <h1><Aperture aria-hidden="true" size={22}/> {label("Material & Finish Lab","材質及表面處理實驗室","材质及表面处理实验室")}</h1>
       <p className="mt-1 text-sm" data-testid="calibration-assignment-identity" data-kind={assignment.kind}
         data-cyc-code={assignment.kind === "standard" ? assignment.cycCode : undefined}
         data-source-code={assignment.kind === "custom" ? assignment.sourceFinishCode : undefined}
@@ -626,19 +630,19 @@ export default function MaterialCalibration() {
         {selectedWinc ? `WINC recipe · ${selected.name}` : assignment.kind === "standard" ? `${selected.code} · ${selected.name}` : "Custom calibration · source: " + selected.name}
       </p>
       <span className="fl-status" data-testid="calibration-profile-status" role="status">
-        {profileSaveError || <><Check size={15} aria-hidden="true"/> Autosave · this browser</>}
+        {profileSaveError || <><Check size={15} aria-hidden="true"/> {label("Autosave · this browser","自動儲存於此瀏覽器","自动保存于此浏览器")}</>}
       </span>
     </header>
     {focusPreview && <button className="fl-focus-exit" type="button" data-testid="focus-preview-exit" onClick={toggleFocusPreview}>Exit focus · Esc</button>}
     <div className="fl-workspace">
       <aside className="fl-library" aria-label="Finish library">
-        <h2>Finishes <span>{matches.length} profiles</span></h2>
+        <h2>{label("Finishes","表面處理","表面处理")} <span>{matches.length} {label("profiles","款")}</span></h2>
         <label className="fl-search">
           <Search size={15} aria-hidden="true" />
-          <input type="search" aria-label="Search finishes" placeholder="Search finishes" value={query} onChange={e => setQuery(e.target.value)} />
+          <input type="search" aria-label={label("Search finishes","搜尋表面處理","搜索表面处理")} placeholder={label("Search finishes","搜尋表面處理","搜索表面处理")} value={query} onChange={e => setQuery(e.target.value)} />
         </label>
         <div className="fl-library-list">
-          {!matches.length && <p role="status">No matching finishes</p>}
+          {!matches.length && <p role="status">{label("No matching finishes","沒有相符的表面處理","没有匹配的表面处理")}</p>}
           {matches.map(f =>
             <button key={f.id} type="button" data-testid="calibration-finish" data-code={f.id}
               aria-pressed={f.id === selectedCode} className={f.id === selectedCode ? "fl-active" : ""} onClick={() => selectPreset(f.id)}>
@@ -651,7 +655,7 @@ export default function MaterialCalibration() {
         </div>
         <div className="fl-profiles">
           <div className="fl-pack-actions">
-            <button type="button" onClick={() => document.getElementById("lab-import")?.click()}>Import</button>
+            <button type="button" onClick={() => document.getElementById("lab-import")?.click()}>{label("Import","匯入","导入")}</button>
             <button type="button" onClick={exportSet}>Export 10</button>
           </div>
           <input id="lab-import" hidden type="file" aria-label="Open review profiles" accept=".json" onChange={async event => {
@@ -676,18 +680,18 @@ export default function MaterialCalibration() {
             <div className="fl-pack-actions">
               <button type="button" title={selected.name} onClick={() => dispatch({ type: "edit", update: current => ({
                 ...current, assignment: applyCustom(current.assignment, imported.recipe), toneStandard: imported.standardTone,
-              }) })}>Apply one</button>
-              <button type="button" className="fl-primary" disabled={applied === 10} onClick={() => applySet()}>Apply all</button>
+              }) })}>{label("Apply one","套用此款","应用此款")}</button>
+              <button type="button" className="fl-primary" disabled={applied === 10} onClick={() => applySet()}>{label("Apply all","全部套用","全部应用")}</button>
             </div></>}
-          {backup && <button type="button" className="fl-revert" onClick={() => applySet(true)}>Restore previous set</button>}
+          {backup && <button type="button" className="fl-revert" onClick={() => applySet(true)}>{label("Restore previous set","還原上一套","还原上一套")}</button>}
         </div>
       </aside>
       <section aria-label="A/B comparison" className="fl-stage">
         <div className="fl-stage-bar">
         <div className="fl-toolbar">
-          <label className="fl-choice"><Sun size={15} aria-hidden="true"/><span className="sr-only">Lighting</span>
-            <select aria-label="Lighting" className={FIELD_CLASS} value={lighting} onChange={(e) => setLighting(e.target.value as Light)}>
-              <option value="balanced">Neutral studio</option><option value="studio">Classic studio</option><option value="direction">Studio + directional light</option><option value="inspection">Directional inspection</option>
+          <label className="fl-choice"><Sun size={15} aria-hidden="true"/><span className="sr-only">{label("Lighting","燈光","灯光")}</span>
+            <select aria-label={label("Lighting","燈光","灯光")} className={FIELD_CLASS} value={lighting} onChange={(e) => setLighting(e.target.value as Light)}>
+              <option value="balanced">{label("Neutral studio","中性燈光","中性灯光")}</option><option value="studio">{label("Classic studio","經典燈光","经典灯光")}</option><option value="direction">{label("Studio + directional light","攝影棚及定向光","摄影棚及定向光")}</option><option value="inspection">{label("Directional inspection","定向光檢查","定向光检查")}</option>
             </select>
           </label>
           <label className="fl-choice"><Box size={15} aria-hidden="true"/><span className="sr-only">Preview geometry</span>
@@ -708,11 +712,11 @@ export default function MaterialCalibration() {
           </label>}
           {shape === "product" && <div className="grid min-w-[210px] gap-1">
             <label className="text-sm"><span className="sr-only">Find artwork or product</span>
-              <input aria-label="Find artwork or product" className={FIELD_CLASS} value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Find artwork…" />
+              <input aria-label="Find artwork or product" className={FIELD_CLASS} value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder={label("Find artwork…","搜尋素材…","搜索素材…")} />
             </label>
             <label className="text-sm"><span className="sr-only">Product model</span>
               <select aria-label="Product model" className={FIELD_CLASS} value={selectedProduct?.id ?? ""} onChange={event => setSelectedProductId(event.target.value)}>
-                <option value="">Default artwork</option>
+                <option value="">{label("Default artwork","預設素材","默认素材")}</option>
                 {matchingProducts.map(item => <option key={item.id} value={item.id}>{item.id.startsWith("display:") ? item.item_code+" · "+item.name.split(" · ")[0] : item.name+" · "+item.item_code}</option>)}
               </select>
             </label>
@@ -737,7 +741,7 @@ export default function MaterialCalibration() {
           <NumberControl label="Exposure" value={exposure} min={0.25} max={2} step={0.01} onValue={setExposure} />
           <NumberControl label="Orbit yaw" value={yaw} min={-180} max={180} step={1} onValue={(value) => setCamera(cameraFromAngles(camera, value, pitch))} />
           <NumberControl label="Orbit pitch" value={pitch} min={-88} max={88} step={1} onValue={(value) => setCamera(cameraFromAngles(camera, yaw, value))} />
-          <button type="button" data-testid="reset-inspection-conditions" onClick={resetInspectionConditions}>Reset match conditions</button>
+          <button type="button" data-testid="reset-inspection-conditions" onClick={resetInspectionConditions}>{label("Reset match conditions","重設比較條件","重置比较条件")}</button>
           </div>
         {(lighting === "direction" || lighting === "inspection") && <div className="grid grid-cols-2 gap-3"><NumberControl label="Inspection light azimuth (°)" value={lightAngle} min={0} max={360} step={1} onValue={setLightAngle}/><NumberControl label="Inspection light elevation (°)" value={lightElevation} min={0} max={90} step={1} onValue={setLightElevation}/><NumberControl label="Inspection light intensity (350 = 1)" value={lightIntensity} min={0} max={1000} step={5} onValue={setLightIntensity}/></div>}
           {lighting === "inspection" && <p className="text-xs text-muted-foreground">A shared neutral reflection floor keeps curved metallic samples visible while the adjustable light inspects brushing and highlight direction. Compare the appearance with the owner-selected online finish image.</p>}
@@ -776,9 +780,9 @@ export default function MaterialCalibration() {
             setThreeUp(false); setCompare(!splitView); setWipe(!splitView);
           }}>{splitView ? "Exit split" : "Compare with G"}</button>}
           <button type="button" aria-pressed={compare && !splitView && !reviewing} onClick={() => { setThreeUp(false); setWipe(false); setCompare(reviewing || !compare || splitView); }}><SplitSquareHorizontal size={15} aria-hidden="true"/>{compare && !splitView && !reviewing ? "Exit A/B" : "Compare A/B"}</button>
-          <button type="button" data-testid="focus-preview-toggle" aria-pressed={focusPreview} onClick={toggleFocusPreview}><Focus size={15} aria-hidden="true"/> Focus preview</button>
-          <button type="button" onClick={resetCamera}>Reset camera</button>
-          <button type="button" onClick={() => setCamera(cameraFromAngles(camera, 0, 0))}>Front view</button>
+          <button type="button" data-testid="focus-preview-toggle" aria-pressed={focusPreview} onClick={toggleFocusPreview}><Focus size={15} aria-hidden="true"/> {label("Focus preview","專注預覽","专注预览")}</button>
+          <button type="button" onClick={resetCamera}>{label("Reset camera","重設視角","重置视角")}</button>
+          <button type="button" onClick={() => setCamera(cameraFromAngles(camera, 0, 0))}>{label("Front view","正面","正面")}</button>
         </div>
         <div className={`fl-display-grid ${reviewing ? "fl-triple" : ""} ${reference && showReference ? "fl-has-reference" : ""}`} data-testid="calibration-display-grid">
           <div className={`fl-views ${splitView ? "fl-wipe" : compare ? "fl-compare" : ""}`}>
@@ -808,7 +812,7 @@ export default function MaterialCalibration() {
           {reference && showReference && <aside className="fl-reference-pane" data-testid="calibration-reference-pane">
             <div className="flex items-start justify-between gap-2">
               <div><h3 className="text-sm font-semibold">Reference image</h3><p className="text-xs text-muted-foreground">{reference.label}</p></div>
-              <button type="button" aria-label="Remove reference image" onClick={() => {setThreeUp(false);removeReference()}}>Remove</button>
+              <button type="button" aria-label="Remove reference image" onClick={() => {setThreeUp(false);removeReference()}}>{label("Remove","移除","移除")}</button>
             </div>
             <div className="fl-reference-image-wrap">
               {referenceImageFailed ? <label role="alert">Reference unavailable. Choose a local image.
@@ -828,8 +832,8 @@ export default function MaterialCalibration() {
         </div>
         <div className="fl-actions">
           <button type="button" onClick={saveBaseline}>{baseline ? "Overwrite A baseline" : "Save A baseline"}</button>
-          <button type="button" disabled={!baseline} onClick={restoreBaseline}>Restore A</button>
-          <button type="button" disabled={!baseline} onClick={clearBaseline}>Clear baseline</button>
+          <button type="button" disabled={!baseline} onClick={restoreBaseline}>{label("Restore A","還原基準","还原基准")}</button>
+          <button type="button" disabled={!baseline} onClick={clearBaseline}>{label("Clear baseline","清除基準","清除基准")}</button>
           <button type="button" aria-pressed={!!beforeMacro} onClick={toggleMacro}><ZoomIn size={15} aria-hidden="true"/>{beforeMacro ? "Exit Macro" : "Macro 8×"}</button>
         </div>
         <details className="fl-drawer">
@@ -890,53 +894,53 @@ export default function MaterialCalibration() {
       </section>
       <section aria-label="Material controls" className="fl-inspector">
         <div className="fl-actions">
-          <h2>Adjustments</h2>
+          <h2>{label("Adjustments","調校","调整")}</h2>
           <button type="button" aria-label="Undo" title="Undo" disabled={!history.past.length} onClick={() => dispatch({ type: "undo" })}><Undo2 size={15}/></button>
           <button type="button" aria-label="Redo" title="Redo" disabled={!history.future.length} onClick={() => dispatch({ type: "redo" })}><Redo2 size={15}/></button>
           {selectedWinc && <button type="button" title="Use the approved G profile" onClick={()=>{
             const next=approvedRecipe(selectedWinc.id);
             dispatch({type:"edit",update:current=>({...current,assignment:applyCustom(current.assignment,next),toneStandard:next.tone})});
-          }}>Load G</button>}
-          <button type="button" title="Restore WINC starting values" onClick={resetRecipe}>Reset recipe</button>
+          }}>{label("Load G","載入定稿","载入定稿")}</button>}
+          <button type="button" title="Restore WINC starting values" onClick={resetRecipe}>{label("Reset recipe","重設配方","重置配方")}</button>
         </div>
         <div className="fl-control-mode" role="group" aria-label="Material control level">
-          <button type="button" aria-pressed={controlMode === "design"} onClick={() => setControlMode("design")}>Design</button>
-          <button type="button" aria-pressed={controlMode === "advanced"} onClick={() => setControlMode("advanced")}>Advanced</button>
+          <button type="button" aria-pressed={controlMode === "design"} onClick={() => setControlMode("design")}>{label("Design","設計","设计")}</button>
+          <button type="button" aria-pressed={controlMode === "advanced"} onClick={() => setControlMode("advanced")}>{label("Advanced","進階","高级")}</button>
         </div>
         {controlMode === "design" ? <div key={selectedCode} className="fl-design" data-testid="design-controls">
           <section>
             <h3>Light &amp; reflection</h3>
             {designControl("tone", "Brightness")}
             {designControl("roughness", "Roughness")}
-            {shape === "product" && <NumberControl label="Recess shadow" min={0} max={1} step={0.01}
+            {shape === "product" && <NumberControl label={label("Recess shadow","凹位陰影","凹位阴影")} min={0} max={1} step={0.01}
               value={recipe.recessShadow ?? 0} onValue={(value, transaction) => setParameter("recessShadow", value, transaction)} />}
             {designControl("anisotropy", radial ? "Radial reflection" : "Directional reflection")}
             {(recipe.pearlAmount ?? 0) > 0 && designControl("pearlAmount", "Pearl intensity")}
           </section>
           {supportsCalibrationParameter("oxideCoverage", mapping) && <section className={(original?.oxideCoverage ?? 0) > 0 ? "" : "order-last"}>
-            <h3>Patina</h3>
+            <h3>{label("Patina","氧化效果","氧化效果")}</h3>
             {designControl("oxideCoverage", "Oxidation")}
             {designControl("patinaSpread", "Patch spread")}
             {controlRecipe.oxideCoverage > 0 && shape === "product" && <>
-              <NumberControl label="Recess oxidation" min={0} max={1} step={0.01} value={recipe.recessOxidation ?? 0}
+              <NumberControl label={label("Recess oxidation","凹位氧化","凹位氧化")} min={0} max={1} step={0.01} value={recipe.recessOxidation ?? 0}
                 onValue={(value, transaction) => setParameter("recessOxidation", value, transaction)} />
-              <NumberControl label="Edge wear" min={0} max={1} step={0.01} value={recipe.ridgeWear ?? 0}
+              <NumberControl label={label("Edge wear","邊緣磨損","边缘磨损")} min={0} max={1} step={0.01} value={recipe.ridgeWear ?? 0}
                 onValue={(value, transaction) => setParameter("ridgeWear", value, transaction)} />
             </>}
-            {controlRecipe.oxideCoverage > 0 && <CalibrationColourControl label="Oxide colour" inputLabel="Oxide colour" value={recipe.secondaryColour} onChange={value => setParameter("secondaryColour", value)} />}
+            {controlRecipe.oxideCoverage > 0 && <CalibrationColourControl label={label("Oxide colour","氧化顏色","氧化颜色")} inputLabel={label("Oxide colour","氧化顏色","氧化颜色")} value={recipe.secondaryColour} onChange={value => setParameter("secondaryColour", value)} />}
           </section>}
           <section>
             <h3>{radial ? "Radial brushing" : controlRecipe.brushMode === "linear" ? "Linear brushing" : "Texture"}</h3>
           {controlRecipe.oxideCoverage > 0 && (mapping === "planar" || mapping === "radial" || mapping === "cylinder") && <label className="block text-sm">Oxidation look
             <select aria-label="Oxidation look" className={FIELD_CLASS} value={calibrationOxidationLookFor(recipe)} onChange={event => setOxidationLook(event.target.value as CalibrationOxidationLook)}>
-              {calibrationOxidationLookFor(recipe) === "custom" && <option value="custom" disabled>Custom settings</option>}
+              {calibrationOxidationLookFor(recipe) === "custom" && <option value="custom" disabled>{label("Custom settings","自訂設定","自定义设置")}</option>}
               {CALIBRATION_OXIDATION_LOOKS.map(look => <option key={look.id} value={look.id}>{look.label}</option>)}
             </select>
             <span className="mt-1 block text-xs text-muted-foreground">Connected patina is experimental. Adjust patterns in Advanced.</span>
           </label>}
           {(mapping === "planar" || mapping === "radial" || mapping === "cylinder" || mapping === "volume") && <label className="block text-sm">Brushing
             <select aria-label="Brushing" className={FIELD_CLASS} value={controlRecipe.brushMode} onChange={(e) => setParameter("brushMode", e.target.value as MaterialRecipe["brushMode"])}>
-              <option value="off">Off</option><option value="linear">Linear</option>{mapping==="volume" && <option value="radial">Radial lines</option>}{(mapping === "planar" || mapping === "radial") && <><option value="circular">Concentric circular</option><option value="radial">Radial lines</option></>}
+              <option value="off">{label("Off","關閉","关闭")}</option><option value="linear">{label("Linear","直紋","直纹")}</option>{mapping==="volume" && <option value="radial">{label("Radial lines","放射紋","放射纹")}</option>}{(mapping === "planar" || mapping === "radial") && <><option value="circular">{label("Concentric circular","同心圓紋","同心圆纹")}</option><option value="radial">{label("Radial lines","放射紋","放射纹")}</option></>}
             </select>
           </label>}
           {unsupportedStoredPlanarBrush && <p className="text-xs text-muted-foreground">This brush mode is inactive on the current geometry.</p>}
@@ -947,10 +951,10 @@ export default function MaterialCalibration() {
             {designControl("microRoughness", "Micro roughness")}
           </section>
           <section>
-            <h3>Colour</h3>
-            <details><summary>Quick tones</summary>
+            <h3>{label("Colour","顏色","颜色")}</h3>
+            <details><summary>{label("Quick tones","快速色調","快速色调")}</summary>
           <div className="space-y-1" role="group" aria-label="Quick tone options" data-testid="quick-tone-options">
-            <div className="flex items-center justify-between text-sm"><span>Brightness tone</span><span aria-live="polite">{recipe.tone.toFixed(2)}</span></div>
+            <div className="flex items-center justify-between text-sm"><span>{label("Brightness tone","亮度","亮度")}</span><span aria-live="polite">{recipe.tone.toFixed(2)}</span></div>
             <div className="grid grid-cols-3 gap-1.5">
               {([
                 ["lighter", "Slightly lighter tone", toneChoices.lighter],
@@ -969,31 +973,31 @@ export default function MaterialCalibration() {
         </div> : <>
           <div className="grid grid-cols-2 gap-2">
             <CalibrationColourControl label={recipe.conductorF0 ? "F0 tint · changes metal reflectance" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
-            {controlRecipe.oxideCoverage > 0 && <CalibrationColourControl label="Oxide colour" inputLabel="Oxide colour" value={recipe.secondaryColour} onChange={value => setParameter("secondaryColour", value)} />}
+            {controlRecipe.oxideCoverage > 0 && <CalibrationColourControl label={label("Oxide colour","氧化顏色","氧化颜色")} inputLabel={label("Oxide colour","氧化顏色","氧化颜色")} value={recipe.secondaryColour} onChange={value => setParameter("secondaryColour", value)} />}
           </div>
           {mapping === "planar" || mapping === "radial" || mapping === "cylinder" ? <>
             <label className="block text-sm">Brush mode
               <select aria-label="Brush mode" className={FIELD_CLASS} value={controlRecipe.brushMode} onChange={(e) => setParameter("brushMode", e.target.value as MaterialRecipe["brushMode"])}>
-                <option value="off">Off</option><option value="linear">Linear</option>{(mapping === "planar" || mapping === "radial") && <><option value="circular">Concentric circular</option><option value="radial">Radial lines</option></>}
+                <option value="off">{label("Off","關閉","关闭")}</option><option value="linear">{label("Linear","直紋","直纹")}</option>{(mapping === "planar" || mapping === "radial") && <><option value="circular">{label("Concentric circular","同心圓紋","同心圆纹")}</option><option value="radial">{label("Radial lines","放射紋","放射纹")}</option></>}
               </select>
             </label>
             {unsupportedStoredPlanarBrush && <p className="text-xs text-muted-foreground">This geometry supports product-local linear brushing only. Its saved planar brush mode is preserved but rendered as off here.</p>}
           </> : <>
             <label className="block text-sm">Brush mode
               <select aria-label="Brush mode" className={FIELD_CLASS} value={controlRecipe.brushMode} onChange={(e) => setParameter("brushMode", e.target.value as MaterialRecipe["brushMode"])}>
-                <option value="off">Off</option><option value="linear">Linear</option><option value="radial">Radial lines</option>
+                <option value="off">{label("Off","關閉","关闭")}</option><option value="linear">{label("Linear","直紋","直纹")}</option><option value="radial">{label("Radial lines","放射紋","放射纹")}</option>
               </select>
             </label>
             <p className="text-xs text-muted-foreground">Radial highlights follow the local surface and viewing angle. Use the origin controls to move the centre.</p>
           </>}
           {controlRecipe.oxideCoverage > 0 && (mapping === "planar" || mapping === "radial" || mapping === "cylinder") && <label className="block text-sm">Patina distribution
             <select aria-label="Patina distribution" className={FIELD_CLASS} value={recipe.patinaMask} onChange={(e) => setParameter("patinaMask", e.target.value as MaterialRecipe["patinaMask"])}>
-              <option value="uniform">Patch field</option><option value="edge">Edge and patch field</option>
+              <option value="uniform">{label("Patch field","斑駁分布","斑驳分布")}</option><option value="edge">{label("Edge and patch field","邊緣及斑駁分布","边缘及斑驳分布")}</option>
             </select>
           </label>}
           {supportsCalibrationParameter("oxideCoverage", mapping) && controlRecipe.oxideCoverage > 0 && <label className="block text-sm">Oxidation blend
             <select aria-label="Oxidation blend" className={FIELD_CLASS} value={recipe.patinaMode} onChange={(e) => setParameter("patinaMode", e.target.value as MaterialRecipe["patinaMode"])}>
-              <option value="linearBlend">Continuous blend</option><option value="softCoverage">Patch coverage</option>
+              <option value="linearBlend">{label("Continuous blend","連續混合","连续混合")}</option><option value="softCoverage">{label("Patch coverage","斑駁覆蓋","斑驳覆盖")}</option>
             </select>
             <span className="mt-1 block text-xs text-muted-foreground">Changes how the shared renderer blends oxidation across the surface.</span>
           </label>}
@@ -1018,11 +1022,11 @@ export default function MaterialCalibration() {
             label="Groove offset (mm)" value={Math.round(grooveOffset * 1000) / 1000} min={-1000} max={1000} step={0.1}
             onValue={(value, transaction) => setParameter("brushOrigin", [acrossX * value, acrossY * value], transaction)} />}
           {shape === "product" && recipe.oxideCoverage > 0 && <details className="fl-group" open>
-            <summary className="cursor-pointer text-sm font-semibold">Product relief</summary>
+            <summary className="cursor-pointer text-sm font-semibold">{label("Product relief","產品凹凸","产品凹凸")}</summary>
             <div className="fl-group-body">
-              <NumberControl label="Recess oxidation" min={0} max={1} step={0.01} value={recipe.recessOxidation ?? 0}
+              <NumberControl label={label("Recess oxidation","凹位氧化","凹位氧化")} min={0} max={1} step={0.01} value={recipe.recessOxidation ?? 0}
                 onValue={(value, transaction) => setParameter("recessOxidation", value, transaction)} />
-              <NumberControl label="Raised edge wear" min={0} max={1} step={0.01} value={recipe.ridgeWear ?? 0}
+              <NumberControl label={label("Raised edge wear","凸邊磨損","凸边磨损")} min={0} max={1} step={0.01} value={recipe.ridgeWear ?? 0}
                 onValue={(value, transaction) => setParameter("ridgeWear", value, transaction)} />
               <p className="text-xs">Uses local surface height. Hidden undercuts and details smaller than the sampling grid may be missed.</p>
             </div>

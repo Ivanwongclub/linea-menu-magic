@@ -50,6 +50,7 @@ const loadOurStory = () => import("./pages/about/OurStory");
 const loadFactory = () => import("./pages/about/Factory");
 const loadCertificates = () => import("./pages/about/Certificates");
 const loadProduction = () => import("./pages/Production");
+const Members = lazy(()=>import("./pages/admin/Members"));
 const loadAdminProducts = () => import("./pages/admin/AdminProducts");
 const loadAdminProductEditor = () => import("./pages/admin/AdminProductEditor");
 const loadAdminTaxonomy = () => import("./pages/admin/AdminTaxonomy");
@@ -220,7 +221,6 @@ const App = () => (
               <BackToTop />
               <ErrorBoundary>
                 <Routes>
-                  <Route path="/admin/material-lab" element={<RequireCatalogueEditor>{withRouteSuspense(<MaterialCalibration />)}</RequireCatalogueEditor>} />
                   {import.meta.env.DEV && <Route path="/designer-studio/calibration/g1" element={withRouteSuspense(<MaterialCalibration />)} />}
                   {/* /admin sits outside the customer-facing Layout (no Header/Footer) —
                       its own shell, its own login, gated on catalogue_editors. */}
@@ -236,6 +236,9 @@ const App = () => (
                   >
                     <Route index element={<Navigate to="products" replace />} />
                     <Route path="enquiries" element={withRouteSuspense(<Sales staff />)} />
+                    <Route path="members" element={withRouteSuspense(<Members />)} />
+                    <Route path="material-lab" element={withRouteSuspense(<MaterialCalibration />)} />
+                    <Route path="artwork" element={withRouteSuspense(<AdminProducts />)} />
                     <Route path="products" element={withRouteSuspense(<AdminProducts />)} />
                     <Route path="products/new" element={withRouteSuspense(<AdminProductEditor />)} />
                     <Route path="products/:id" element={withRouteSuspense(<AdminProductEditor />)} />

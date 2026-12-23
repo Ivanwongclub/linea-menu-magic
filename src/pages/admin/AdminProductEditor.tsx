@@ -1,3 +1,9 @@
+import {supabase} from "@/integrations/supabase/client";
+import {useQuery} from "@tanstack/react-query";
+import { useModels, useLabels } from "./Library";
+import AdminTaxonomy from "./AdminTaxonomy";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { SurfaceImage } from "@/features/editor/components/SurfaceImage";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -33,12 +39,13 @@ import { localizedName } from "@/features/admin/lib/localize";
 import { describeSupabaseError } from "@/components/admin/shared/supabaseError";
 import { SELECT_NONE_VALUE } from "@/components/admin/shared/flatCrudFields";
 import { useFlatCrudTable } from "@/features/admin/hooks/useFlatCrudTable";
-import { useAdminProduct, type AdminProductDetail, type SaveProductInput } from "@/features/admin/hooks/useAdminProduct";
+import {
+  useAdminProduct,
+  type AdminProductDetail,
+  type SaveProductInput,
+} from "@/features/admin/hooks/useAdminProduct";
 import { StatusBadge } from "@/pages/admin/AdminProducts";
-import { SizeVariantsEditor } from "@/components/admin/product-editor/SizeVariantsEditor";
-import { ColourFinishSection } from "@/components/admin/product-editor/ColourFinishSection";
 import { ProductImagesEditor } from "@/components/admin/product-editor/ProductImagesEditor";
-import { ProductModelEditor } from "@/components/admin/product-editor/ProductModelEditor";
 import type { Database } from "@/integrations/supabase/types";
 
 type ProductUpdate = Database["public"]["Tables"]["products"]["Update"];
@@ -53,7 +60,12 @@ const NONE = SELECT_NONE_VALUE;
  * edited. Labels are autonyms, so they read the same in every UI language.
  */
 type ContentLang = "en" | "zh-Hant" | "zh-Hans";
-const CONTENT_TABS: { value: ContentLang; label: string; nameKey: "name" | "name_zh_hant" | "name_zh_hans"; descKey: "description" | "description_zh_hant" | "description_zh_hans" }[] = [
+const CONTENT_TABS: {
+  value: ContentLang;
+  label: string;
+  nameKey: "name" | "name_zh_hant" | "name_zh_hans";
+  descKey: "description" | "description_zh_hant" | "description_zh_hans";
+}[] = [
   { value: "en", label: "English", nameKey: "name", descKey: "description" },
   { value: "zh-Hant", label: "繁體", nameKey: "name_zh_hant", descKey: "description_zh_hant" },
   { value: "zh-Hans", label: "简体", nameKey: "name_zh_hans", descKey: "description_zh_hans" },
@@ -64,6 +76,14 @@ const CONTENT_TABS: { value: ContentLang; label: string; nameKey: "name" | "name
 /* ------------------------------------------------------------------ */
 
 interface FormValues {
+  brand_id: string;
+  artwork_key: string;
+  size_text: string;
+  material_content: string;
+  recycled: string;
+  recycled_material: string;
+  recycled_percent: string;
+
   name: string;
   name_zh_hant: string;
   name_zh_hans: string;
@@ -92,6 +112,14 @@ interface FormValues {
 }
 
 const EMPTY: FormValues = {
+  brand_id: "",
+  artwork_key: "",
+  size_text: "",
+  material_content: "",
+  recycled: "",
+  recycled_material: "",
+  recycled_percent: "",
+
   name: "",
   name_zh_hant: "",
   name_zh_hans: "",
@@ -122,6 +150,13 @@ const EMPTY: FormValues = {
 function fromDetail(p: AdminProductDetail): FormValues {
   const num = (v: number | null) => (v === null || v === undefined ? "" : String(v));
   return {
+    brand_id: String(p.brand_id ?? ""),
+    artwork_key: String(p.artwork_key ?? ""),
+    size_text: String(p.size_text ?? ""),
+    material_content: String(p.material_content ?? ""),
+    recycled: String(p.recycled ?? ""),
+    recycled_material: String(p.recycled_material ?? ""),
+    recycled_percent: String(p.recycled_percent ?? ""),
     name: p.name ?? "",
     name_zh_hant: p.name_zh_hant ?? "",
     name_zh_hans: p.name_zh_hans ?? "",
@@ -145,7 +180,8 @@ function fromDetail(p: AdminProductDetail): FormValues {
     origin: p.origin ?? "",
     tensile_strength: p.tensile_strength ?? "",
     wash_resistance: p.wash_resistance ?? "",
-    nickel_release_compliant: p.nickel_release_compliant === null ? "unknown" : p.nickel_release_compliant ? "yes" : "no",
+    nickel_release_compliant:
+      p.nickel_release_compliant === null ? "unknown" : p.nickel_release_compliant ? "yes" : "no",
     compliance_standard_ids: p.compliance_standard_ids,
   };
 }
@@ -207,6 +243,13 @@ function toPayload(v: FormValues): ProductUpdate {
     lead_time_max_days: int(v.lead_time_max_days),
     sample_time_days: int(v.sample_time_days),
     origin: text(v.origin),
+    brand_id: text(v.brand_id),
+    artwork_key: text(v.artwork_key),
+    size_text: text(v.size_text),
+    material_content: text(v.material_content),
+    recycled: v.recycled === "" ? null : v.recycled === "true",
+    recycled_material: v.recycled === "true" ? text(v.recycled_material) : null,
+    recycled_percent: v.recycled === "true" ? int(v.recycled_percent) : null,
     tensile_strength: text(v.tensile_strength),
     wash_resistance: text(v.wash_resistance),
     nickel_release_compliant: v.nickel_release_compliant === "unknown" ? null : v.nickel_release_compliant === "yes",
@@ -270,18 +313,45 @@ export default function AdminProductEditor() {
   const { query: standardsQuery } = useFlatCrudTable("compliance_standards", { orderBy: "sort_order" });
 
   const product = query.data;
-  const [values, setValues] = useState<FormValues>(EMPTY);
+  const [values, setValues] = useState<FormValues>(() => ({
+    ...EMPTY,
+    artwork_key: new URLSearchParams(location.search).get("model") ?? "",
+  }));
+  const [tab, show] = useState("basic"),
+    [manage, open] = useState("");
+  const l = useLabels();
+  const models = useModels(),
+    chosen = models.data?.find((m) => m.key === values.artwork_key);
+  const brands = useFlatCrudTable("brands").query.data ?? [];
+  const options = useFlatCrudTable("catalogue_options", { orderBy: "sort_order" }).query.data ?? [];
+  const shortcut = (key: string, label: string) => (
+    <button type="button" className="underline text-xs" onClick={() => open(key)}>
+      ⚙ {label}
+    </button>
+  );
+  const optionField = (key: "origin" | "moq_unit", kind: string) => (
+    <select className="border w-full h-10 bg-background" value={values[key]} onChange={(e) => set(key, e.target.value)}>
+      <option value="">—</option>
+      {values[key] && !options.some((o) => o.kind === kind && o.name === values[key]) && <option>{values[key]}</option>}
+      {options
+        .filter((o) => o.kind === kind && (o.is_active || o.name === values[key]))
+        .map((o) => (
+          <option key={o.id} value={o.name}>
+            {localizedName(o, language)}
+          </option>
+        ))}
+    </select>
+  );
   const [errors, setErrors] = useState<Partial<Record<keyof FormValues, string>>>({});
   const [slugTouched, setSlugTouched] = useState(false);
-  const [confirmArchive, setConfirmArchive] = useState(false);
   const [confirmSeedPublish, setConfirmSeedPublish] = useState(false);
   // Which language's name/description is being edited. Not derived from the
   // UI language on purpose — switching the interface must not move the cursor.
-  const [contentLang, setContentLang] = useState<ContentLang>("en");
+  const [contentLang, setContentLang] = useState<ContentLang>(language);
 
   useEffect(() => {
     if (product) setValues(fromDetail(product));
-  }, [product]);
+  }, [product?.id]);
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -325,7 +395,28 @@ export default function AdminProductEditor() {
 
   /* ---------- save + status actions ---------- */
 
-  const busy = save.isPending || create.isPending;
+  const [preview,previewOpen]=useState(false);
+  const [savingDraft,setSavingDraft]=useState(false);
+  const draft=useQuery({
+    queryKey:["product-draft",id],enabled:!!id&&product?.status==="active",
+    queryFn:async()=>{
+      const {data,error}=await supabase.from("product_editor_drafts").select("fields").eq("product_id",id!).maybeSingle();
+      if(error)throw error;
+      return data?.fields as unknown as FormValues|null;
+    }
+  });
+  const busy = savingDraft||save.isPending || create.isPending;
+  async function storeDraft(){
+    if(!id)return;
+    setSavingDraft(true);
+    try{
+      const {error}=await supabase.from("product_editor_drafts").upsert({product_id:id,fields:{...values}},{onConflict:"product_id,editor"});
+      if(error)throw error;
+      await draft.refetch();
+      toast.success(l("Draft saved. The published product is unchanged.","已儲存草稿，網站內容維持不變。","已保存草稿，网站内容维持不变。"));
+    }catch{toast.error(l("Draft not saved","未能儲存草稿","未能保存草稿"))}
+    finally{setSavingDraft(false)}
+  }
   const onError = (error: unknown) => toast.error(describeSupabaseError(error as SupabaseError, t));
 
   /**
@@ -336,10 +427,25 @@ export default function AdminProductEditor() {
     statusChange: { status?: string; is_public?: boolean } | null,
     { forPublish = false, successMessage }: { forPublish?: boolean; successMessage: string },
   ) => {
+    if (values.brand_id === "choose") {
+      show("basic");
+      toast.error(l("Select a brand", "請選擇品牌", "请选择品牌"));
+      return;
+    }
+    if (
+      values.recycled === "true" &&
+      values.recycled_percent &&
+      !(+values.recycled_percent >= 0 && +values.recycled_percent <= 100)
+    ) {
+      show("spec");
+      toast.error(l("Enter 0–100%", "請輸入百分之零至一百", "请输入百分之零至一百"));
+      return;
+    }
     const nextErrors = validate(values, { forPublish }, t);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       // The only required content field is the English name — bring its tab forward.
+      show(nextErrors.name || nextErrors.slug || nextErrors.item_code ? "basic" : "sales");
       if (nextErrors.name) setContentLang("en");
       toast.error(forPublish && nextErrors.item_code ? nextErrors.item_code : t("admin.validation.fixFields"));
       return;
@@ -361,7 +467,14 @@ export default function AdminProductEditor() {
         },
       );
     } else {
-      save.mutate(input, { onSuccess: () => toast.success(successMessage), onError });
+      save.mutate(input, { onSuccess: async () => {
+        toast.success(successMessage);
+        if(id&&forPublish&&draft.data){
+          const {error}=await supabase.from("product_editor_drafts").delete().eq("product_id",id);
+          if(error)toast.error(l("Published. Draft still exists.","已發布，草稿仍保留。","已发布，草稿仍保留。"));
+          await draft.refetch();
+        }
+      }, onError });
     }
   };
 
@@ -376,13 +489,9 @@ export default function AdminProductEditor() {
   // published deliberately: warn and confirm rather than block. Bulk actions
   // in the list still skip them.
   const handlePublish = () => (isSeed ? setConfirmSeedPublish(true) : publishNow());
-  const handleUnpublish = () => commit({ status: "draft" }, { successMessage: t("admin.editor.movedToDraft") });
+  const handleUnpublish = () =>
+    commit({ status: "draft", is_public: false }, { successMessage: t("admin.editor.movedToDraft") });
   const handleRestore = () => commit({ status: "draft" }, { successMessage: t("admin.editor.restored") });
-  const handleArchive = () => {
-    setConfirmArchive(false);
-    commit({ status: "archived", is_public: false }, { successMessage: t("admin.editor.archived") });
-  };
-
   /* ---------- render ---------- */
 
   if (!isNew && query.isLoading) {
@@ -430,24 +539,31 @@ export default function AdminProductEditor() {
   return (
     <div className="space-y-6">
       {/* Header + actions */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="sticky top-0 z-20 bg-background py-2 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
-          <Link to="/admin/products" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+          <Link
+            to="/admin/products"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          >
             <ArrowLeft className="w-3 h-3" /> {t("admin.nav.products")}
           </Link>
           <div className="flex items-center gap-3">
-            <h1 className="text-xl font-light tracking-wide text-foreground">{isNew ? t("admin.editor.new") : product?.name}</h1>
-            {!isNew && <StatusBadge status={status} isPublic={product?.is_public ?? false} />}
+            <h1 className="text-xl font-light tracking-wide text-foreground">
+              {isNew ? t("admin.editor.new") : product && localizedName(product, language)}
+            </h1>
+            {!isNew && <StatusBadge status={status} isPublic={!isBrandOwned && !!product?.is_public} />}
             {isBrandOwned && <span className="text-xs text-muted-foreground">{t("admin.editor.brandOwned")}</span>}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" className="rounded-none" disabled={busy} onClick={handleSave}>
+          <Button variant="outline" className="rounded-none" disabled={busy} onClick={status==="active"?storeDraft:handleSave}>
             {busy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-            {t(isNew ? "admin.editor.createDraft" : "admin.common.save")}
+            {status !== "archived" ? l("Save draft", "儲存草稿", "保存草稿") : t("admin.common.save")}
           </Button>
-          {!isNew && status === "draft" && (
+          <Button variant="outline" onClick={()=>previewOpen(true)}>{l("Preview","預覽","预览")}</Button>
+          {status==="active"&&draft.data&&<Button disabled={busy} variant="outline" onClick={()=>{if(confirm(l("Replace unsaved edits with your draft?","以草稿取代未儲存的修改？","以草稿替换未保存的修改？")))setValues({...EMPTY,...draft.data})}}>{l("Load draft","載入草稿","加载草稿")}</Button>}
+          {!isNew && status !== "archived" && (
             <Button className="rounded-none" disabled={busy} onClick={handlePublish}>
               <Globe className="w-3.5 h-3.5 mr-2" />
               {t("admin.editor.publish")}
@@ -455,7 +571,7 @@ export default function AdminProductEditor() {
           )}
           {!isNew && status === "active" && (
             <Button variant="outline" className="rounded-none" disabled={busy} onClick={handleUnpublish}>
-              {t("admin.editor.backToDraft")}
+              {l("Unpublish", "下架")}
             </Button>
           )}
           {!isNew && status === "archived" && (
@@ -463,287 +579,335 @@ export default function AdminProductEditor() {
               {t("admin.editor.restore")}
             </Button>
           )}
-          {!isNew && status !== "archived" && !isBrandOwned && (
-            <Button
-              variant="ghost"
-              className="rounded-none text-muted-foreground hover:text-destructive"
-              disabled={busy}
-              onClick={() => setConfirmArchive(true)}
-            >
-              {t("admin.common.archive")}
-            </Button>
-          )}
         </div>
       </div>
 
       {!isNew && status === "draft" && <p className="text-xs text-muted-foreground">{t("admin.editor.publishHint")}</p>}
-      {!isNew && isSeed && <p className="text-xs text-muted-foreground" data-testid="seed-hint">{t("admin.editor.seedHint")}</p>}
+      {!isNew && isSeed && (
+        <p className="text-xs text-muted-foreground" data-testid="seed-hint">
+          {t("admin.editor.seedHint")}
+        </p>
+      )}
 
-      {/* Content — name and description per language, under tabs */}
-      <section className="border border-border p-6 space-y-4" data-testid="content-section">
-        <div>
-          <h2 className="text-sm font-medium tracking-wide text-foreground">{t("admin.editor.section.content")}</h2>
-          <p className="text-xs text-muted-foreground">{t("admin.editor.section.contentHint")}</p>
-        </div>
-        <Tabs value={contentLang} onValueChange={(v) => setContentLang(v as ContentLang)}>
-          <TabsList>
-            {CONTENT_TABS.map((tab) => (
-              <TabsTrigger key={tab.value} value={tab.value} data-testid={`content-tab-${tab.value}`}>
-                {tab.label}
-                {!values[tab.nameKey].trim() && (
-                  <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">({t("admin.editor.tab.empty")})</span>
-                )}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          {CONTENT_TABS.map((tab) => (
-            <TabsContent key={tab.value} value={tab.value} className="pt-4 space-y-4">
-              <Field label={t("admin.field.name")} error={tab.value === "en" ? errors.name : undefined}>
-                <Input
-                  data-testid={`content-name-${tab.value}`}
-                  className="rounded-none"
-                  value={values[tab.nameKey]}
-                  onChange={(e) => set(tab.nameKey, e.target.value)}
-                />
-              </Field>
-              <Field label={t("admin.field.description")}>
-                <Textarea
-                  data-testid={`content-description-${tab.value}`}
-                  className="rounded-none min-h-[100px]"
-                  value={values[tab.descKey]}
-                  onChange={(e) => set(tab.descKey, e.target.value)}
-                />
-              </Field>
-            </TabsContent>
+      <Dialog
+        open={!!manage}
+        onOpenChange={(v) => {
+          if (!v) open("");
+        }}
+      >
+        <DialogContent className="max-w-5xl max-h-[88vh] overflow-auto">
+          <DialogTitle>{l("Manage options", "管理選項", "管理选项")}</DialogTitle>
+          {manage && <AdminTaxonomy initial={manage} />}
+        </DialogContent>
+      </Dialog>
+      <Tabs value={tab} onValueChange={show}>
+        <TabsList className="flex flex-wrap h-auto w-fit">
+          {Object.entries({
+            basic: l("Product", "產品", "产品"),
+            spec: l("Specifications", "規格", "规格"),
+            media: l("Images & 3D", "圖片及立體素材", "图片及立体素材"),
+            sales: l("Commercial", "商務", "商务"),
+            quality: l("Quality", "品質", "质量"),
+          }).map(([key, label]) => (
+            <TabsTrigger value={key} key={key}>
+              {label}
+            </TabsTrigger>
           ))}
-        </Tabs>
-      </section>
-
-      {/* Identity — always visible, outside the language tabs */}
-      <Section title={t("admin.editor.section.identity")}>
-        <Field
-          label={t("admin.field.slug")}
-          error={errors.slug}
-          hint={t(isNew ? "admin.field.slugHintNew" : "admin.field.slugHintExisting")}
-        >
-          <Input
-            className="rounded-none font-mono"
-            value={values.slug}
-            onChange={(e) => {
-              setSlugTouched(true);
-              set("slug", e.target.value);
-            }}
-          />
-        </Field>
-        {textField("item_code", t("admin.field.itemCode"), { hint: t("admin.field.itemCodeHint"), mono: true })}
-        <div className="flex items-start gap-3 border border-border p-3 md:col-span-2">
-          <Switch checked={values.is_public} onCheckedChange={(v) => set("is_public", v)} />
-          <div className="space-y-1">
-            <Label className="text-sm text-foreground">{t("admin.field.visible")}</Label>
-            <p className="text-xs text-muted-foreground">{t("admin.field.visibleHint")}</p>
+        </TabsList>
+        <TabsContent value="basic" className="space-y-3">
+          <div className="flex items-center gap-3 text-sm">
+            <span>{l("Product type", "產品類型", "产品类型")}</span>
+            <select
+              className="border p-2"
+              value={values.brand_id ? "brand" : "house"}
+              onChange={(e) => set("brand_id", e.target.value === "brand" ? "choose" : "")}
+            >
+              <option value="house">{l("House", "自家")}</option>
+              <option value="brand">{l("Brand", "品牌")}</option>
+            </select>
+            {!!values.brand_id && (
+              <select className="border p-2" value={values.brand_id} onChange={(e) => set("brand_id", e.target.value)}>
+                <option value="choose">{l("Choose brand", "選擇品牌", "选择品牌")}</option>
+                {brands
+                  .filter((b) => b.is_active || b.id === values.brand_id)
+                  .map((b) => (
+                    <option value={b.id} key={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+              </select>
+            )}
           </div>
-        </div>
-      </Section>
+          {/* Content — name and description per language, under tabs */}
+          <section className="border border-border p-6 space-y-4" data-testid="content-section">
+            <div>
+              <h2 className="text-sm font-medium tracking-wide text-foreground">{t("admin.editor.section.content")}</h2>
+              <p className="text-xs text-muted-foreground">{t("admin.editor.section.contentHint")}</p>
+            </div>
+            <Tabs value={contentLang} onValueChange={(v) => setContentLang(v as ContentLang)}>
+              <TabsList>
+                {CONTENT_TABS.map((tab) => (
+                  <TabsTrigger key={tab.value} value={tab.value} data-testid={`content-tab-${tab.value}`}>
+                    {tab.value === "en" ? l("English", "英文") : tab.label}
+                    {!values[tab.nameKey].trim() && (
+                      <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">
+                        ({t("admin.editor.tab.empty")})
+                      </span>
+                    )}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              {CONTENT_TABS.map((tab) => (
+                <TabsContent key={tab.value} value={tab.value} className="pt-4 space-y-4">
+                  <Field label={t("admin.field.name")} error={tab.value === "en" ? errors.name : undefined}>
+                    <Input
+                      data-testid={`content-name-${tab.value}`}
+                      className="rounded-none"
+                      value={values[tab.nameKey]}
+                      onChange={(e) => set(tab.nameKey, e.target.value)}
+                    />
+                  </Field>
+                  <Field label={t("admin.field.description")}>
+                    <Textarea
+                      data-testid={`content-description-${tab.value}`}
+                      className="rounded-none min-h-[100px]"
+                      value={values[tab.descKey]}
+                      onChange={(e) => set(tab.descKey, e.target.value)}
+                    />
+                  </Field>
+                </TabsContent>
+              ))}
+            </Tabs>
+          </section>
 
-      {/* Images — need a saved product to attach to */}
-      <section className="border border-border p-6 space-y-4">
-        <div>
-          <h2 className="text-sm font-medium tracking-wide text-foreground">{t("admin.images.title")}</h2>
-          <p className="text-xs text-muted-foreground">{t("admin.images.hint")}</p>
-        </div>
-        {isNew || !id ? (
-          <p className="text-xs text-muted-foreground">{t("admin.images.createFirst")}</p>
-        ) : (
-          <ProductImagesEditor productId={id} productName={product?.name ?? values.name} />
-        )}
-      </section>
-
-      {/* 3D model — Phase 2 (docs/3d-editor/STATUS.md) */}
-      <section className="border border-border p-6 space-y-4">
-        <div>
-          <h2 className="text-sm font-medium tracking-wide text-foreground">{t("editor.format.primary")}</h2>
-          <p className="text-xs text-muted-foreground">{t("editor.format.primaryHelp")}</p>
-        </div>
-        {isNew || !id ? (
-          <p className="text-xs text-muted-foreground">{t("admin.images.createFirst")}</p>
-        ) : (
-          <ProductModelEditor productId={id} modelStoragePath={product?.model_storage_path ?? null} />
-        )}
-      </section>
-
-      {/* Classification */}
-      <Section title={t("admin.editor.section.classification")}>
-        <Field label={t("admin.field.category")} hint={t("admin.field.categoryHint")}>
-          <Select value={values.category_id} onValueChange={(v) => set("category_id", v)}>
-            <SelectTrigger className="rounded-none">
-              <SelectValue placeholder={t("admin.field.selectCategory")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NONE}>{t("admin.field.noCategory")}</SelectItem>
-              {categoryGroups.map((g) => (
-                <SelectGroup key={g.label}>
-                  <SelectLabel>{g.label}</SelectLabel>
-                  {g.items.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {localizedName(c, language)}
-                      {!c.is_active ? archivedSuffix : ""}
+          {/* Identity — always visible, outside the language tabs */}
+          <Section title={t("admin.editor.section.identity")}>
+            <Field
+              label={t("admin.field.slug")}
+              error={errors.slug}
+              hint={t(isNew ? "admin.field.slugHintNew" : "admin.field.slugHintExisting")}
+            >
+              <Input
+                className="rounded-none font-mono"
+                value={values.slug}
+                onChange={(e) => {
+                  setSlugTouched(true);
+                  set("slug", e.target.value);
+                }}
+              />
+            </Field>
+            {textField("item_code", t("admin.field.itemCode"), { hint: t("admin.field.itemCodeHint"), mono: true })}
+          </Section>
+        </TabsContent>
+        <TabsContent value="media">
+          <div className="flex items-center gap-4 p-4 border text-sm">
+            <label>
+              {l("Linked artwork", "關聯素材", "关联素材")}{" "}
+              <select
+                className="p-2 border"
+                value={values.artwork_key}
+                disabled={models.isLoading || models.isError}
+                onChange={(e) => set("artwork_key", e.target.value)}
+              >
+                <option value="">{l("No artwork", "沒有素材", "没有素材")}</option>
+                {values.artwork_key && !chosen && (
+                  <option value={values.artwork_key}>{l("Unavailable", "暫未提供", "暂未提供")}</option>
+                )}
+                {models.data
+                  ?.filter((m) => !m.product || m.product === id)
+                  .map((m) => (
+                    <option key={m.key} value={m.key}>
+                      #{m.id} {l(m.category.replace(/^[^ ]+ /, ""), m.category.split(" ")[0])}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            {chosen && <SurfaceImage id={chosen.id} code="01" className="w-28 h-28 object-contain" />}
+          </div>
+          {/* Images — need a saved product to attach to */}
+          <section className="border border-border p-6 space-y-4">
+            <div>
+              <h2 className="text-sm font-medium tracking-wide text-foreground">{t("admin.images.title")}</h2>
+              <p className="text-xs text-muted-foreground">{t("admin.images.hint")}</p>
+            </div>
+            {isNew || !id ? (
+              <p className="text-xs text-muted-foreground">{t("admin.images.createFirst")}</p>
+            ) : (
+              <ProductImagesEditor productId={id} productName={product?.name ?? values.name} />
+            )}
+          </section>
+        </TabsContent>
+        <TabsContent value="spec" className="space-y-3">
+          <div className="flex gap-4">
+            {shortcut("categories", t("admin.tax.tab.categories"))}
+            {shortcut("materials", t("admin.tax.tab.materials"))}
+            {shortcut("attachments", t("admin.tax.tab.attachments"))}
+            {shortcut("options", t("admin.field.origin"))}
+          </div>
+          {/* Classification */}
+          <Section title={t("admin.editor.section.classification")}>
+            <Field label={t("admin.field.category")} hint={t("admin.field.categoryHint")}>
+              <Select value={values.category_id} onValueChange={(v) => set("category_id", v)}>
+                <SelectTrigger className="rounded-none">
+                  <SelectValue placeholder={t("admin.field.selectCategory")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>{t("admin.field.noCategory")}</SelectItem>
+                  {categoryGroups.map((g) => (
+                    <SelectGroup key={g.label}>
+                      <SelectLabel>{g.label}</SelectLabel>
+                      {g.items.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {localizedName(c, language)}
+                          {!c.is_active ? archivedSuffix : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field
+              label={t("admin.field.material")}
+              hint={t(
+                selectedMaterial
+                  ? selectedMaterial.is_metal
+                    ? "admin.field.materialHintMetal"
+                    : "admin.field.materialHintNonMetal"
+                  : "admin.field.materialHintNone",
+              )}
+            >
+              <Select value={values.material_id} onValueChange={(v) => set("material_id", v)}>
+                <SelectTrigger className="rounded-none" data-testid="material-select">
+                  <SelectValue placeholder={t("admin.field.selectMaterial")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>{t("admin.field.noMaterial")}</SelectItem>
+                  {materials.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {localizedName(m, language)}
+                      {m.is_metal ? t("admin.field.metalSuffix") : ""}
+                      {!m.is_active ? archivedSuffix : ""}
                     </SelectItem>
                   ))}
-                </SelectGroup>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field
-          label={t("admin.field.material")}
-          hint={t(
-            selectedMaterial
-              ? selectedMaterial.is_metal
-                ? "admin.field.materialHintMetal"
-                : "admin.field.materialHintNonMetal"
-              : "admin.field.materialHintNone",
-          )}
-        >
-          <Select value={values.material_id} onValueChange={(v) => set("material_id", v)}>
-            <SelectTrigger className="rounded-none" data-testid="material-select">
-              <SelectValue placeholder={t("admin.field.selectMaterial")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NONE}>{t("admin.field.noMaterial")}</SelectItem>
-              {materials.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  {localizedName(m, language)}
-                  {m.is_metal ? t("admin.field.metalSuffix") : ""}
-                  {!m.is_active ? archivedSuffix : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label={t("admin.field.attachment")}>
-          <Select value={values.attachment_id} onValueChange={(v) => set("attachment_id", v)}>
-            <SelectTrigger className="rounded-none">
-              <SelectValue placeholder={t("admin.field.selectAttachment")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NONE}>{t("admin.field.none")}</SelectItem>
-              {attachments.map((a) => (
-                <SelectItem key={a.id} value={a.id}>
-                  {localizedName(a, language)}
-                  {!a.is_active ? archivedSuffix : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-      </Section>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label={t("admin.field.attachment")}>
+              <Select value={values.attachment_id} onValueChange={(v) => set("attachment_id", v)}>
+                <SelectTrigger className="rounded-none">
+                  <SelectValue placeholder={t("admin.field.selectAttachment")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>{t("admin.field.none")}</SelectItem>
+                  {attachments.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {localizedName(a, language)}
+                      {!a.is_active ? archivedSuffix : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </Section>
 
-      {/* Physical */}
-      <Section title={t("admin.editor.section.physical")}>
-        {textField("face_style", t("admin.field.faceStyle"))}
-        {numberField("hole_count", t("admin.field.holeCount"))}
-        <div className="flex items-start gap-3 border border-border p-3">
-          <Switch checked={values.logo_customisable} onCheckedChange={(v) => set("logo_customisable", v)} />
-          <Label className="text-sm text-foreground">{t("admin.field.logoCustomisable")}</Label>
-        </div>
-      </Section>
-
-      {/* Commercial */}
-      <Section title={t("admin.editor.section.commercial")}>
-        <div className="grid grid-cols-[1fr_auto] gap-2">
-          {numberField("moq_qty", t("admin.field.moq"))}
-          <Field label={t("admin.field.unit")}>
-            <Input className="rounded-none w-24" value={values.moq_unit} onChange={(e) => set("moq_unit", e.target.value)} />
-          </Field>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          {numberField("lead_time_min_days", t("admin.field.leadMin"))}
-          {numberField("lead_time_max_days", t("admin.field.leadMax"))}
-        </div>
-        {numberField("sample_time_days", t("admin.field.sampleTime"))}
-        {textField("origin", t("admin.field.origin"))}
-      </Section>
-
-      {/* Technical */}
-      <Section title={t("admin.editor.section.technical")}>
-        {textField("tensile_strength", t("admin.field.tensile"))}
-        {textField("wash_resistance", t("admin.field.wash"))}
-        <Field label={t("admin.field.nickel")}>
-          <Select
-            value={values.nickel_release_compliant}
-            onValueChange={(v) => set("nickel_release_compliant", v as FormValues["nickel_release_compliant"])}
-          >
-            <SelectTrigger className="rounded-none">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="unknown">{t("admin.field.nickel.unknown")}</SelectItem>
-              <SelectItem value="yes">{t("admin.field.nickel.yes")}</SelectItem>
-              <SelectItem value="no">{t("admin.field.nickel.no")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label={t("admin.field.compliance")} className="space-y-2 md:col-span-2">
-          {standards.length === 0 ? (
-            <p className="text-xs text-muted-foreground">{t("admin.field.complianceEmpty")}</p>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {standards.map((s) => {
-                const checked = values.compliance_standard_ids.includes(s.id);
-                return (
-                  <label key={s.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                    <Checkbox
-                      checked={checked}
-                      onCheckedChange={(next) =>
-                        set(
-                          "compliance_standard_ids",
-                          next
-                            ? [...values.compliance_standard_ids, s.id]
-                            : values.compliance_standard_ids.filter((x) => x !== s.id),
-                        )
-                      }
-                    />
-                    <span className="font-mono text-xs text-muted-foreground w-20">{s.code}</span>
-                    <span>{localizedName(s, language)}</span>
-                    {!s.is_active && <span className="text-xs text-muted-foreground">{archivedSuffix}</span>}
-                  </label>
-                );
-              })}
+          <Section title={l("Product details", "產品資料", "产品资料")}>
+            {textField("size_text", l("Size", "尺寸"))}
+            {textField("material_content", l("Material content", "物料成分"))}
+            <Field label={t("admin.field.origin")}>{optionField("origin", "origin")}</Field>
+            <Field label={l("Contains recycled material", "含再生物料")}>
+              <select
+                className="border p-2 w-full"
+                value={values.recycled}
+                onChange={(e) => set("recycled", e.target.value)}
+              >
+                <option value="">{l("Unconfirmed", "未確認", "未确认")}</option>
+                <option value="true">{l("Yes", "是")}</option>
+                <option value="false">{l("No", "否")}</option>
+              </select>
+            </Field>
+            {values.recycled === "true" && (
+              <>
+                {textField("recycled_material", l("Recycled material", "再生物料"))}
+                {numberField("recycled_percent", l("Recycled content (%)", "再生成分比例（％）"))}
+              </>
+            )}
+          </Section>
+        </TabsContent>
+        <TabsContent value="sales">
+          {shortcut("options", t("admin.field.unit"))}
+          {/* Commercial */}
+          <Section title={t("admin.editor.section.commercial")}>
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              {numberField("moq_qty", t("admin.field.moq"))}
+              <Field label={t("admin.field.unit")}>{optionField("moq_unit", "unit")}</Field>
             </div>
-          )}
-        </Field>
-      </Section>
-
-      {/* Size variants — need a saved product to attach to */}
-      <section className="border border-border p-6 space-y-4">
-        <div>
-          <h2 className="text-sm font-medium tracking-wide text-foreground">{t("admin.editor.section.sizes")}</h2>
-          <p className="text-xs text-muted-foreground">{t("admin.editor.section.sizesHint")}</p>
-        </div>
-        {isNew || !id ? (
-          <p className="text-xs text-muted-foreground">{t("admin.editor.createFirstSizes")}</p>
-        ) : (
-          <SizeVariantsEditor productId={id} />
-        )}
-      </section>
-
-      {/* Colour & finish — branches on the saved material */}
-      <section className="border border-border p-6 space-y-4">
-        <div>
-          <h2 className="text-sm font-medium tracking-wide text-foreground">{t("admin.editor.section.colourFinish")}</h2>
-          <p className="text-xs text-muted-foreground">{t("admin.editor.section.colourFinishHint")}</p>
-        </div>
-        {isNew || !product ? (
-          <p className="text-xs text-muted-foreground">{t("admin.editor.createFirstColours")}</p>
-        ) : (
-          <ColourFinishSection
-            product={product}
-            formMaterialId={values.material_id === NONE ? null : values.material_id}
-            materials={materialsQuery.data ?? []}
-          />
-        )}
-      </section>
-
+            <div className="grid grid-cols-2 gap-2">
+              {numberField("lead_time_min_days", t("admin.field.leadMin"))}
+              {numberField("lead_time_max_days", t("admin.field.leadMax"))}
+            </div>
+            {numberField("sample_time_days", t("admin.field.sampleTime"))}
+          </Section>
+        </TabsContent>
+        <TabsContent value="quality">
+          {shortcut("compliance", t("admin.tax.tab.compliance"))}
+          {textField("face_style", t("admin.field.faceStyle"))}
+          {numberField("hole_count", t("admin.field.holeCount"))}
+          <Section title={t("admin.editor.section.technical")}>
+            {textField("tensile_strength", t("admin.field.tensile"))}
+            {textField("wash_resistance", t("admin.field.wash"))}
+            <Field label={t("admin.field.nickel")}>
+              <Select
+                value={values.nickel_release_compliant}
+                onValueChange={(v) => set("nickel_release_compliant", v as FormValues["nickel_release_compliant"])}
+              >
+                <SelectTrigger className="rounded-none">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="unknown">{t("admin.field.nickel.unknown")}</SelectItem>
+                  <SelectItem value="yes">{t("admin.field.nickel.yes")}</SelectItem>
+                  <SelectItem value="no">{t("admin.field.nickel.no")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label={t("admin.field.compliance")} className="space-y-2 md:col-span-2">
+              {standards.length === 0 ? (
+                <p className="text-xs text-muted-foreground">{t("admin.field.complianceEmpty")}</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {standards.map((s) => {
+                    const checked = values.compliance_standard_ids.includes(s.id);
+                    return (
+                      <label key={s.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(next) =>
+                            set(
+                              "compliance_standard_ids",
+                              next
+                                ? [...values.compliance_standard_ids, s.id]
+                                : values.compliance_standard_ids.filter((x) => x !== s.id),
+                            )
+                          }
+                        />
+                        <span className="font-mono text-xs text-muted-foreground w-20">{s.code}</span>
+                        <span>{localizedName(s, language)}</span>
+                        {!s.is_active && <span className="text-xs text-muted-foreground">{archivedSuffix}</span>}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </Field>
+          </Section>
+        </TabsContent>
+      </Tabs>
+      <Dialog open={preview} onOpenChange={previewOpen}><DialogContent><DialogTitle>{localizedName(values,language)||l("Preview","預覽","预览")}</DialogTitle>
+      {chosen&&<SurfaceImage id={chosen.id} code="01" className="w-full h-48 object-contain"/>}
+      <p>{l(values.description,values.description_zh_hant,values.description_zh_hans)}</p>
+      <p>{[values.item_code,values.size_text,values.material_content,localizedName(options.find(o=>o.kind==="origin"&&o.name===values.origin)??{name:values.origin},language)].filter(Boolean).join(" · ")}</p>
+      </DialogContent></Dialog>
       <AlertDialog open={confirmSeedPublish} onOpenChange={setConfirmSeedPublish}>
         <AlertDialogContent data-testid="seed-publish-dialog">
           <AlertDialogHeader>
@@ -764,18 +928,6 @@ export default function AdminProductEditor() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={confirmArchive} onOpenChange={setConfirmArchive}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("admin.editor.archiveTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("admin.editor.archiveBody")}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("admin.common.cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleArchive}>{t("admin.common.archive")}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

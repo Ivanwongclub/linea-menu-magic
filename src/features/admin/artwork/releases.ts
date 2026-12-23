@@ -25,9 +25,7 @@ export const centre:Centre={
   save,read:surfaceResponse,
   async list(){
     const rows:Entry[]=[];
-    const response=await fetch("/display/index.json");
-    if(!response.ok)throw Error("Catalogue");
-    const legacy=new Set((await response.json() as {key:string}[]).map(m=>m.key));
+    const legacy=new Set((await (await import("../../editor/lib/displayGeometry")).catalogue(new AbortController().signal,"admin")).filter(m=>!m.id.startsWith("A")).map(m=>m.key));
     for(let start=0;;start+=100){
       const {data,error}=await supabase.from("artwork_intakes").select("sku,fingerprint,files")
         .order("created_at",{ascending:false}).order("fingerprint").range(start,start+99);

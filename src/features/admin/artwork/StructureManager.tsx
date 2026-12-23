@@ -23,12 +23,12 @@ type Model = DisplayModel & { private?: boolean };
 async function models(signal: AbortSignal) {
   const access = await supabase.rpc("artwork_access").abortSignal(signal);
   if (!access.data) throw Error("Operator required");
-  const list: Model[] = await catalogue(signal, true);
+  const list: Model[] = await catalogue(signal,"admin");
   for (let from = 0; ; from += 300) {
     const { data, error } = await supabase
       .from("artwork_releases")
       .select("serial_no,model_key,category,layers,chunks")
-      .neq("stage", "live")
+      .eq("stage", "review")
       .order("serial_no")
       .range(from, from + 299)
       .abortSignal(signal);
@@ -68,10 +68,11 @@ export default function StructureManager({ close, en }: { close: () => void; en:
     refetchOnWindowFocus: false,
   });
   const [search, filter] = useState(""),
-    [key, choose] = useState(""),
+    [key, choose] = useState(sessionStorage.getItem("cms-model")??""),
     [dirty, mark] = useState(false),
     [busy, lock] = useState(false);
   const [batch, showBatch] = useState(false);
+  useEffect(()=>{if(key)sessionStorage.setItem("cms-model",key)},[key]);
   const current = list.find((m) => m.key === key);
   const leave = () => !dirty || confirm(t("放棄未儲存的修改？", "Discard unsaved changes?"));
   useEffect(() => {
@@ -133,7 +134,7 @@ export default function StructureManager({ close, en }: { close: () => void; en:
             .filter((m) => m === current || choices.includes(m))
             .map((m) => (
               <option value={m.key} key={m.key}>
-                #{m.id} · {m.category} · {m.layers.length} {t("件", "parts")}{" "}
+                #{m.id} · {en?m.category.replace(/^[^ ]+ /,""):m.category.split(" ")[0]} · {m.layers.length} {t("件", "parts")}{" "}
                 {m.private ? t("私人", "Private") : ""}
               </option>
             ))}
@@ -165,7 +166,7 @@ export default function StructureManager({ close, en }: { close: () => void; en:
               onClick={() => choose(m.key)}
             >
               <b>
-                #{m.id} · {m.category}
+                #{m.id} · {en?m.category.replace(/^[^ ]+ /,""):m.category.split(" ")[0]}
               </b>
               <p>
                 {m.layers.length.toLocaleString()} {t("件", "parts")}{" "}

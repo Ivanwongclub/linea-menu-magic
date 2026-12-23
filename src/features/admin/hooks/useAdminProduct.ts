@@ -94,6 +94,9 @@ export function useAdminProduct(id: string | undefined) {
   const invalidate = (productId: string) => {
     queryClient.invalidateQueries({ queryKey: detailKey(productId) });
     queryClient.invalidateQueries({ queryKey: ["admin-products"] });
+    queryClient.invalidateQueries({ queryKey: ["cms-models"] });
+    queryClient.invalidateQueries({ queryKey: ["published-trims"] });
+    queryClient.invalidateQueries({ queryKey: ["editor-display-list"] });
   };
 
   const save = useMutation({

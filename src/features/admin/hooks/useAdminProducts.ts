@@ -5,6 +5,9 @@ import { model3DState, type Model3DState } from "@/features/products/utils/model
 export type AdminProductStatus = "draft" | "active" | "archived";
 
 export interface AdminProductRow {
+  thumbnail_url?:string|null;
+  name_zh_hant?:string|null;
+  name_zh_hans?:string|null;
   id: string;
   item_code: string | null;
   name: string;
@@ -24,6 +27,10 @@ export interface AdminProductRow {
 }
 
 interface RawRow {
+  artwork_key:string|null;
+  thumbnail_url:string|null;
+  name_zh_hant:string|null;
+  name_zh_hans:string|null;
   id: string;
   item_code: string | null;
   name: string;
@@ -61,7 +68,7 @@ export function useAdminProducts() {
     queryKey: QUERY_KEY,
     queryFn: async (): Promise<AdminProductRow[]> => {
       const selection = `
-          id, item_code, name, slug, status, is_public, brand_id, material_id, updated_at,
+          id, artwork_key, thumbnail_url, name_zh_hant, name_zh_hans, item_code, name, slug, status, is_public, brand_id, material_id, updated_at,
           model_storage_path, model_scale_status, model_scale_factor,
           brands:brand_id ( id, name ),
           material:material_id ( id, name ),
@@ -95,7 +102,7 @@ export function useAdminProducts() {
         byId.set(row.id, {
           id: row.id,
           item_code: row.item_code,
-          name: row.name,
+          name: row.name, thumbnail_url:row.thumbnail_url,name_zh_hant:row.name_zh_hant,name_zh_hans:row.name_zh_hans,
           slug: row.slug,
           status: row.status,
           is_public: row.is_public,
@@ -105,7 +112,7 @@ export function useAdminProducts() {
           material_name: row.material?.name ?? null,
           primary_category: primary,
           updated_at: row.updated_at,
-          model_3d: model3DState(row),
+          model_3d: row.artwork_key?"ready":model3DState(row),
           modelPath: row.model_storage_path,
           modelScale: row.model_scale_status === "confirmed" ? row.model_scale_factor : null,
         });

@@ -9,9 +9,9 @@ import ProcessingDesk from "./ProcessingDesk";
 
 export default function ArtworkProcessing({close,en}:{close:()=>void;en:boolean}){
   const {data,isError}=useQuery({
-    queryKey:["artwork-processing"],retry:false,gcTime:0,refetchOnWindowFocus:false,
+    queryKey:["artwork-processing",en],retry:false,gcTime:0,refetchOnWindowFocus:false,
     queryFn:async({signal})=>{
-      const models=await catalogue(signal,true);
+      const models=await catalogue(signal,"admin");
       const records:Records={};
       for(let from=0;;from+=500){
         const result=await supabase.from("artwork_processing").select("*")
@@ -24,7 +24,7 @@ export default function ArtworkProcessing({close,en}:{close:()=>void;en:boolean}
         if(result.data.length<500)break;
       }
       const byKey=new Map(models.map(m=>[m.key,m]));
-      const items:Item[]=models.map(m=>({id:m.key,path:m.key,scale:1,code:"#"+m.id,name:m.category,
+      const items:Item[]=models.map(m=>({id:m.key,path:m.key,scale:1,code:"#"+m.id,name:en?m.category.replace(/^[^ ]+ /,""):m.category.split(" ")[0],
         family:m.kind.toUpperCase(),artwork:true,parts:m.layers.length,trial:m.trial,review:!!m.missing||!!m.points.length}));
       const adapter:Adapter={
         async analyse(item,signal){

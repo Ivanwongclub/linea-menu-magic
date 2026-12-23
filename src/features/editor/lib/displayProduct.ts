@@ -23,7 +23,7 @@ export const displayFinishes = Object.entries(profiles.finishes).map(([id,{recip
 } as PickerFinish));
 
 export async function displayList(signal: AbortSignal,key?:string) {
-  const list=[...await catalogue(signal), ...examples];
+  const list=await catalogue(signal);
   if(key && /^[a-f0-9]{16}$/.test(key) && !list.some(m=>m.key===key)){
     const {supabase}=await import("@/integrations/supabase/client");
     const {data}=await supabase.rpc("saved_surface",{k:key}).abortSignal(signal);

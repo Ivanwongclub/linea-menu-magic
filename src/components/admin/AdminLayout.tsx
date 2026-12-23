@@ -10,12 +10,6 @@ import { cn } from "@/lib/utils";
 
 // Nav links are added as their routes land phase by phase, rather than
 // linking ahead to routes that don't exist yet.
-const NAV_ITEMS = [
-  { to: "/admin/products", key: "admin.nav.products" },
-  { to: "/admin/finishes", key: "admin.nav.finishes" },
-  { to: "/admin/taxonomy", key: "admin.nav.taxonomy" },
-];
-
 /**
  * Deliberately does not render the customer-facing Header/Footer (Layout.tsx)
  * — this is the first route in the app to sit outside that shared shell.
@@ -29,9 +23,25 @@ export default function AdminLayout() {
     enabled: !!session,
     queryFn: async () => (await supabase.rpc("sales_access")).data,
   });
-  const { t } = useI18n();
-  const navigate = useNavigate();
+  const { t, language } = useI18n();
+  const l = (en: string, tw: string, cn = tw) => (language === "en" ? en : language === "zh-Hans" ? cn : tw);
   const location = useLocation();
+  const links = [
+    ["/admin/artwork", l("Artwork Centre", "素材中心")],
+    ["/admin/artwork?tab=structure", l("Structure", "部件結構", "部件结构")],
+    ["/admin/artwork?tab=regions", l("Processing regions", "加工區域", "加工区域")],
+    ["/admin/finishes", t("admin.nav.finishes")],
+    ["/admin/material-lab", l("Material Lab", "材質實驗室", "材质实验室")],
+  ];
+  const art = links.some(([path]) => location.pathname === path.split("?")[0]);
+  const NAV_ITEMS = [
+    ["/admin/products", t("admin.nav.products")],
+    ["/admin/artwork", l("3D Artwork", "立體素材", "立体素材")],
+    ["/admin/members", l("Customers & Brands", "會員與品牌", "会员与品牌")],
+    ...(sales ? [["/admin/enquiries", l("Enquiries", "客戶查詢", "客户查询")]] : []),
+    ["/admin/taxonomy", l("Settings", "設定", "设置")],
+  ].map(([to, key]) => ({ to, key }));
+  const navigate = useNavigate();
 
   const handleSignOut = async () => {
     await signOut();
@@ -41,12 +51,12 @@ export default function AdminLayout() {
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <header className="border-b border-border">
-        <div className="max-w-7xl mx-auto px-6 h-14 flex items-center justify-between">
-          <div className="flex items-center gap-8">
+        <div className="max-w-7xl mx-auto px-6 min-h-14 flex flex-wrap items-center justify-between">
+          <div className="flex flex-wrap items-center gap-4">
             <span className="text-sm font-medium tracking-wide text-foreground">{t("admin.brand")}</span>
-            <nav className="flex items-center gap-1">
+            <nav className="flex flex-wrap items-center gap-1">
               {NAV_ITEMS.map((item) => {
-                const isActive = location.pathname.startsWith(item.to);
+                const isActive = item.to === "/admin/artwork" ? art : location.pathname.startsWith(item.to);
                 return (
                   <Link
                     key={item.to}
@@ -58,12 +68,10 @@ export default function AdminLayout() {
                         : "border-transparent text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    {t(item.key)}
+                    {item.key}
                   </Link>
                 );
               })}
-              <Link className="px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground" to="/admin/material-lab">Material Lab</Link>
-              {sales && <Link className="px-3 py-1.5 text-sm font-medium" to="/admin/enquiries">Enquiries</Link>}
             </nav>
           </div>
           <div className="flex items-center gap-2">
@@ -74,9 +82,25 @@ export default function AdminLayout() {
             </Button>
           </div>
         </div>
+        {art && (
+          <nav className="bg-secondary/50 flex flex-wrap gap-2 px-6 justify-center">
+            {links.map(([url, label]) => (
+              <Link
+                key={url}
+                className={cn(
+                  "px-4 py-3 text-sm",
+                  url === location.pathname + location.search && "bg-background border-b-2 border-foreground",
+                )}
+                to={url}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
+        )}
       </header>
       <main className="flex-1">
-        <div className="max-w-7xl mx-auto px-6 py-8">
+        <div className="max-w-7xl mx-auto px-6 py-4">
           <Outlet />
         </div>
       </main>

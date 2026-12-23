@@ -1848,8 +1848,26 @@ export type Database = {
         }
         Relationships: []
       }
+      product_editor_drafts: {
+        Row: {product_id:string;editor:string;fields:Json}
+        Insert: {product_id:string;editor?:string;fields:Json}
+        Update: {fields:Json}
+        Relationships: []
+      }
+      catalogue_options: {
+        Row: {id:string;kind:string;name:string;name_zh_hant:string;name_zh_hans:string;is_active:boolean;sort_order:number}
+        Insert: {kind:string;name:string;name_zh_hant:string;name_zh_hans:string;is_active?:boolean;sort_order?:number}
+        Update: {name?:string;name_zh_hant?:string;name_zh_hans?:string;is_active?:boolean;sort_order?:number}
+        Relationships: []
+      }
       products: {
         Row: {
+          artwork_key: string | null
+          size_text: string | null
+          material_content: string | null
+          recycled: boolean | null
+          recycled_material: string | null
+          recycled_percent: number | null
           attachment_id: string | null
           brand_id: string | null
           created_at: string
@@ -1899,6 +1917,12 @@ export type Database = {
           wash_resistance: string | null
         }
         Insert: {
+          artwork_key?: string | null
+          size_text?: string | null
+          material_content?: string | null
+          recycled?: boolean | null
+          recycled_material?: string | null
+          recycled_percent?: number | null
           attachment_id?: string | null
           brand_id?: string | null
           created_at?: string
@@ -1948,6 +1972,12 @@ export type Database = {
           wash_resistance?: string | null
         }
         Update: {
+          artwork_key?: string | null
+          size_text?: string | null
+          material_content?: string | null
+          recycled?: boolean | null
+          recycled_material?: string | null
+          recycled_percent?: number | null
           attachment_id?: string | null
           brand_id?: string | null
           created_at?: string
@@ -2108,6 +2138,9 @@ export type Database = {
         Returns: Database["public"]["Tables"]["artwork_reviews"]["Row"]
       }
       editor_trials: { Args: Record<never,never>; Returns:Json }
+      cms_model_owner: {Args:{k:string};Returns:{product:string;brand:string|null}[]}
+      cms_models: { Args: Record<never,never>; Returns:Json }
+      cms_members: { Args: Record<never,never>; Returns:Json }
       editor_surfaces: { Args: Record<never,never>; Returns:Json }
       retry_artwork: { Args:{item:string}; Returns:undefined }
       saved_surface: { Args:{k:string}; Returns:Json }

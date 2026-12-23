@@ -125,6 +125,7 @@ export type ProductImage = {
 };
 
 export type Product = {
+  artwork_key?:string|null;size_text?:string|null;material_content?:string|null;
   id: string;
   item_code: string;
   /** English base since the trilingual migration. Render via `localizedName`. */

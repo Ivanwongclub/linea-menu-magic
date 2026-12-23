@@ -1,3 +1,4 @@
+import {useQueryClient} from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
@@ -23,6 +24,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const cache=useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [brands, setBrands] = useState<Brand[]>([]);
@@ -57,6 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // CRITICAL: subscribe BEFORE getSession (Supabase auth rule)
     const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      if(_event==="SIGNED_OUT"||_event==="SIGNED_IN")cache.clear();
       setSession(newSession);
       setUser(newSession?.user ?? null);
       if (newSession?.user) {
@@ -77,7 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     return () => sub.subscription.unsubscribe();
-  }, [loadMemberships]);
+  }, [loadMemberships,cache]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });

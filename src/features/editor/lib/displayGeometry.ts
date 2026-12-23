@@ -10,18 +10,14 @@ export type DisplayModel={
   layers:number[];parents:number[];points:number[];chunks:string[];faces:number;
 };
 
-export async function catalogue(signal:AbortSignal, strict=false):Promise<DisplayModel[]>{
-  const response=await fetch("/display/index.json",{signal});
-  if(!response.ok)throw Error("Catalogue");
-  const base:DisplayModel[]=await response.json();
+export async function catalogue(signal:AbortSignal, strict:boolean|"admin"=false):Promise<DisplayModel[]>{
   const {supabase}=await import("@/integrations/supabase/client");
-  const {data,error}=await supabase.rpc("editor_surfaces").abortSignal(signal);
+  const {data,error}=await supabase.rpc(strict==="admin" ? "cms_models" : "editor_surfaces").abortSignal(signal);
   signal.throwIfAborted();
-  if(error || !Array.isArray(data)){if(strict)throw Error("Catalogue unavailable");return base;}
-  const additions=data as unknown as DisplayModel[];
+  if(error || !Array.isArray(data))throw Error("Catalogue unavailable");
+  const models=data as unknown as DisplayModel[];
   const {registerCards}=await import("./surfaceAssets");
-  registerCards(additions);
-  const models=additions.concat(base);
+  registerCards(models);
   const trials=await supabase.rpc("editor_trials").abortSignal(signal);
   signal.throwIfAborted();
   if(trials.error)return models;

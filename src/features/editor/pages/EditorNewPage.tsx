@@ -128,8 +128,15 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
     // copy as anonymous, not a created-then-orphaned design.
     if (product.model_scale_status !== "confirmed") return;
     createStarted.current = true;
-    const brand_id = isStaff ? null : primaryBrand?.id ?? null;
     const claim = async () => {
+      let brand_id = isStaff ? null : primaryBrand?.id ?? null;
+      let product_id=product.id;
+      if(artwork){
+        const {data,error}=await supabase.rpc("cms_model_owner",{k:product.id.slice(8)}).single();
+        if(error||!data)throw error??new Error("Unavailable");
+        brand_id=data.brand;
+        product_id=data.product;
+      }
       const recipeToClaim = startingRecipe(product,finishCode);
       // 4k R2: a logo the anonymous draft was holding is uploaded now, and
       // the layer that referenced nothing gets its `design_assets` id. Every
@@ -156,7 +163,7 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
         .from("designs")
         .insert({
           name: product.name,
-          product_id: artwork ? null : product.id,
+          product_id,
           brand_id,
           owner_id: user.id,
           status: "draft",

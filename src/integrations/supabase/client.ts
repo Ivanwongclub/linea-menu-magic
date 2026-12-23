@@ -3,7 +3,7 @@ import type { Database } from './types';
 import { brokeredPreviewStorage } from './previewAuthStorage';
 import { resolvePublicConfig } from './publicConfig';
 
-const publicConfig = resolvePublicConfig(
+export const publicConfig = resolvePublicConfig(
   typeof window === 'undefined' ? undefined : window.__WINCYC_PUBLIC_CONFIG__,
   {
     supabaseUrl: import.meta.env.VITE_SUPABASE_URL,

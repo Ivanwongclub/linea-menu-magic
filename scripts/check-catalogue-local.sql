@@ -1,0 +1,75 @@
+-- For the isolated, imported local catalogue only. All writes roll back.
+\set ON_ERROR_STOP on
+do $$ begin
+ if current_database()<>'winc_catalogue_local' or (select count(*) from products)<>78 then
+   raise exception 'Expected the isolated 78-product catalogue';
+ end if;
+end $$;
+begin;
+insert into auth.users(id,email) values('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','local@example.invalid');
+insert into catalogue_editors(user_id) values('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+set local request.jwt.claim.sub='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+set local role authenticated;
+insert into product_editor_drafts(product_id,fields) select id,'{"name":"draft only"}' from products where item_code='WINC-001';
+do $$ begin assert (select count(*) from product_editor_drafts)=1; assert not exists(select from products where name='draft only'); end $$;
+set local request.jwt.claim.sub='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+do $$ begin assert (select count(*) from product_editor_drafts)=0; end $$;
+rollback;
+begin;
+insert into auth.users(id,email) values('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','local@example.invalid');
+set local request.jwt.claim.sub='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+insert into products(id,name,slug,status,item_code,is_public) values ('22222222-2222-4222-8222-222222222222','Future','future','active','TEST',true);
+insert into artwork_intakes(fingerprint,sku,files,product_id) values(repeat('9',64),'future','[{}]','22222222-2222-4222-8222-222222222222');
+insert into artwork_releases(fingerprint,model_key,layers,chunks,stage) values(repeat('9',64),repeat('e',16),array[12],array[repeat('e',64)],'approved');
+do $$ begin assert jsonb_array_length(editor_surfaces())=78;end $$;
+update artwork_releases set stage='live' where fingerprint=repeat('9',64);
+do $$ begin
+ assert jsonb_array_length(editor_surfaces())=79;
+ assert surface_visible(repeat('e',64));
+ begin update products set artwork_key=repeat('e',16) where item_code='WINC-001'; raise exception 'duplicate link'; exception when unique_violation then null; end;
+end $$;
+insert into designs(name,owner_id,draft_recipe,status) values('test',auth.uid(),jsonb_build_object('artwork_key',repeat('e',16)),'draft');
+do $$ begin assert exists(select from designs where product_id='22222222-2222-4222-8222-222222222222'); end $$;
+update products set artwork_key=null where item_code='TEST';
+do $$ begin assert not surface_visible(repeat('e',64)); assert jsonb_array_length(editor_surfaces())=78;end $$;
+rollback;
+begin;
+insert into auth.users(id,email) values('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','member@example.invalid'),('cccccccc-cccc-4ccc-8ccc-cccccccccccc','other@example.invalid');
+insert into brands(id,name,slug) values('11111111-1111-4111-8111-111111111111','Test','test');
+insert into brand_memberships(user_id,brand_id,role) values('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','11111111-1111-4111-8111-111111111111','member');
+update products set brand_id='11111111-1111-4111-8111-111111111111' where item_code='WINC-001';
+update products set status='draft' where item_code='WINC-002';
+update products set artwork_key=null where item_code='WINC-003';
+insert into auth.users(id,email) values('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','local@example.invalid');
+insert into catalogue_editors(user_id) values('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+set local role anon;
+do $$ declare expected int:=case when auth.uid()='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' then 77 else 76 end;
+begin assert (select count(*) from products)=expected;assert jsonb_array_length(editor_surfaces())=expected-1;end $$;
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+do $$ declare expected int:=case when auth.uid()='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' then 77 else 76 end;
+begin assert (select count(*) from products)=expected;assert jsonb_array_length(editor_surfaces())=expected-1;end $$;
+set local request.jwt.claim.sub='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+do $$ declare expected int:=case when auth.uid()='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' then 77 else 76 end;
+begin assert (select count(*) from products)=expected;assert jsonb_array_length(editor_surfaces())=expected-1;end $$;
+set local request.jwt.claim.sub='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+do $$ begin assert (select count(*) from products)=78;assert jsonb_array_length(cms_models())=78;end $$;
+rollback;
+begin;
+insert into auth.users(id,email) values('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','local@example.invalid');
+insert into catalogue_editors(user_id) values('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+set local request.jwt.claim.sub='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+set local role authenticated;
+insert into catalogue_options(kind,name,name_zh_hant,name_zh_hans) values('origin','Example','例','例');
+update products set origin='Example',size_text='18 / 20 mm',material_content='Test' where item_code='WINC-001';
+do $$ begin
+ begin delete from catalogue_options where name='Example';raise exception 'Unsafe delete';exception when raise_exception then assert sqlerrm='Option in use';end;
+end $$;
+update catalogue_options set is_active=false where name='Example';
+update products set origin=null where item_code='WINC-001';
+delete from catalogue_options where name='Example';
+insert into brands(name,slug) values('Example','local-test');
+insert into brand_memberships(user_id,brand_id,role) select auth.uid(),id,'member' from brands where slug='local-test';
+delete from brand_memberships where user_id=auth.uid() and brand_id=(select id from brands where slug='local-test');
+rollback;

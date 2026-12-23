@@ -134,6 +134,7 @@ function transformProduct(row: Record<string, unknown>): Product {
 
   return {
     id: row.id as string,
+    artwork_key:row.artwork_key as string|null, size_text:row.size_text as string|null, material_content:row.material_content as string|null,
     item_code: row.item_code as string,
     name: row.name as string,
     name_en: row.name_en as string | undefined,

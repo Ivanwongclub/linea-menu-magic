@@ -24,7 +24,8 @@ async function read(item:Item, adapter:Adapter, signal:AbortSignal):Promise<Anal
 export default function ProcessingDesk({items,adapter,initial,en,close}:Props) {
   const t = (zh:string,english:string)=>en?english:zh;
   const [records,setRecords] = useState(initial);
-  const [active,open] = useState<Item>();
+  const [active,open] = useState<Item|undefined>(()=>items.find(i=>i.id===sessionStorage.getItem("cms-model")));
+  useEffect(()=>{if(active?.artwork)sessionStorage.setItem("cms-model",active.id)},[active]);
   const [selected,select] = useState<string[]>([]);
   const [errors,setErrors] = useState<Record<string,string>>({});
   const [busy,setBusy] = useState(false);
@@ -88,7 +89,7 @@ export default function ProcessingDesk({items,adapter,initial,en,close}:Props) {
     } finally {setBusy(false);}
   }
   return <div className="process-desk">
-    <div className="pd-head"><div><small>WINC  /  {adapter.demo?"OFFLINE DEMO":"CATALOGUE"}</small>
+    <div className="pd-head"><div><small>{adapter.demo?t("離線示範","OFFLINE DEMO"):t("素材庫","CATALOGUE")}</small>
       <h1>{active?active.name:t("加工區域管理","Processing regions")}</h1></div>
       {!active&&close&&<button disabled={busy} onClick={close}>← {t("產品列表","Products")}</button>}
       {adapter.demo&&<span>{t("示範資料 · 只存於此瀏覽器","Demo · browser only")}</span>}</div>

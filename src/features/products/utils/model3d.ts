@@ -11,6 +11,7 @@
  * scale was known, so it is not part of the rule.
  */
 export interface Model3DFields {
+  artwork_key?:string|null;
   model_storage_path?: string | null;
   model_scale_status?: string | null;
   /** Legacy public model URL remains viewable on Product Detail while old records are migrated. */
@@ -26,6 +27,7 @@ export function canPreview3D(product: Model3DFields | null | undefined): boolean
 }
 
 export function model3DState(product: Model3DFields | null | undefined): Model3DState {
+  if(product?.artwork_key)return "ready";
   if (!product?.model_storage_path) return "none";
   return product.model_scale_status === "confirmed" ? "ready" : "unconfirmed";
 }

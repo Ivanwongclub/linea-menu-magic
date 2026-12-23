@@ -1,3 +1,5 @@
+import {useLocation} from "react-router-dom";
+import Library from "./Library";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -34,7 +36,7 @@ const StructureManager = lazy(() => import("@/features/admin/artwork/StructureMa
 const IntakeAdmin = lazy(() => import("@/features/admin/artwork/IntakeAdmin"));
 const ProcessingAdmin = lazy(() => import("@/features/admin/processing/ProcessingAdmin"));
 const ALL = "__all__";
-const DISPLAY_PAGE_SIZE = 50;
+const DISPLAY_PAGE_SIZE = 8;
 
 /**
  * One column answers "can anyone see this?" — visibility depends on status
@@ -92,9 +94,9 @@ export function StatusBadge({ status, isPublic }: { status: string; isPublic: bo
 type SupabaseError = { message: string; code?: string };
 
 export default function AdminProducts() {
-  const [structure,setStructure] = useState(false);
-  const [intake,setIntake] = useState(false);
-  const [processing, setProcessing] = useState(false);
+  const location=useLocation();
+  const artwork=location.pathname==="/admin/artwork";
+  const tab=new URLSearchParams(location.search).get("tab");
   const navigate = useNavigate();
   const { t, language } = useI18n();
   const { query, setStatus, publish } = useAdminProducts();
@@ -276,13 +278,14 @@ export default function AdminProducts() {
 
   const busy = setStatus.isPending || publish.isPending;
 
-  if (structure) return <Suspense fallback={<p>…</p>}><StructureManager close={()=>setStructure(false)} en={language==="en"}/></Suspense>;
-  if (intake) return <Suspense fallback={<p>…</p>}>
-    <IntakeAdmin products={products} close={()=>setIntake(false)} en={language==="en"}/>
+  if (artwork && tab==="structure") return <Suspense fallback={<p>…</p>}><StructureManager close={()=>navigate("/admin/artwork")} en={language==="en"}/></Suspense>;
+  if (artwork && tab==="upload") return <Suspense fallback={<p>…</p>}>
+    <IntakeAdmin products={products} close={()=>navigate("/admin/artwork")} en={language==="en"}/>
   </Suspense>;
-  if (processing) return <Suspense fallback={<p>…</p>}>
-    <ProcessingAdmin products={products} close={()=>setProcessing(false)} en={language==="en"}/>
+  if (artwork && tab==="regions") return <Suspense fallback={<p>…</p>}>
+    <ProcessingAdmin products={products} close={()=>navigate("/admin/artwork")} en={language==="en"}/>
   </Suspense>;
+  if(artwork)return <Library/>;
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -294,13 +297,6 @@ export default function AdminProducts() {
               : t("admin.products.countFiltered", { visible: visible.length, total: products.length })}
           </p>
         </div>
-        <Button size="sm" className="ml-auto" onClick={()=>setIntake(true)}>
-          {language==="en"?"Artwork centre":language==="zh-Hans"?"模型处理中心":"模型處理中心"}
-        </Button>
-        <Button size="sm" variant="outline" onClick={()=>setStructure(true)}>{language==="en"?"Structure Manager":language==="zh-Hans"?"结构管理":"結構管理"}</Button>
-        <Button size="sm" variant="outline" onClick={()=>setProcessing(true)}>
-          {language==="en"?"Processing regions":language==="zh-Hans"?"加工区域管理":"加工區域管理"}
-        </Button>
         <Button size="sm" className="rounded-none" onClick={() => navigate("/admin/products/new")}>
           <Plus className="w-3.5 h-3.5 mr-2" />
           {t("admin.products.new")}
@@ -395,9 +391,9 @@ export default function AdminProducts() {
         <div className="flex flex-wrap items-center gap-2 border border-foreground bg-secondary/40 px-4 py-2">
           <span className="text-sm text-foreground mr-2">{t("admin.products.selected", { count: selected.size })}</span>
           <span className="text-xs uppercase tracking-wider text-muted-foreground">{t("admin.products.setStatus")}</span>
-          {(["draft", "active", "archived"] as AdminProductStatus[]).map((s) => (
+          {(["draft"] as AdminProductStatus[]).map((s) => (
             <Button key={s} variant="outline" size="sm" className="rounded-none" disabled={busy} onClick={() => handleSetStatus(s)}>
-              {statusLabel(s)}
+              {language==="en"?"Unpublish":"下架"}
             </Button>
           ))}
           <span className="mx-2 h-5 w-px bg-border" />
@@ -444,7 +440,7 @@ export default function AdminProducts() {
               pageRows.map((p) => {
                 const isSelected = selected.has(p.id);
                 const family = familyName(p.primary_category?.family_id ?? null);
-                const category = p.primary_category ? localizedName(p.primary_category, language) : null;
+                const category = p.primary_category ? localizedName(categories.find(c=>c.id===p.primary_category?.id)??p.primary_category, language) : null;
                 return (
                   <TableRow
                     key={p.id}
@@ -464,7 +460,7 @@ export default function AdminProducts() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <span className="text-sm">{p.name}</span>
+                        <span className="text-sm">{p.thumbnail_url&&<img alt="" className="inline-block w-9 h-9 mr-3 object-contain" src={p.thumbnail_url}/>}{localizedName(p,language)}</span>
                         {p.brand_name && (
                           <Badge variant="outline" className="text-[10px]">
                             {p.brand_name}
@@ -476,12 +472,12 @@ export default function AdminProducts() {
                       <div className="text-sm">{category ?? "—"}</div>
                       {family && <div className="text-xs text-muted-foreground">{family}</div>}
                     </TableCell>
-                    <TableCell className="text-sm">{p.material_name ?? "—"}</TableCell>
+                    <TableCell className="text-sm">{p.material_id?localizedName(materials.find(m=>m.id===p.material_id)??{name:p.material_name??"—"},language):"—"}</TableCell>
                     <TableCell>
                       <Model3DBadge state={p.model_3d} />
                     </TableCell>
                     <TableCell>
-                      <StatusBadge status={p.status} isPublic={p.is_public} />
+                      <StatusBadge status={p.status} isPublic={!p.brand_id&&p.is_public} />
                     </TableCell>
                   </TableRow>
                 );
