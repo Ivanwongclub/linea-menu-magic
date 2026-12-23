@@ -193,11 +193,10 @@ export default function ProductDetail() {
   // `name` is the English base; the zh columns carry the translations.
   const displayName = product ? localizedName(product, language) : '';
 
-  /* The gallery is the database, and nothing else. A product with no
-     images renders a deliberate empty state inside ProductGallery, never a
-     photograph belonging to another product. */
   const galleryImages = useMemo<ProductImage[]>(
-    () => [...(product?.images ?? [])].sort((a, b) => a.sort_order - b.sort_order),
+    () => !product?.images?.length && product?.thumbnail_url
+      ? [{id: product.id, url: product.thumbnail_url, sort_order: 0, is_primary: true}]
+      : [...(product?.images ?? [])].sort((a, b) => a.sort_order - b.sort_order),
     [product],
   );
 

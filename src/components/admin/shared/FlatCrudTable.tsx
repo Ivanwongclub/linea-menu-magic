@@ -332,7 +332,7 @@ export function FlatCrudTable<T extends TaxonomyTableName>({
         )}
         <TableCell>
           <div className="text-sm text-foreground">{primary}</div>
-          {secondary && <div className="text-xs text-muted-foreground">{secondary}</div>}
+          {language === "en" && secondary && <div className="text-xs text-muted-foreground">{secondary}</div>}
         </TableCell>
         {renderExtraCell && <TableCell>{renderExtraCell(row)}</TableCell>}
         <TableCell>

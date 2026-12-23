@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { resizeImage } from "@/features/images/resizeImage";
-import { removeFromBucket, storagePathFromPublicUrl, uploadToBucket } from "@/features/images/storage";
+import { removeFromBucket, storagePathFromPublicUrl } from "@/features/images/storage";
 
 export type ProductImageRow = Database["public"]["Tables"]["product_images"]["Row"];
 
@@ -51,7 +51,12 @@ export function useProductImages(productId: string) {
         try {
           const resized = await resizeImage(file);
           const path = `images/${productId}/${Date.now()}-${index}.${resized.ext}`;
-          const url = await uploadToBucket(path, resized.blob, resized.contentType);
+          const bucket = supabase.storage.from("catalogue-photos");
+          const { error: uploadError } = await bucket.upload(path, resized.blob, {
+            contentType: resized.contentType, cacheControl: "0",
+          });
+          if (uploadError) throw uploadError;
+          const url = "catalogue-photo:" + path;
           // No `id` key on the insert row — the default must apply.
           const { error } = await supabase.from("product_images").insert({
             product_id: productId,
@@ -60,7 +65,7 @@ export function useProductImages(productId: string) {
             is_primary: index === 0,
             alt_text: defaultAltText(productName, index),
           });
-          if (error) throw error;
+          if (error) { await bucket.remove([path]); throw error; }
           outcomes.push({ name: file.name, ok: true });
           index += 1;
         } catch (err) {
@@ -99,9 +104,10 @@ export function useProductImages(productId: string) {
    */
   const remove = useMutation({
     mutationFn: async (row: ProductImageRow): Promise<{ fileWasGone: boolean }> => {
-      const path = storagePathFromPublicUrl(row.url);
+      const privatePhoto = row.url.startsWith("catalogue-photo:");
+      const path = privatePhoto ? row.url.slice("catalogue-photo:".length) : storagePathFromPublicUrl(row.url);
       let fileWasGone = false;
-      if (path) fileWasGone = !(await removeFromBucket(path));
+      if (path) fileWasGone = !(await removeFromBucket(path, privatePhoto ? "catalogue-photos" : undefined));
       const { error } = await supabase.from("product_images").delete().eq("id", row.id);
       if (error) throw error;
       // If the deleted row was primary, promote the first remaining image.

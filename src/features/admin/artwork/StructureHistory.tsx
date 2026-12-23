@@ -1,3 +1,4 @@
+import { useArtworkText } from "@/features/admin/artwork/useArtworkText";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,7 @@ export function StructureHistory({
 }) {
   const [open, show] = useState(false),
     [page, setPage] = useState(0);
-  const t = (zh: string, english: string) => (en ? english : zh);
+  const t = useArtworkText(en);
   const { data, isError, isLoading } = useQuery({
     queryKey: ["structure-history", modelKey, revision, page],
     enabled: open,
@@ -48,12 +49,12 @@ export function StructureHistory({
           show(true);
         }}
       >
-        {t("版本記錄", "History")}
+        {t("版本記錄", "History", "版本记录")}
       </Button>
       <Dialog open={open} onOpenChange={show}>
         <DialogContent className="max-h-[88vh] overflow-auto">
           <DialogTitle>
-            {t("版本記錄", "History")} · v{revision}
+            {t("版本記錄", "History", "版本记录")} · v{revision}
           </DialogTitle>
           <DialogDescription>
             {t(
@@ -64,9 +65,9 @@ export function StructureHistory({
           {isLoading
             ? "…"
             : isError
-              ? t("未能讀取記錄", "Cannot load history")
+              ? t("未能讀取記錄", "Cannot load history", "未能读取记录")
               : !data?.length
-                ? t("暫無舊版本", "No previous versions")
+                ? t("暫無舊版本", "No previous versions", "暂无旧版本")
                 : data.slice(0, 5).map((row) => {
                     const groups = row.groups;
                     const valid = row.part_count === parts && (groups === null || validLayout(groups, parts));
@@ -86,17 +87,17 @@ export function StructureHistory({
                               }
                             }}
                           >
-                            {t("還原至草稿", "Restore draft")}
+                            {t("還原至草稿", "Restore draft", "还原至草稿")}
                           </Button>
                         </div>
                         {!valid
                           ? t("版本不相容", "Incompatible")
                           : groups === null
-                            ? t("自動", "Automatic")
+                            ? t("自動", "Automatic", "自动")
                             : validLayout(groups, parts) && (
                                 <details>
                                   <summary className="cursor-pointer">
-                                    {groups.length} {t("組", "groups")} · {groups[0].name}
+                                    {groups.length} {t("組", "groups", "组")} · {groups[0].name}
                                   </summary>
                                   <ul className="max-h-40 overflow-auto">
                                     {groups.map((g) => (
@@ -112,10 +113,10 @@ export function StructureHistory({
                   })}
           <div className="flex justify-between">
             <button disabled={!page || isLoading} onClick={() => setPage(page - 1)}>
-              ← {t("較新", "Newer")}
+              ← {t("較新", "Newer", "较新")}
             </button>
             <button disabled={!data || data.length <= 5} onClick={() => setPage(page + 1)}>
-              {t("較舊", "Older")} →
+              {t("較舊", "Older", "较旧")} →
             </button>
           </div>
         </DialogContent>

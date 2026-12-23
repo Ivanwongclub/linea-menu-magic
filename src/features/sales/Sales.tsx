@@ -310,7 +310,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                   </label>
                 )}
               </div>
-              {staff && <div className="text-xs text-stone-500">Earliest follow-up first · Hong Kong time</div>}
+              {staff && <div className="text-xs text-stone-500">{tr("Earliest follow-up first · Hong Kong time","按跟進日期排序 · 香港時間","按跟进日期排序 · 香港时间")}</div>}
               <div className="border divide-y max-h-96 lg:max-h-[65vh] overflow-auto">
                 {rows.map((t) => (
                   <button

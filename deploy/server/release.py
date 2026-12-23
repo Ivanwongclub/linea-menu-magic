@@ -134,7 +134,7 @@ class Site:
         if self.staged.exists():
             check_display(self.staged,self.digest)
         else:
-            require(hashlib.sha256(fetch(self.url+'/display/index.json')).hexdigest() == self.digest,
+            require(output('docker','exec',self.web,'sha256sum','/usr/share/nginx/html/display/index.json').split()[0] == self.digest,
                     'Run bash migrate-artwork.sh first')
         require(shutil.disk_usage(self.home).free > 4*1024**3, 'Insufficient build space')
         require(not self.compose.is_symlink(), 'Use regular compose.yaml')
@@ -231,8 +231,8 @@ class Site:
         require(self.current()==expected,'Running image mismatch')
         require(fetch(self.url+'/healthz').strip()==b'ok','Frontend health failed')
         if expected['worker'] or not self.staged.exists():
-            index = fetch(self.url+'/display/index.json')
-            require(hashlib.sha256(index).hexdigest()==self.digest,'Display changed')
+            index = output('docker','exec',self.web,'sha256sum','/usr/share/nginx/html/display/index.json').split()[0]
+            require(index==self.digest,'Display changed')
         html = fetch(self.url+'/')
         require(hashlib.sha256(html).hexdigest()==output('docker','exec',self.web,'sha256sum',
                 '/usr/share/nginx/html/index.html').split()[0], 'Origin mismatch')

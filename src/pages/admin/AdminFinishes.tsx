@@ -152,7 +152,7 @@ export default function AdminFinishes() {
                   <TableHead className="w-12" />
                   <TableHead>{t("admin.finishes.col.code")}</TableHead>
                   <TableHead>{t("admin.finishes.col.name")}</TableHead>
-                  <TableHead>{t("admin.finishes.col.factory")}</TableHead>
+                  {language === "en" && <TableHead>{t("admin.finishes.col.factory")}</TableHead>}
                   <TableHead>{t("admin.finishes.col.status")}</TableHead>
                   <TableHead className="w-16">{t("admin.finishes.col.public")}</TableHead>
                   <TableHead className="w-14 text-right">{t("admin.finishes.col.sort")}</TableHead>
@@ -191,7 +191,7 @@ export default function AdminFinishes() {
                         </TableCell>
                         <TableCell className="font-mono text-xs">{f.cyc_code ?? <span className="italic text-muted-foreground">{t("admin.finish.noCode")}</span>}</TableCell>
                         <TableCell className="text-sm">{localizedFinishName(f, language)}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{f.factory_name_en}</TableCell>
+                        {language === "en" && <TableCell className="text-xs text-muted-foreground">{f.factory_name_en}</TableCell>}
                         <TableCell>
                           <Badge variant={f.status === "active" ? "outline" : "secondary"} className="text-[10px]">
                             {t(f.status === "active" ? "admin.finishes.status.active" : "admin.finishes.status.discontinued")}

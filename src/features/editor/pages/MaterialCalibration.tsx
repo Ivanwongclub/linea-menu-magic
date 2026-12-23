@@ -1,3 +1,4 @@
+import { calibrationLabel } from "./calibrationLabels";
 import {useI18n} from "@/features/i18n/I18nProvider";
 import { SurfaceImage } from "@/features/editor/components/SurfaceImage";
 import { useQuery } from "@tanstack/react-query";
@@ -97,6 +98,7 @@ export default function MaterialCalibration() {
   const [couponSize, setCouponSize] = useState(30);
   const [cylinderDiameter, setCylinderDiameter] = useState(30);
   const {language:uiLanguage}=useI18n();
+  const local = (text: string) => calibrationLabel(text, uiLanguage);
   const label=(en:string,tw:string,cn=tw)=>uiLanguage==="en"?en:uiLanguage==="zh-Hans"?cn:tw;
   const params = new URLSearchParams(window.location.search);
   const requestedArtwork = "#" + (params.get("artwork") ?? "073");
@@ -192,7 +194,7 @@ export default function MaterialCalibration() {
   const designControl = (key: "tone" | "roughness" | "anisotropy" | "groovePitch" | "grooveDepth" | "oxideCoverage" | "patinaSpread" | "grainStrength" | "microRoughness" | "pearlAmount", label: string) => {
     if (!supportsCalibrationParameter(key, mapping) || !isParameterActive(key, controlRecipe)) return null;
     const { min, max, step } = MATERIAL_PARAMETERS[key];
-    return <NumberControl label={label} min={min} max={max} step={step} value={controlRecipe[key] ?? 0}
+    return <NumberControl label={local(label)} min={min} max={max} step={step} value={controlRecipe[key] ?? 0}
       onValue={(value, transaction) => setParameter(key, value, transaction, key === "tone")} />;
   };
   const unsupportedStoredPlanarBrush = controlRecipe.brushMode === "off" && recipe.brushMode !== "off";
@@ -600,13 +602,13 @@ export default function MaterialCalibration() {
   const acrossY = Math.cos(angle);
   const grooveOffset = acrossX * recipe.brushOrigin[0] + acrossY * recipe.brushOrigin[1];
   const options = <>
-    {selectedCode === COPPER_CODE && <option value="legacy">{RENDERER_LABELS.legacy}</option>}
-    <option value="shared">{RENDERER_LABELS.shared}</option>
-    {shape === "coupon" && selectedCode === COPPER_CODE && <option value="editor">{RENDERER_LABELS.editor}</option>}
+    {selectedCode === COPPER_CODE && <option value="legacy">{local(RENDERER_LABELS.legacy)}</option>}
+    <option value="shared">{local(RENDERER_LABELS.shared)}</option>
+    {shape === "coupon" && selectedCode === COPPER_CODE && <option value="editor">{local(RENDERER_LABELS.editor)}</option>}
   </>;
   const sampleNumber = (code: string) => String(finishNames.indexOf(code)+1).padStart(2,"0");
   const previewNumber = selectedWinc ? sampleNumber(selectedWinc.id) : "07";
-  const matches = WINC_FINISHES.filter(f => `${f.id} ${f.name}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const matches = WINC_FINISHES.filter(f => `${f.id} ${local(f.name)}`.toLowerCase().includes(query.trim().toLowerCase()));
   const swatches = useLabSwatches(selectedCode, collection,
     JSON.stringify([shape, sizeMm, shape === "product" && selectedProduct?.id, lighting, lightAngle, lightElevation,
       lightIntensity, environmentStrength, exposure, camera, rendererB, recipe.smoothingAngle]));
@@ -627,13 +629,13 @@ export default function MaterialCalibration() {
         data-cyc-code={assignment.kind === "standard" ? assignment.cycCode : undefined}
         data-source-code={assignment.kind === "custom" ? assignment.sourceFinishCode : undefined}
         data-winc-id={selectedWinc?.id}>
-        {selectedWinc ? `WINC recipe · ${selected.name}` : assignment.kind === "standard" ? `${selected.code} · ${selected.name}` : "Custom calibration · source: " + selected.name}
+        {selectedWinc ? label("WINC recipe","配方","配方")+" · "+local(selected.name) : assignment.kind === "standard" ? `${selected.code} · ${selected.name}` : "Custom calibration · source: " + selected.name}
       </p>
       <span className="fl-status" data-testid="calibration-profile-status" role="status">
         {profileSaveError || <><Check size={15} aria-hidden="true"/> {label("Autosave · this browser","自動儲存於此瀏覽器","自动保存于此浏览器")}</>}
       </span>
     </header>
-    {focusPreview && <button className="fl-focus-exit" type="button" data-testid="focus-preview-exit" onClick={toggleFocusPreview}>Exit focus · Esc</button>}
+    {focusPreview && <button className="fl-focus-exit" type="button" data-testid="focus-preview-exit" onClick={toggleFocusPreview}>{local("Exit focus · Esc")}</button>}
     <div className="fl-workspace">
       <aside className="fl-library" aria-label="Finish library">
         <h2>{label("Finishes","表面處理","表面处理")} <span>{matches.length} {label("profiles","款")}</span></h2>
@@ -649,14 +651,14 @@ export default function MaterialCalibration() {
               {swatches.images[f.id]
                 ? <img className="fl-swatch" alt="" src={swatches.images[f.id]} />
                 : <SurfaceImage className="fl-swatch" id={selectedProduct && artwork && shape==="product" ? selectedProduct.item_code.slice(1) : ""} code={sampleNumber(f.id)} />}
-              <span title={f.hex}><strong>{f.name}</strong><small>{status(f.id)}</small></span>
+              <span title={f.hex}><strong>{local(f.name)}</strong><small>{local(status(f.id))}</small></span>
               {f.id === selectedCode && <Check size={15} aria-hidden="true" />}
             </button>)}
         </div>
         <div className="fl-profiles">
           <div className="fl-pack-actions">
             <button type="button" onClick={() => document.getElementById("lab-import")?.click()}>{label("Import","匯入","导入")}</button>
-            <button type="button" onClick={exportSet}>Export 10</button>
+            <button type="button" onClick={exportSet}>{local("Export 10")}</button>
           </div>
           <input id="lab-import" hidden type="file" aria-label="Open review profiles" accept=".json" onChange={async event => {
             const file = event.currentTarget.files?.[0];
@@ -694,30 +696,30 @@ export default function MaterialCalibration() {
               <option value="balanced">{label("Neutral studio","中性燈光","中性灯光")}</option><option value="studio">{label("Classic studio","經典燈光","经典灯光")}</option><option value="direction">{label("Studio + directional light","攝影棚及定向光","摄影棚及定向光")}</option><option value="inspection">{label("Directional inspection","定向光檢查","定向光检查")}</option>
             </select>
           </label>
-          <label className="fl-choice"><Box size={15} aria-hidden="true"/><span className="sr-only">Preview geometry</span>
-            <select aria-label="Preview geometry" className={FIELD_CLASS} value={shape}
+          <label className="fl-choice"><Box size={15} aria-hidden="true"/><span className="sr-only">{local("Preview geometry")}</span>
+            <select aria-label={local("Preview geometry")} className={FIELD_CLASS} value={shape}
               onChange={(event) => setShape(event.target.value as PreviewGeometry)}>
-              {Object.entries(PREVIEW_GEOMETRIES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              {Object.entries(PREVIEW_GEOMETRIES).map(([key, label]) => <option key={key} value={key}>{local(label)}</option>)}
             </select>
           </label>
-          {shape === "coupon" && <label className="text-sm">Coupon width
-            <select aria-label="Coupon width" className={FIELD_CLASS} value={couponSize} onChange={(event) => setCouponSize(Number(event.target.value))}>
-              {[15, 30, 60].map((mm) => <option key={mm} value={mm}>{mm} mm</option>)}
+          {shape === "coupon" && <label className="text-sm">{local("Coupon width")}
+            <select aria-label={local("Coupon width")} className={FIELD_CLASS} value={couponSize} onChange={(event) => setCouponSize(Number(event.target.value))}>
+              {[15, 30, 60].map((mm) => <option key={mm} value={mm}>{mm} {label("mm","毫米","毫米")}</option>)}
             </select>
           </label>}
-          {shape === "cylinder" && <label className="text-sm">Cylinder diameter
-            <select aria-label="Cylinder diameter" className={FIELD_CLASS} value={cylinderDiameter} onChange={(event) => setCylinderDiameter(Number(event.target.value))}>
-              {[15, 30, 60].map((mm) => <option key={mm} value={mm}>{mm} mm</option>)}
+          {shape === "cylinder" && <label className="text-sm">{local("Cylinder diameter")}
+            <select aria-label={local("Cylinder diameter")} className={FIELD_CLASS} value={cylinderDiameter} onChange={(event) => setCylinderDiameter(Number(event.target.value))}>
+              {[15, 30, 60].map((mm) => <option key={mm} value={mm}>{mm} {label("mm","毫米","毫米")}</option>)}
             </select>
           </label>}
           {shape === "product" && <div className="grid min-w-[210px] gap-1">
-            <label className="text-sm"><span className="sr-only">Find artwork or product</span>
-              <input aria-label="Find artwork or product" className={FIELD_CLASS} value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder={label("Find artwork…","搜尋素材…","搜索素材…")} />
+            <label className="text-sm"><span className="sr-only">{local("Find artwork or product")}</span>
+              <input aria-label={local("Find artwork or product")} className={FIELD_CLASS} value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder={label("Find artwork…","搜尋素材…","搜索素材…")} />
             </label>
-            <label className="text-sm"><span className="sr-only">Product model</span>
-              <select aria-label="Product model" className={FIELD_CLASS} value={selectedProduct?.id ?? ""} onChange={event => setSelectedProductId(event.target.value)}>
+            <label className="text-sm"><span className="sr-only">{local("Product model")}</span>
+              <select aria-label={local("Product model")} className={FIELD_CLASS} value={selectedProduct?.id ?? ""} onChange={event => setSelectedProductId(event.target.value)}>
                 <option value="">{label("Default artwork","預設素材","默认素材")}</option>
-                {matchingProducts.map(item => <option key={item.id} value={item.id}>{item.id.startsWith("display:") ? item.item_code+" · "+item.name.split(" · ")[0] : item.name+" · "+item.item_code}</option>)}
+                {matchingProducts.map(item => <option key={item.id} value={item.id}>{item.id.startsWith("display:") ? item.item_code+" · "+(uiLanguage==="en" ? item.name.split(" · ")[0] : item.name.split(" · ")[0].split(" ")[0]) : item.name+" · "+item.item_code}</option>)}
               </select>
             </label>
             {productCatalog.hasNextPage && <button type="button" className={FIELD_CLASS} disabled={productCatalog.isFetchingNextPage} onClick={() => void productCatalog.fetchNextPage()}>
@@ -726,16 +728,16 @@ export default function MaterialCalibration() {
             {selectedProduct && !artwork && <p className="text-xs text-muted-foreground" data-testid="product-scale-status">{selectedProduct.model_scale_status === "confirmed" && selectedProduct.model_scale_factor ? "Confirmed scale" : "Scale not confirmed"} · preview uses the stored physical-size transform only after confirmation.</p>}
             {!productCatalog.isLoading && !matchingProducts.length && <p className="text-xs text-muted-foreground">{productCatalog.hasNextPage ? "No loaded products match this search yet. Load the next page to search further." : "No public products with stored models match this search."}</p>}
             {selectedProduct && product.error && <p className="text-xs text-amber-300" role="status">{product.error}</p>}
-            {selectedProduct && product.sample && <p className="text-xs text-muted-foreground" data-testid="calibration-product-loaded">{artwork ? "Preview" : "Extent"} · {product.sample.sizeMm.toFixed(2)} mm</p>}
+            {selectedProduct && product.sample && <p className="text-xs text-muted-foreground" data-testid="calibration-product-loaded">{artwork ? local("Preview") : local("Extent")} · {product.sample.sizeMm.toFixed(2)} {label("mm","毫米","毫米")}</p>}
           </div>}
         </div>
-        {shape==="product" && artwork && <label className="fl-smooth">Surface smoothing
-          <select aria-label="Surface smoothing" value={recipe.smoothingAngle ?? originalAngle} onChange={e=>setParameter("smoothingAngle",Number(e.target.value))}>
-            {[0,10,15,20,25,30,35,40,45].map(n=><option key={n} value={n}>{n?n+"°":"Off"}</option>)}
+        {shape==="product" && artwork && <label className="fl-smooth">{local("Surface smoothing")}
+          <select aria-label={local("Surface smoothing")} value={recipe.smoothingAngle ?? originalAngle} onChange={e=>setParameter("smoothingAngle",Number(e.target.value))}>
+            {[0,10,15,20,25,30,35,40,45].map(n=><option key={n} value={n}>{n?n+"°":local("Off")}</option>)}
           </select>
         </label>}
         <details className="fl-setup">
-          <summary><SlidersHorizontal size={14} aria-hidden="true"/> Light &amp; camera <ChevronDown size={14} aria-hidden="true"/></summary>
+          <summary><SlidersHorizontal size={14} aria-hidden="true"/> {local("Light & camera")} <ChevronDown size={14} aria-hidden="true"/></summary>
           <div className="fl-settings">
           <NumberControl label="Environment reflection strength" value={environmentStrength} min={0} max={2} step={0.05} onValue={setEnvironmentStrength} />
           <NumberControl label="Exposure" value={exposure} min={0.25} max={2} step={0.01} onValue={setExposure} />
@@ -760,10 +762,10 @@ export default function MaterialCalibration() {
         </div>}
         <div className="fl-presets" role="group" aria-label="Designer lighting">
           <Sun size={15}/>
-          <button aria-pressed={lighting==="balanced"} onClick={resetInspectionConditions}>Neutral</button>
-          <button aria-pressed={lighting==="direction" && lightAngle===45} onClick={() => preset("direction", 45, 68, 180, 0.88)}>Softbox</button>
-          <button aria-pressed={lighting==="inspection" && lightAngle===165} onClick={() => preset("inspection", 165, 19, 560, 0.8)}>Raking light</button>
-          <button aria-pressed={lighting==="direction" && lightAngle===320} onClick={() => preset("direction", 320, 42, 290, 1)}>Edge light</button>
+          <button aria-pressed={lighting==="balanced"} onClick={resetInspectionConditions}>{local("Neutral")}</button>
+          <button aria-pressed={lighting==="direction" && lightAngle===45} onClick={() => preset("direction", 45, 68, 180, 0.88)}>{local("Softbox")}</button>
+          <button aria-pressed={lighting==="inspection" && lightAngle===165} onClick={() => preset("inspection", 165, 19, 560, 0.8)}>{local("Raking light")}</button>
+          <button aria-pressed={lighting==="direction" && lightAngle===320} onClick={() => preset("direction", 320, 42, 290, 1)}>{local("Edge light")}</button>
         </div>
         <div className="fl-view-actions">
           <button type="button" aria-pressed={reviewing} onClick={() => {
@@ -772,14 +774,14 @@ export default function MaterialCalibration() {
             setCompare(!reviewing);
             setShowReference(!reviewing);
             setThreeUp(!reviewing);
-          }}>Three views</button>
+          }}>{local("Three views")}</button>
           {reference && <button type="button" aria-pressed={showReference} onClick={()=>{setThreeUp(false);setShowReference(!showReference)}}>
-            <Images size={15} /> Reference
+            <Images size={15} /> {local("Reference")}
           </button>}
           {original && <button type="button" data-testid="lab-wipe" aria-pressed={splitView} onClick={() => {
             setThreeUp(false); setCompare(!splitView); setWipe(!splitView);
-          }}>{splitView ? "Exit split" : "Compare with G"}</button>}
-          <button type="button" aria-pressed={compare && !splitView && !reviewing} onClick={() => { setThreeUp(false); setWipe(false); setCompare(reviewing || !compare || splitView); }}><SplitSquareHorizontal size={15} aria-hidden="true"/>{compare && !splitView && !reviewing ? "Exit A/B" : "Compare A/B"}</button>
+          }}>{splitView ? local("Exit split") : local("Compare with G")}</button>}
+          <button type="button" aria-pressed={compare && !splitView && !reviewing} onClick={() => { setThreeUp(false); setWipe(false); setCompare(reviewing || !compare || splitView); }}><SplitSquareHorizontal size={15} aria-hidden="true"/>{compare && !splitView && !reviewing ? local("Exit A/B") : local("Compare A/B")}</button>
           <button type="button" data-testid="focus-preview-toggle" aria-pressed={focusPreview} onClick={toggleFocusPreview}><Focus size={15} aria-hidden="true"/> {label("Focus preview","專注預覽","专注预览")}</button>
           <button type="button" onClick={resetCamera}>{label("Reset camera","重設視角","重置视角")}</button>
           <button type="button" onClick={() => setCamera(cameraFromAngles(camera, 0, 0))}>{label("Front view","正面","正面")}</button>
@@ -787,31 +789,31 @@ export default function MaterialCalibration() {
         <div className={`fl-display-grid ${reviewing ? "fl-triple" : ""} ${reference && showReference ? "fl-has-reference" : ""}`} data-testid="calibration-display-grid">
           <div className={`fl-views ${splitView ? "fl-wipe" : compare ? "fl-compare" : ""}`}>
             {compare && <div className="fl-view" style={splitView ? { clipPath: `inset(0 ${100-divider}% 0 0)` } : undefined}>
-              <label className="block text-sm">{reviewing ? previousTitle : "View A"}
-                <select aria-label="View A" className={FIELD_CLASS} value={effectiveRendererA}
+              <label className="block text-sm">{reviewing ? previousTitle : local("View A")}
+                <select aria-label={local("View A")} className={FIELD_CLASS} value={effectiveRendererA}
                   disabled={viewARenderers.length === 1}
                   onChange={(e) => setRendererA(e.target.value as Renderer)}>
-                  {viewARenderers.map(renderer => <option key={renderer} value={renderer}>{RENDERER_LABELS[renderer]}</option>)}
+                  {viewARenderers.map(renderer => <option key={renderer} value={renderer}>{local(RENDERER_LABELS[renderer])}</option>)}
                 </select>
               </label>
               <CalibrationViewport {...viewportProps} side="A" renderer={splitView || reviewing ? "shared" : effectiveRendererA} recipe={reviewing && previous ? previous : splitView && original ? original : assignmentA.recipe} />
             </div>}
             <div className="fl-view">
-              <label className="block text-sm">{reviewing ? "Current" : "View B"}
-                <select aria-label="View B" className={FIELD_CLASS} value={effectiveRenderer(rendererB)}
+              <label className="block text-sm">{reviewing ? local("Current") : local("View B")}
+                <select aria-label={local("View B")} className={FIELD_CLASS} value={effectiveRenderer(rendererB)}
                   onChange={(e) => setRendererB(e.target.value as Renderer)}>{options}</select>
               </label>
               <CalibrationViewport {...viewportProps} swatches={{...swatches, active:selectedCode}} side="B" renderer={splitView || reviewing ? "shared" : effectiveRenderer(rendererB)} recipe={recipe} />
             </div>
             {splitView && <div className="fl-divider">
-              <span>Approved G</span><span>Current</span>
+              <span>{local("Approved G")}</span><span>{local("Current")}</span>
               <i style={{ left: divider + "%" }} />
               <input type="range" aria-label="Compare original and current" min={0} max={100} value={divider} onChange={e => setDivider(e.target.valueAsNumber)} />
             </div>}
           </div>
           {reference && showReference && <aside className="fl-reference-pane" data-testid="calibration-reference-pane">
             <div className="flex items-start justify-between gap-2">
-              <div><h3 className="text-sm font-semibold">Reference image</h3><p className="text-xs text-muted-foreground">{reference.label}</p></div>
+              <div><h3 className="text-sm font-semibold">{local("Reference image")}</h3><p className="text-xs text-muted-foreground">{reference.label}</p></div>
               <button type="button" aria-label="Remove reference image" onClick={() => {setThreeUp(false);removeReference()}}>{label("Remove","移除","移除")}</button>
             </div>
             <div className="fl-reference-image-wrap">
@@ -831,15 +833,15 @@ export default function MaterialCalibration() {
           </aside>}
         </div>
         <div className="fl-actions">
-          <button type="button" onClick={saveBaseline}>{baseline ? "Overwrite A baseline" : "Save A baseline"}</button>
+          <button type="button" onClick={saveBaseline}>{baseline ? local("Overwrite A baseline") : local("Save A baseline")}</button>
           <button type="button" disabled={!baseline} onClick={restoreBaseline}>{label("Restore A","還原基準","还原基准")}</button>
           <button type="button" disabled={!baseline} onClick={clearBaseline}>{label("Clear baseline","清除基準","清除基准")}</button>
-          <button type="button" aria-pressed={!!beforeMacro} onClick={toggleMacro}><ZoomIn size={15} aria-hidden="true"/>{beforeMacro ? "Exit Macro" : "Macro 8×"}</button>
+          <button type="button" aria-pressed={!!beforeMacro} onClick={toggleMacro}><ZoomIn size={15} aria-hidden="true"/>{beforeMacro ? local("Exit Macro") : local("Macro 8×")}</button>
         </div>
         <details className="fl-drawer">
-          <summary><Images size={16} aria-hidden="true"/> Reference images <span>Upload, link or choose a saved image</span><ChevronDown size={15} aria-hidden="true"/></summary>
+          <summary><Images size={16} aria-hidden="true"/> {local("Reference images")} <span>{local("Upload, link or choose a saved image")}</span><ChevronDown size={15} aria-hidden="true"/></summary>
         <section className="fl-reference-tools" aria-label="Reference image tools">
-          <div className="fl-reference-heading"><div><h3 className="text-sm font-semibold">Reference comparison</h3><p className="text-xs text-muted-foreground">Compare the preview with the image currently shown. The source note below follows that image.</p></div>
+          <div className="fl-reference-heading"><div><h3 className="text-sm font-semibold">{local("Reference comparison")}</h3><p className="text-xs text-muted-foreground">Compare the preview with the image currently shown. The source note below follows that image.</p></div>
             {curatedReference && <div className="flex flex-wrap items-center gap-2">{displayedReferenceSource && <a className="text-xs underline" href={displayedReferenceSource.sourceUrl} target="_blank" rel="noopener noreferrer" data-testid="curated-reference-link">{displayedReferenceSource.label}</a>}<button type="button" onClick={loadCuratedReference} data-testid="load-curated-reference">Load primary image</button>{activeReferenceSource && <button type="button" onClick={() => updateReferenceSource(activeReferenceSource.sourceUrl)}>Use as source page</button>}</div>}
           </div>
           <p className="text-xs text-muted-foreground" data-testid="active-reference-context">
@@ -877,7 +879,7 @@ export default function MaterialCalibration() {
         </section>
         </details>
         <details className="fl-drawer">
-          <summary>Recipe &amp; preview details <ChevronDown size={15} aria-hidden="true"/></summary>
+          <summary>{local("Recipe & preview details")} <ChevronDown size={15} aria-hidden="true"/></summary>
       <p className="mt-1 text-sm text-muted-foreground">{selectedWinc ? "WINC colour reference" : "Chart colour reference"} {selected.hex} (sRGB) · {recipe.conductorF0 ? `Conductor F0 [${recipe.conductorF0.join(", ")}] (linear RGB)` : "Dielectric material"} · {recipe.conductorF0 ? `WINC R/A/Ring/Grv/Age applied · metal F0 kept separate from HEX${selectedWinc && recipe.tone !== 0 ? ` · Lab tone ${recipe.tone.toFixed(2)}` : ""}${selectedWinc && recipe.baseColour.toUpperCase() !== "#FFFFFF" ? ` · Lab reflectance tint ${recipe.baseColour}` : ""}` : "Dielectric material inputs applied"} · {selectedWinc ? "browser profile autosaves" : `online visual-match review ${representative ? "pending" : "not yet calibrated"}`}</p>
       {selectedWinc && <p className="mt-1 text-xs text-muted-foreground" data-testid="winc-recipe-values">WINC values · R {selectedWinc.roughness.toFixed(2)} · A {selectedWinc.anisotropy.toFixed(2)} · Ring {selectedWinc.ringDegrees}° · Grv {selectedWinc.grooveStrength.toFixed(2)} · Age {selectedWinc.age.toFixed(2)}. Ring remains unchanged and sets the linear brush direction. Select Radial lines in the Lab controls for center-out brushing on products and planar previews. Grv is normalized to 0–0.1 mm peak-to-valley depth; Age controls procedural patina coverage.</p>}
         <p className="text-sm text-muted-foreground">
@@ -909,12 +911,12 @@ export default function MaterialCalibration() {
         </div>
         {controlMode === "design" ? <div key={selectedCode} className="fl-design" data-testid="design-controls">
           <section>
-            <h3>Light &amp; reflection</h3>
+            <h3>{local("Light & reflection")}</h3>
             {designControl("tone", "Brightness")}
             {designControl("roughness", "Roughness")}
             {shape === "product" && <NumberControl label={label("Recess shadow","凹位陰影","凹位阴影")} min={0} max={1} step={0.01}
               value={recipe.recessShadow ?? 0} onValue={(value, transaction) => setParameter("recessShadow", value, transaction)} />}
-            {designControl("anisotropy", radial ? "Radial reflection" : "Directional reflection")}
+            {designControl("anisotropy", radial ? local("Radial reflection") : local("Directional reflection"))}
             {(recipe.pearlAmount ?? 0) > 0 && designControl("pearlAmount", "Pearl intensity")}
           </section>
           {supportsCalibrationParameter("oxideCoverage", mapping) && <section className={(original?.oxideCoverage ?? 0) > 0 ? "" : "order-last"}>
@@ -930,7 +932,7 @@ export default function MaterialCalibration() {
             {controlRecipe.oxideCoverage > 0 && <CalibrationColourControl label={label("Oxide colour","氧化顏色","氧化颜色")} inputLabel={label("Oxide colour","氧化顏色","氧化颜色")} value={recipe.secondaryColour} onChange={value => setParameter("secondaryColour", value)} />}
           </section>}
           <section>
-            <h3>{radial ? "Radial brushing" : controlRecipe.brushMode === "linear" ? "Linear brushing" : "Texture"}</h3>
+            <h3>{radial ? local("Radial brushing") : controlRecipe.brushMode === "linear" ? local("Linear brushing") : local("Texture")}</h3>
           {controlRecipe.oxideCoverage > 0 && (mapping === "planar" || mapping === "radial" || mapping === "cylinder") && <label className="block text-sm">Oxidation look
             <select aria-label="Oxidation look" className={FIELD_CLASS} value={calibrationOxidationLookFor(recipe)} onChange={event => setOxidationLook(event.target.value as CalibrationOxidationLook)}>
               {calibrationOxidationLookFor(recipe) === "custom" && <option value="custom" disabled>{label("Custom settings","自訂設定","自定义设置")}</option>}
@@ -938,8 +940,8 @@ export default function MaterialCalibration() {
             </select>
             <span className="mt-1 block text-xs text-muted-foreground">Connected patina is experimental. Adjust patterns in Advanced.</span>
           </label>}
-          {(mapping === "planar" || mapping === "radial" || mapping === "cylinder" || mapping === "volume") && <label className="block text-sm">Brushing
-            <select aria-label="Brushing" className={FIELD_CLASS} value={controlRecipe.brushMode} onChange={(e) => setParameter("brushMode", e.target.value as MaterialRecipe["brushMode"])}>
+          {(mapping === "planar" || mapping === "radial" || mapping === "cylinder" || mapping === "volume") && <label className="block text-sm">{local("Brushing")}
+            <select aria-label={local("Brushing")} className={FIELD_CLASS} value={controlRecipe.brushMode} onChange={(e) => setParameter("brushMode", e.target.value as MaterialRecipe["brushMode"])}>
               <option value="off">{label("Off","關閉","关闭")}</option><option value="linear">{label("Linear","直紋","直纹")}</option>{mapping==="volume" && <option value="radial">{label("Radial lines","放射紋","放射纹")}</option>}{(mapping === "planar" || mapping === "radial") && <><option value="circular">{label("Concentric circular","同心圓紋","同心圆纹")}</option><option value="radial">{label("Radial lines","放射紋","放射纹")}</option></>}
             </select>
           </label>}
@@ -962,53 +964,53 @@ export default function MaterialCalibration() {
                 ["darker", "Slightly darker tone", toneChoices.darker],
               ] as const).map(([key, label, tone]) => <button key={key} type="button" aria-label={label} aria-pressed={recipe.tone === tone} title={`${label} · ${calibrationTonePreviewHex(recipe.baseColour, recipe.conductorF0, tone)}`} className="flex min-w-0 items-center justify-center gap-1.5 rounded border border-input px-1.5 py-1.5 text-xs aria-pressed:border-primary" onClick={() => setParameter("tone", tone)}>
                 <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/20" style={{ backgroundColor: calibrationTonePreviewHex(recipe.baseColour, recipe.conductorF0, tone) }} />
-                <span>{key === "standard" ? "Standard" : key === "lighter" ? "Lighter" : "Darker"}</span>
+                <span>{key === "standard" ? local("Standard") : key === "lighter" ? local("Lighter") : local("Darker")}</span>
               </button>)}
             </div>
-            <p className="text-xs text-muted-foreground">Advanced tone edits set the standard for this finish.</p>
+            <p className="text-xs text-muted-foreground">{local("Advanced tone edits set the standard for this finish.")}</p>
           </div>
             </details>
-            <CalibrationColourControl label={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
+            <CalibrationColourControl label={recipe.conductorF0 ? local("Reflectance tint") : local("Base colour")} inputLabel={recipe.conductorF0 ? local("Reflectance tint") : local("Base colour")} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
           </section>
         </div> : <>
           <div className="grid grid-cols-2 gap-2">
-            <CalibrationColourControl label={recipe.conductorF0 ? "F0 tint · changes metal reflectance" : "Base colour"} inputLabel={recipe.conductorF0 ? "Reflectance tint" : "Base colour"} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
+            <CalibrationColourControl label={recipe.conductorF0 ? "F0 tint · changes metal reflectance" : local("Base colour")} inputLabel={recipe.conductorF0 ? local("Reflectance tint") : local("Base colour")} value={recipe.baseColour} onChange={value => setParameter("baseColour", value)} />
             {controlRecipe.oxideCoverage > 0 && <CalibrationColourControl label={label("Oxide colour","氧化顏色","氧化颜色")} inputLabel={label("Oxide colour","氧化顏色","氧化颜色")} value={recipe.secondaryColour} onChange={value => setParameter("secondaryColour", value)} />}
           </div>
           {mapping === "planar" || mapping === "radial" || mapping === "cylinder" ? <>
-            <label className="block text-sm">Brush mode
+            <label className="block text-sm">{local("Brush mode")}
               <select aria-label="Brush mode" className={FIELD_CLASS} value={controlRecipe.brushMode} onChange={(e) => setParameter("brushMode", e.target.value as MaterialRecipe["brushMode"])}>
                 <option value="off">{label("Off","關閉","关闭")}</option><option value="linear">{label("Linear","直紋","直纹")}</option>{(mapping === "planar" || mapping === "radial") && <><option value="circular">{label("Concentric circular","同心圓紋","同心圆纹")}</option><option value="radial">{label("Radial lines","放射紋","放射纹")}</option></>}
               </select>
             </label>
-            {unsupportedStoredPlanarBrush && <p className="text-xs text-muted-foreground">This geometry supports product-local linear brushing only. Its saved planar brush mode is preserved but rendered as off here.</p>}
+            {unsupportedStoredPlanarBrush && <p className="text-xs text-muted-foreground">{label("This geometry supports product-local linear brushing only. Its saved planar brush mode is preserved but rendered as off here.","此模型僅支援沿部件方向的直紋拉絲。","此模型仅支援沿部件方向的直纹拉丝。")}</p>}
           </> : <>
-            <label className="block text-sm">Brush mode
+            <label className="block text-sm">{local("Brush mode")}
               <select aria-label="Brush mode" className={FIELD_CLASS} value={controlRecipe.brushMode} onChange={(e) => setParameter("brushMode", e.target.value as MaterialRecipe["brushMode"])}>
                 <option value="off">{label("Off","關閉","关闭")}</option><option value="linear">{label("Linear","直紋","直纹")}</option><option value="radial">{label("Radial lines","放射紋","放射纹")}</option>
               </select>
             </label>
-            <p className="text-xs text-muted-foreground">Radial highlights follow the local surface and viewing angle. Use the origin controls to move the centre.</p>
+            <p className="text-xs text-muted-foreground">{label("Radial highlights follow the local surface and viewing angle. Use the origin controls to move the centre.","放射反光會隨表面及視角改變，調整起點可移動放射中心。","放射反光会随表面及视角改变，调整起点可移动放射中心。")}</p>
           </>}
-          {controlRecipe.oxideCoverage > 0 && (mapping === "planar" || mapping === "radial" || mapping === "cylinder") && <label className="block text-sm">Patina distribution
+          {controlRecipe.oxideCoverage > 0 && (mapping === "planar" || mapping === "radial" || mapping === "cylinder") && <label className="block text-sm">{local("Patina distribution")}
             <select aria-label="Patina distribution" className={FIELD_CLASS} value={recipe.patinaMask} onChange={(e) => setParameter("patinaMask", e.target.value as MaterialRecipe["patinaMask"])}>
               <option value="uniform">{label("Patch field","斑駁分布","斑驳分布")}</option><option value="edge">{label("Edge and patch field","邊緣及斑駁分布","边缘及斑驳分布")}</option>
             </select>
           </label>}
-          {supportsCalibrationParameter("oxideCoverage", mapping) && controlRecipe.oxideCoverage > 0 && <label className="block text-sm">Oxidation blend
+          {supportsCalibrationParameter("oxideCoverage", mapping) && controlRecipe.oxideCoverage > 0 && <label className="block text-sm">{local("Oxidation blend")}
             <select aria-label="Oxidation blend" className={FIELD_CLASS} value={recipe.patinaMode} onChange={(e) => setParameter("patinaMode", e.target.value as MaterialRecipe["patinaMode"])}>
               <option value="linearBlend">{label("Continuous blend","連續混合","连续混合")}</option><option value="softCoverage">{label("Patch coverage","斑駁覆蓋","斑驳覆盖")}</option>
             </select>
-            <span className="mt-1 block text-xs text-muted-foreground">Changes how the shared renderer blends oxidation across the surface.</span>
+            <span className="mt-1 block text-xs text-muted-foreground">{label("Changes how the shared renderer blends oxidation across the surface.","調整表面氧化效果的混合方式。","调整表面氧化效果的混合方式。")}</span>
           </label>}
-          {controlRecipe.oxideCoverage > 0 && mapping === "volume" && <p className="text-xs text-muted-foreground">Curved surfaces use seamless patch oxidation; edge-only masks are not available here.</p>}
+          {controlRecipe.oxideCoverage > 0 && mapping === "volume" && <p className="text-xs text-muted-foreground">{label("Curved surfaces use seamless patch oxidation; edge-only masks are not available here.","曲面採用連續斑駁效果，無法單獨指定邊緣。","曲面采用连续斑驳效果，无法单独指定边缘。")}</p>}
           {(["brushOrigin", "oxideOrigin"] as const).map((key) => {
             const show = key === "oxideOrigin" ? controlRecipe.oxideCoverage > 0
               : (mapping === "planar" || mapping === "radial" || mapping === "volume") && (controlRecipe.brushMode === "circular" || recipe.brushMode === "radial") && (recipe.grooveDepth > 0 || recipe.anisotropy > 0);
             if (!show) return null;
             return <div key={key} className="grid grid-cols-2 gap-2">
               {(["X", "Y"] as const).map((axis, index) => <NumberControl key={axis}
-                label={`${key === "brushOrigin" ? "Brush" : "Oxide"} ${axis} (mm)`}
+                label={uiLanguage==="en" ? `${key === "brushOrigin" ? "Brush" : "Oxide"} ${axis} (mm)` : (key==="brushOrigin"?label("","拉絲","拉丝"):"氧化")+(axis==="X"?"水平":"垂直")+"（毫米）"}
                 min={-1000} max={1000} step={0.1} value={recipe[key][index]} onValue={(next, transaction) => {
                     const result = originComponent.safeParse(next);
                     if (!result.success) return;
@@ -1019,7 +1021,7 @@ export default function MaterialCalibration() {
             </div>;
           })}
           {controlRecipe.brushMode === "linear" && controlRecipe.grooveDepth > 0 && <NumberControl
-            label="Groove offset (mm)" value={Math.round(grooveOffset * 1000) / 1000} min={-1000} max={1000} step={0.1}
+            label={label("Groove offset (mm)","凹槽偏移（毫米）","凹槽偏移（毫米）")} value={Math.round(grooveOffset * 1000) / 1000} min={-1000} max={1000} step={0.1}
             onValue={(value, transaction) => setParameter("brushOrigin", [acrossX * value, acrossY * value], transaction)} />}
           {shape === "product" && recipe.oxideCoverage > 0 && <details className="fl-group" open>
             <summary className="cursor-pointer text-sm font-semibold">{label("Product relief","產品凹凸","产品凹凸")}</summary>
@@ -1034,9 +1036,9 @@ export default function MaterialCalibration() {
           {([ ["Colour and reflection", ["tone", "metalness", "roughness", "anisotropy", "ior"]], ["Surface brushing", ["brushAngle", "groovePitch", "grooveDepth"]], ["Microtexture", ["grainSize", "grainStrength", "microRoughness"]], ["Oxidation and ageing", ["oxideCoverage", "patinaSpread", "patinaDetail", "patinaMorphology", "patinaMorphologyScale", "patinaBoundarySoftness", "patinaBoundaryRoughness", "patinaMaterialBlend", "patinaRoughness", "patinaReflectanceRetention", "patinaPatchContribution", "patinaEdgeWidthMm", "patinaPatternStrength"]], ["Coating", ["clearcoat", "coatRoughness", "pearlAmount", "pearlIor", "pearlThickness"]], ["Procedural seed", ["seed"]] ] as [string, NumericParameter[]][]).map(([title, keys]) => {
             const active = NUMBER_KEYS.filter((key) => keys.includes(key) && supportsCalibrationParameter(key, mapping) && isParameterActive(key, controlRecipe));
             if (!active.length) return null;
-            return <details key={title} open={title === "Colour and reflection"} className="fl-group"><summary className="cursor-pointer text-sm font-semibold">{title}</summary><div className="fl-group-body">
+            return <details key={title} open={title === "Colour and reflection"} className="fl-group"><summary className="cursor-pointer text-sm font-semibold">{local(title)}</summary><div className="fl-group-body">
             {active.map((key) => {
-              const { label, min, max, step } = MATERIAL_PARAMETERS[key];
+              const { label: parameterName, min, max, step } = MATERIAL_PARAMETERS[key];
               const isPatinaMorphologyScale = key === "patinaMorphologyScale";
               const isConnectedField = controlRecipe.patinaFieldModel === "connected";
               const morphologyFrequencyRange = MATERIAL_PARAMETERS.patinaMorphologyScale;
@@ -1050,7 +1052,7 @@ export default function MaterialCalibration() {
                 ? connectedPatinaBandCenterMm(controlRecipe.patinaSpread, morphologyFrequencyRange.min)
                 : patinaMorphologyBandCenterMm(controlRecipe.patinaSpread, morphologyFrequencyRange.min);
               const controlLabel = selectedWinc && key === "brushAngle" ? "Ring direction (°)"
-                : isPatinaMorphologyScale ? isConnectedField ? "Connected pattern wavelength (estimated mm)" : "Morphology band centre (estimated mm)" : label;
+                : isPatinaMorphologyScale ? isConnectedField ? "Connected pattern wavelength (estimated mm)" : "Morphology band centre (estimated mm)" : parameterName;
               const controlValue = isPatinaMorphologyScale ? morphologyBandCenter
                 : key === "patinaRoughness" ? recipe.patinaRoughness ?? recipe.roughness
                   : recipe[key] ?? ({ ior: 1.5, pearlAmount: 0, pearlIor: 1.3, pearlThickness: 250, patinaBoundarySoftness: 0.1, patinaMaterialBlend: 0.5, patinaReflectanceRetention: 0, patinaPatchContribution: 0.4, patinaEdgeWidthMm: Math.max(min, legacyPatinaEdgeWidthMm(sizeMm * 0.5)), patinaPatternStrength: 1 } as Partial<Record<NumericParameter, number>>)[key] ?? min;
@@ -1058,7 +1060,7 @@ export default function MaterialCalibration() {
               const controlMax = isPatinaMorphologyScale ? morphologyBandCenterMax : max;
               const controlStep = isPatinaMorphologyScale ? Math.max(0.001, (controlMax - controlMin) / 200) : step;
               return <div key={key}>
-                <NumberControl label={controlLabel} min={controlMin} max={controlMax} step={controlStep}
+                <NumberControl label={local(controlLabel)} min={controlMin} max={controlMax} step={controlStep}
                 value={controlValue} onValue={(value, transaction) => {
                   if (key === "patinaMorphologyScale") {
                     setParameter("patinaMorphologyScale", isConnectedField
@@ -1071,35 +1073,35 @@ export default function MaterialCalibration() {
                 {key === "patinaSpread" && (() => {
                   const bands = patinaWavelengthBandsMm(controlRecipe.patinaSpread);
                   return <p className="mt-1 text-xs text-muted-foreground" data-testid="patina-cell-scale">
-                    Base cell {patinaCellSizeMm(controlRecipe.patinaSpread).toFixed(2)} mm · estimated wavelengths at 1×: broad {bands.broad[0].toFixed(2)}–{bands.broad[1].toFixed(2)} mm, fine {bands.fine[0].toFixed(2)}–{bands.fine[1].toFixed(2)} mm, morphology {bands.morphology[0].toFixed(2)}–{bands.morphology[1].toFixed(2)} mm. Domain warp is {bands.organicWarp[0].toFixed(2)}–{bands.organicWarp[1].toFixed(2)} mm. Detail blends broad toward fine; the morphology frequency control scales the mottling band. Procedural estimates, not factory measurements.
+                    Base cell {patinaCellSizeMm(controlRecipe.patinaSpread).toFixed(2)} {label("mm","毫米","毫米")} · estimated wavelengths at 1×: broad {bands.broad[0].toFixed(2)}–{bands.broad[1].toFixed(2)} {label("mm","毫米","毫米")}, fine {bands.fine[0].toFixed(2)}–{bands.fine[1].toFixed(2)} {label("mm","毫米","毫米")}, morphology {bands.morphology[0].toFixed(2)}–{bands.morphology[1].toFixed(2)} {label("mm","毫米","毫米")}. Domain warp is {bands.organicWarp[0].toFixed(2)}–{bands.organicWarp[1].toFixed(2)} {label("mm","毫米","毫米")}. Detail blends broad toward fine; the morphology frequency control scales the mottling band. Procedural estimates, not factory measurements.
                   </p>;
                 })()}
-                {key === "patinaDetail" && <p className="mt-1 text-xs text-muted-foreground">Blends broad oxide clouds toward finer mottling; keeps oxidation coverage and physical spread independently adjustable.</p>}
-                {key === "patinaMorphology" && <p className="mt-1 text-xs text-muted-foreground">Blends broad oxidation clouds with the selected organic mottling field. Oxidation coverage stays approximately stable.</p>}
+                {key === "patinaDetail" && <p className="mt-1 text-xs text-muted-foreground">{label("Blends broad oxide clouds toward finer mottling; keeps oxidation coverage and physical spread independently adjustable.","在大片氧化與細小斑駁之間調整，覆蓋率及分布可分開設定。","在大片氧化与细小斑驳之间调整，覆盖率及分布可分开设定。")}</p>}
+                {key === "patinaMorphology" && <p className="mt-1 text-xs text-muted-foreground">{label("Blends broad oxidation clouds with the selected organic mottling field. Oxidation coverage stays approximately stable.","將大片氧化和自然斑駁混合，保持覆蓋率大致不變。","将大片氧化和自然斑驳混合，保持覆盖率大致不变。")}</p>}
                 {key === "patinaMorphologyScale" && (() => {
                   if (isConnectedField) {
                     const [short, long] = connectedPatinaWavelengthBandMm(controlRecipe.patinaSpread, controlRecipe.patinaMorphologyScale);
-                    return <p className="mt-1 text-xs text-muted-foreground" data-testid="patina-morphology-wavelength">Estimated connected-field band: {short.toFixed(2)}–{long.toFixed(2)} mm (centre {morphologyBandCenter.toFixed(2)} mm). Texture-space estimate, not a measured patina size. This slider scales the shared connected field directly; the estimate is exploratory, not a factory measurement.</p>;
+                    return <p className="mt-1 text-xs text-muted-foreground" data-testid="patina-morphology-wavelength">Estimated connected-field band: {short.toFixed(2)}–{long.toFixed(2)} {label("mm","毫米","毫米")} (centre {morphologyBandCenter.toFixed(2)} {label("mm","毫米","毫米")}). Texture-space estimate, not a measured patina size. This slider scales the shared connected field directly; the estimate is exploratory, not a factory measurement.</p>;
                   }
                   const [short, long] = patinaWavelengthBandsMm(controlRecipe.patinaSpread).morphology;
                   const frequency = controlRecipe.patinaMorphologyScale;
-                  return <p className="mt-1 text-xs text-muted-foreground" data-testid="patina-morphology-wavelength">Estimated band: {(short / frequency).toFixed(2)}–{(long / frequency).toFixed(2)} mm (centre {morphologyBandCenter.toFixed(2)} mm). This is a procedural wavelength estimate, not a patch diameter. Adjusts the shared pattern scale only; owner oxidation coverage and spread stay separate.</p>;
+                  return <p className="mt-1 text-xs text-muted-foreground" data-testid="patina-morphology-wavelength">Estimated band: {(short / frequency).toFixed(2)}–{(long / frequency).toFixed(2)} {label("mm","毫米","毫米")} (centre {morphologyBandCenter.toFixed(2)} {label("mm","毫米","毫米")}). This is a procedural wavelength estimate, not a patch diameter. Adjusts the shared pattern scale only; owner oxidation coverage and spread stay separate.</p>;
                 })()}
-                {key === "patinaBoundarySoftness" && <p className="mt-1 text-xs text-muted-foreground">Controls the transition around soft-coverage oxide patches. Smaller values make island edges clearer; larger values soften them. Derivative filtering remains active to reduce aliasing.</p>}
-                {key === "patinaBoundaryRoughness" && <p className="mt-1 text-xs text-muted-foreground">Adds fine, deterministic irregularity only at organic oxide patch edges. It keeps the requested average coverage and physical scale; it does not change the WINC starting recipe. Use 0 to preserve the existing edge shape.</p>}
-                {key === "patinaMaterialBlend" && <p className="mt-1 text-xs text-muted-foreground">Controls how strongly oxidized pixels mix toward the oxide colour and dielectric reflection. Oxidation coverage still controls the patch area; this is a material blend, not transparency.</p>}
-                {key === "patinaRoughness" && <p className="mt-1 text-xs text-muted-foreground">Optional separate roughness for oxide patches. Older recipes keep their previous appearance until this value is changed; higher values make the oxidized material more matte.</p>}
-                {key === "patinaReflectanceRetention" && <p className="mt-1 text-xs text-muted-foreground">Keeps some of the original metal's coloured reflection in the oxide. Zero uses the existing neutral dielectric reflection; one keeps the original conductor F0 in oxidized areas.</p>}
-                {key === "patinaPatchContribution" && <p className="mt-1 text-xs text-muted-foreground">In edge mode, controls how much of the patch field remains mixed with the rim. Lower values reduce face mottling.</p>}
-                {key === "patinaEdgeWidthMm" && <p className="mt-1 text-xs text-muted-foreground">Physical inward width for circular-disc rims and cylinder ends. Untuned recipes keep the existing proportional edge mask until this value is changed.</p>}
-                {key === "patinaPatternStrength" && <p className="mt-1 text-xs text-muted-foreground">Scales stochastic oxide patches from uniform coverage (0) to the existing patch pattern (1), preserving the selected edge-aged contribution.</p>}
+                {key === "patinaBoundarySoftness" && <p className="mt-1 text-xs text-muted-foreground">{label("Controls the transition around soft-coverage oxide patches. Smaller values make island edges clearer; larger values soften them. Derivative filtering remains active to reduce aliasing.","數值越小，氧化斑塊邊緣越清晰。","数值越小，氧化斑块边缘越清晰。")}</p>}
+                {key === "patinaBoundaryRoughness" && <p className="mt-1 text-xs text-muted-foreground">{label("Adds fine, deterministic irregularity only at organic oxide patch edges. It keeps the requested average coverage and physical scale; it does not change the WINC starting recipe. Use 0 to preserve the existing edge shape.","調整氧化斑塊邊緣的細微變化。","调整氧化斑块边缘的细微变化。")}</p>}
+                {key === "patinaMaterialBlend" && <p className="mt-1 text-xs text-muted-foreground">{label("Controls how strongly oxidized pixels mix toward the oxide colour and dielectric reflection. Oxidation coverage still controls the patch area; this is a material blend, not transparency.","調整氧化色及反光混合程度。","调整氧化色及反光混合程度。")}</p>}
+                {key === "patinaRoughness" && <p className="mt-1 text-xs text-muted-foreground">{label("Optional separate roughness for oxide patches. Older recipes keep their previous appearance until this value is changed; higher values make the oxidized material more matte.","單獨設定氧化部分的粗糙度。","单独设定氧化部分的粗糙度。")}</p>}
+                {key === "patinaReflectanceRetention" && <p className="mt-1 text-xs text-muted-foreground">{label("Keeps some of the original metal's coloured reflection in the oxide. Zero uses the existing neutral dielectric reflection; one keeps the original conductor F0 in oxidized areas.","保留氧化層下的金屬色反光。","保留氧化层下的金属色反光。")}</p>}
+                {key === "patinaPatchContribution" && <p className="mt-1 text-xs text-muted-foreground">{label("In edge mode, controls how much of the patch field remains mixed with the rim. Lower values reduce face mottling.","調整邊緣與表面斑駁的混合比例。","调整边缘与表面斑驳的混合比例。")}</p>}
+                {key === "patinaEdgeWidthMm" && <p className="mt-1 text-xs text-muted-foreground">{label("Physical inward width for circular-disc rims and cylinder ends. Untuned recipes keep the existing proportional edge mask until this value is changed.","從圓片及圓柱邊緣向內計算的寬度。","从圆片及圆柱边缘向内计算的宽度。")}</p>}
+                {key === "patinaPatternStrength" && <p className="mt-1 text-xs text-muted-foreground">{label("Scales stochastic oxide patches from uniform coverage (0) to the existing patch pattern (1), preserving the selected edge-aged contribution.","由均勻覆蓋逐步調整至自然斑駁。","由均匀覆盖逐步调整至自然斑驳。")}</p>}
                 {key === "grainSize" && controlRecipe.brushMode === "radial" && mapping === "radial" && (() => {
                   const period = radialTexturePeriod(14.5, controlRecipe.grainSize);
-                  return <p className="mt-1 text-xs text-muted-foreground" data-testid="radial-grain-scale">{period.angularCells} angular texture cells in {period.tileCount} whole tiles · {period.effectiveCellMm.toFixed(4)} mm effective edge scale; the digital grain stretches 4× radially.</p>;
+                  return <p className="mt-1 text-xs text-muted-foreground" data-testid="radial-grain-scale">{period.angularCells} angular texture cells in {period.tileCount} whole tiles · {period.effectiveCellMm.toFixed(4)} {label("mm","毫米","毫米")} effective edge scale; the digital grain stretches 4× radially.</p>;
                 })()}
                 {key === "groovePitch" && controlRecipe.brushMode === "radial" && mapping === "radial" && (() => {
                   const period = radialBrushPeriod(14.5, controlRecipe.groovePitch);
-                  return <p className="mt-1 text-xs text-muted-foreground" data-testid="radial-brush-period">{period.cycles} whole radial periods · requested {controlRecipe.groovePitch.toFixed(3)} mm, effective {period.effectivePitchMm.toFixed(5)} mm spacing at the 14.5 mm disc edge; spacing converges toward the centre.</p>;
+                  return <p className="mt-1 text-xs text-muted-foreground" data-testid="radial-brush-period">{period.cycles} whole radial periods · requested {controlRecipe.groovePitch.toFixed(3)} {label("mm","毫米","毫米")}, effective {period.effectivePitchMm.toFixed(5)} {label("mm","毫米","毫米")} spacing at the 14.5 mm disc edge; spacing converges toward the centre.</p>;
                 })()}
               </div>;
             })}

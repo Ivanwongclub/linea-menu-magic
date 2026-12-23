@@ -1,3 +1,4 @@
+import { CatalogueImage } from "@/features/images/CatalogueImage";
 import {useEffect,useRef,useState} from "react";
 import {cardHash,surfaceResponse} from "../lib/surfaceAssets";
 
@@ -20,6 +21,6 @@ export function SurfaceImage({id,code,className}:{id:string;code:string;classNam
     observer.observe(ref.current!);
     return ()=>{controller.abort();observer.disconnect();URL.revokeObjectURL(url);};
   },[hash]);
-  return <img ref={ref} loading="lazy" alt="" className={className}
-    src={!id || hash ? src || '/finish-previews/'+code+'.webp?v=g' : '/artwork-cards/'+id+'-'+code+'.webp?v=g'} />;
+  if (id && !hash) return <CatalogueImage loading="lazy" alt="" className={className} src={'/artwork-cards/'+id+'-'+code+'.webp?v=g'} />;
+  return <img ref={ref} loading="lazy" alt="" className={className} src={src || '/finish-previews/'+code+'.webp?v=g'} />;
 }

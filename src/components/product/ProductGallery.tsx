@@ -1,3 +1,4 @@
+import { CatalogueImage } from "@/features/images/CatalogueImage";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Box, Camera, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -131,7 +132,7 @@ export default function ProductGallery({ images, productName, itemCode, category
         aria-label={t('product.gallery.viewLarger')}
         className="group aspect-square overflow-hidden bg-secondary/30 border border-border relative cursor-zoom-in"
       >
-        <img
+        <CatalogueImage
           src={getProductImageUrl(current.url, 'pdp')}
           alt={describe(current, active)}
           loading="eager"
@@ -158,7 +159,7 @@ export default function ProductGallery({ images, productName, itemCode, category
                 !modelPreview && i === active ? 'border-foreground' : 'border-border opacity-70 hover:opacity-100'
               }`}
             >
-              <img
+              <CatalogueImage
                 src={getProductImageUrl(img.url, 'thumb')}
                 alt=""
                 aria-hidden="true"
@@ -180,7 +181,7 @@ export default function ProductGallery({ images, productName, itemCode, category
             data-testid="gallery-lightbox"
             className="flex-1 overflow-hidden flex items-center justify-center bg-secondary/20"
           >
-            <img
+            <CatalogueImage
               src={getProductImageUrl(current.url, 'zoom')}
               alt={describe(current, active)}
               data-zoomed={zoomed}

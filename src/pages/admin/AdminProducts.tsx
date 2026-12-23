@@ -1,3 +1,4 @@
+import { CatalogueImage } from "@/features/images/CatalogueImage";
 import {useLocation} from "react-router-dom";
 import Library from "./Library";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
@@ -460,7 +461,7 @@ export default function AdminProducts() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <span className="text-sm">{p.thumbnail_url&&<img alt="" className="inline-block w-9 h-9 mr-3 object-contain" src={p.thumbnail_url}/>}{localizedName(p,language)}</span>
+                        <span className="text-sm">{p.thumbnail_url&&<CatalogueImage alt="" className="inline-block w-9 h-9 mr-3 object-contain" src={p.thumbnail_url}/>}{localizedName(p,language)}</span>
                         {p.brand_name && (
                           <Badge variant="outline" className="text-[10px]">
                             {p.brand_name}

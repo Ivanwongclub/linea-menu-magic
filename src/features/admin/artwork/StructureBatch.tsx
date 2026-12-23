@@ -1,3 +1,4 @@
+import { useArtworkText } from "@/features/admin/artwork/useArtworkText";
 import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { inspectStructure, applyStructure, templates, type BatchModel, type Result } from "./batchReview";
@@ -13,20 +14,20 @@ export function StructureBatch({
   open: (id: string) => void;
   lock: (v: boolean) => void;
 }) {
-  const t = (zh: string, english: string) => (en ? english : zh);
+  const t = useArtworkText(en);
   const reasons = {
-    header: t("檔頭面數不符，請查原檔", "Face count mismatch · check source"),
-    points: t("含點狀部件，請檢視", "Inspect point layers"),
-    missing: t("原件或面數異常，核對原檔", "Check missing parts or face counts"),
-    saved: t("已儲存，保留原設定", "Existing settings protected"),
-    none: t("未有同分類及件數的模板", "No template for this category and part count"),
-    mismatch: t("幾何不符，請逐件核對", "Geometry mismatch · inspect parts"),
-    multiple: t("多個配對，請自行選擇", "Multiple matches · choose manually"),
-    error: t("無法確認，請重新掃描", "Unconfirmed · scan again"),
-    conflict: t("資料已更新，請重新掃描", "Changed · scan again"),
+    header: t("檔頭面數不符，請查原檔", "Face count mismatch · check source", "档头面数不符，请查原档"),
+    points: t("含點狀部件，請檢視", "Inspect point layers", "含点状部件，请检视"),
+    missing: t("原件或面數異常，核對原檔", "Check missing parts or face counts", "原件或面数异常，核对原档"),
+    saved: t("已儲存，保留原設定", "Existing settings protected", "已储存，保留原设定"),
+    none: t("未有同分類及件數的模板", "No template for this category and part count", "未有同分类及件数的模板"),
+    mismatch: t("幾何不符，請逐件核對", "Geometry mismatch · inspect parts", "几何不符，请逐件核对"),
+    multiple: t("多個配對，請自行選擇", "Multiple matches · choose manually", "多个配对，请自行选择"),
+    error: t("無法確認，請重新掃描", "Unconfirmed · scan again", "无法确认，请重新扫描"),
+    conflict: t("資料已更新，請重新掃描", "Changed · scan again", "资料已更新，请重新扫描"),
     applied: t("已套用", "Applied"),
     ready: t("相容", "Compatible"),
-    pending: t("未掃描", "Not scanned"),
+    pending: t("未掃描", "Not scanned", "未扫描"),
   };
   const [results, set] = useState<Record<string, Result>>({}),
     [selected, select] = useState<string[]>([]),
@@ -47,7 +48,7 @@ export function StructureBatch({
     { key: "all", label: t("全部", "All"), items: scoped },
     {
       key: "issues",
-      label: t("異常提示", "Alerts"),
+      label: t("異常提示", "Alerts", "异常提示"),
       items: scoped.filter((m) =>
         ["header", "points", "missing", "error", "conflict", "mismatch"].includes(status(m)),
       ),
@@ -56,7 +57,7 @@ export function StructureBatch({
     { key: "review", label: t("待覆核", "Needs review"), items: scoped.filter(review) },
     {
       key: "done",
-      label: t("已儲存", "Saved"),
+      label: t("已儲存", "Saved", "已储存"),
       items: scoped.filter((m) => ["saved", "applied"].includes(status(m))),
     },
   ];
@@ -125,10 +126,10 @@ export function StructureBatch({
         (ctrl.signal.aborted ? t("已停止 · ", "Stopped · ") : "") +
           (write
             ? t("已套用 ", "Applied ") + successful + " / " + targets.length
-            : t("已掃描 ", "Scanned ") + done + " / " + targets.length),
+            : t("已掃描 ", "Scanned ", "已扫描 ") + done + " / " + targets.length),
       );
     } catch {
-      say(t("未能載入模板，請重試", "Cannot load templates. Retry."));
+      say(t("未能載入模板，請重試", "Cannot load templates. Retry.", "未能载入模板，请重试"));
     } finally {
       controller.current = null;
       lock(false);
@@ -154,7 +155,7 @@ export function StructureBatch({
           >
             <option value="all">{t("全部款式", "All artwork")}</option>
             <option value="private">{t("私人款式", "Private only")}</option>
-            <option value="public">{t("公開款式", "Public only")}</option>
+            <option value="public">{t("公開款式", "Public only", "公开款式")}</option>
           </select>
           {busy ? (
             <Button variant="outline" onClick={() => controller.current?.abort()}>
@@ -162,11 +163,11 @@ export function StructureBatch({
             </Button>
           ) : (
             <Button variant="outline" disabled={!scoped.length} onClick={() => run(false)}>
-              {t("掃描推薦", "Scan matches")} · {scoped.length}
+              {t("掃描推薦", "Scan matches", "扫描推荐")} · {scoped.length}
             </Button>
           )}
           <Button disabled={busy || !chosen.length} onClick={() => run(true)}>
-            {t("套用已選", "Apply selected")} · {chosen.length}
+            {t("套用已選", "Apply selected", "套用已选")} · {chosen.length}
           </Button>
         </div>
         <p>
@@ -202,8 +203,8 @@ export function StructureBatch({
           }}
         >
           {chosen.length && chosen.length === ready.length
-            ? t("取消全選", "Clear selection")
-            : t("全選相容款式", "Select all compatible")}
+            ? t("取消全選", "Clear selection", "取消全选")
+            : t("全選相容款式", "Select all compatible", "全选相容款式")}
         </button>
       </div>
       <div className="border rounded divide-y">
@@ -222,7 +223,7 @@ export function StructureBatch({
                 }
               />
               <b className="w-16">#{m.id}</b>
-              <span className="w-16">{m.private ? t("私人", "Private") : t("公開", "Public")}</span>
+              <span className="w-16">{m.private ? t("私人", "Private") : t("公開", "Public", "公开")}</span>
               <span className="min-w-48">
                 {m.category} · {m.layers.length} {t("件", "parts")}
               </span>
@@ -230,7 +231,7 @@ export function StructureBatch({
                 {r?.status === "ready" ? (
                   <details>
                     <summary className="cursor-pointer text-teal-800 font-medium">
-                      {r.template.label} · {r.layout.length} {t("組", "groups")}
+                      {r.template.label} · {r.layout.length} {t("組", "groups", "组")}
                     </summary>
                     <ul className="max-h-36 overflow-auto">
                       {r.layout.map((g) => (
@@ -261,12 +262,12 @@ export function StructureBatch({
                   open(m.key);
                 }}
               >
-                {t("檢視", "Inspect")} ↗
+                {t("檢視", "Inspect", "检视")} ↗
               </button>
             </div>
           );
         })}
-        {!visible.length && <p className="p-4">{t("沒有符合項目", "No matching artwork")}</p>}
+        {!visible.length && <p className="p-4">{t("沒有符合項目", "No matching artwork", "没有符合项目")}</p>}
       </div>
       {visible.length > 20 && (
         <div className="flex justify-center gap-4">

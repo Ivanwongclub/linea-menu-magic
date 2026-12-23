@@ -1,3 +1,4 @@
+import { CatalogueImage } from "@/features/images/CatalogueImage";
 import { useState, useEffect } from 'react';
 import { Sparkles, Heart, Eye, Leaf } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -73,14 +74,14 @@ export default function ProductCard({
         )}
 
         {imageError && (
-          <img
+          <CatalogueImage
             src={getProductPlaceholderUrl(displayName, product.item_code, product.primary_category?.slug, product.primary_category?.name, 400)}
             alt={altText}
             className="absolute inset-0 w-full h-full object-contain p-3"
           />
         )}
 
-        <img
+        <CatalogueImage
           src={imageUrl}
           alt={altText}
           width={400}
@@ -217,7 +218,7 @@ function ProductCardFeatured({
         {!imageLoaded && !imageError && (
           <div aria-hidden="true" className="absolute inset-0 bg-secondary animate-pulse" />
         )}
-        <img
+        <CatalogueImage
           src={imageUrl}
           alt={altText}
           width={800}
@@ -308,7 +309,7 @@ function ProductCardList({
   return (
     <div className="group flex items-center gap-4 h-20 bg-card border border-border rounded-[var(--radius)] overflow-hidden px-3 cursor-pointer transition-[border-color] duration-200 hover:border-foreground">
       <div className="relative h-16 w-16 shrink-0 bg-secondary rounded-[var(--radius)] overflow-hidden">
-        <img
+        <CatalogueImage
           src={imageUrl}
           alt={`${displayName}${product.primary_category ? ` — ${product.primary_category.name}` : ''}`}
           width={64}

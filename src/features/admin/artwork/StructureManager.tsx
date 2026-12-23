@@ -1,3 +1,4 @@
+import { useArtworkText } from "@/features/admin/artwork/useArtworkText";
 import { StructureBatch } from "./StructureBatch";
 import { StructureHistory } from "./StructureHistory";
 import { StructureBox } from "./StructureBox";
@@ -55,7 +56,7 @@ async function models(signal: AbortSignal) {
 
 const input = "border rounded px-3 h-9 min-w-0 bg-white text-sm";
 export default function StructureManager({ close, en }: { close: () => void; en: boolean }) {
-  const t = (zh: string, english: string) => (en ? english : zh);
+  const t = useArtworkText(en);
   const {
     data: list = [],
     isError,
@@ -74,7 +75,7 @@ export default function StructureManager({ close, en }: { close: () => void; en:
   const [batch, showBatch] = useState(false);
   useEffect(()=>{if(key)sessionStorage.setItem("cms-model",key)},[key]);
   const current = list.find((m) => m.key === key);
-  const leave = () => !dirty || confirm(t("放棄未儲存的修改？", "Discard unsaved changes?"));
+  const leave = () => !dirty || confirm(t("放棄未儲存的修改？", "Discard unsaved changes?", "放弃未储存的修改？"));
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -91,9 +92,9 @@ export default function StructureManager({ close, en }: { close: () => void; en:
     <div className="space-y-4 text-sm">
       <div className="flex items-center flex-wrap gap-3">
         <button disabled={busy} onClick={() => leave() && close()}>
-          ← {t("產品", "Products")}
+          ← {t("產品", "Products", "产品")}
         </button>
-        <h1 className="text-2xl font-semibold mr-auto">{t("結構管理", "Structure Manager")}</h1>
+        <h1 className="text-2xl font-semibold mr-auto">{t("結構管理", "Structure Manager", "结构管理")}</h1>
         <Button
           disabled={busy || isLoading || isError}
           onClick={() => {
@@ -111,7 +112,7 @@ export default function StructureManager({ close, en }: { close: () => void; en:
           className={input + " w-40"}
           aria-label="Model search"
           disabled={busy}
-          placeholder={t("搜尋款號", "Search artwork")}
+          placeholder={t("搜尋款號", "Search artwork", "搜寻款号")}
           value={search}
           onChange={(e) => filter(e.target.value)}
         />
@@ -128,7 +129,7 @@ export default function StructureManager({ close, en }: { close: () => void; en:
           }}
         >
           <option value="">
-            {t("選擇款式", "Choose artwork")} ({choices.length})
+            {t("選擇款式", "Choose artwork", "选择款式")} ({choices.length})
           </option>
           {list
             .filter((m) => m === current || choices.includes(m))
@@ -154,7 +155,7 @@ export default function StructureManager({ close, en }: { close: () => void; en:
       {batch ? null : isLoading ? (
         "…"
       ) : isError ? (
-        <p role="alert">{t("無法讀取，請檢查素材庫權限。", "Check artwork access and connection.")}</p>
+        <p role="alert">{t("無法讀取，請檢查素材庫權限。", "Check artwork access and connection.", "无法读取，请检查素材库权限。")}</p>
       ) : current ? (
         <Edit key={key} m={current} {...{ en, mark, lock, dirty, busy }} />
       ) : (
@@ -195,7 +196,7 @@ function Edit({
   dirty: boolean;
   busy: boolean;
 }) {
-  const t = (zh: string, english: string) => (en ? english : zh);
+  const t = useArtworkText(en);
   const canvas = useRef<HTMLCanvasElement>(null),
     scene = useRef<ReturnType<typeof viewer> | null>(null);
   // Language switches must not reload geometry or discard an edited name.
@@ -369,10 +370,10 @@ function Edit({
       <div className="flex gap-3 items-center flex-wrap">
         <b>#{m.id}</b>
         <span>
-          {groups.length} {t("組", "groups")} · {m.layers.length.toLocaleString()} {t("原件", "parts")}
+          {groups.length} {t("組", "groups", "组")} · {m.layers.length.toLocaleString()} {t("原件", "parts")}
         </span>
         <span className="text-teal-800 mr-auto">
-          {auto ? t("自動", "Automatic") : t("自訂", "Custom")} · v{revision} {dirty ? " •" : ""}
+          {auto ? t("自動", "Automatic", "自动") : t("自訂", "Custom", "自订")} · v{revision} {dirty ? " •" : ""}
         </span>
         {group && !busy && (
           <StructureHistory
@@ -411,7 +412,7 @@ function Edit({
             say("ready");
           }}
         >
-          {t("復原", "Undo")}
+          {t("復原", "Undo", "复原")}
         </Button>
         <Button
           variant="outline"
@@ -421,45 +422,45 @@ function Edit({
             open(0);
           }}
         >
-          {t("恢復自動", "Reset to auto")}
+          {t("恢復自動", "Reset to auto", "恢复自动")}
         </Button>
         <Button disabled={busy || !dirty || !valid || state === "conflict"} onClick={save}>
-          {busy ? "…" : m.private ? t("儲存私人設定", "Save privately") : t("儲存並同步", "Save & sync")}
+          {busy ? "…" : m.private ? t("儲存私人設定", "Save privately", "储存私人设定") : t("儲存並同步", "Save & sync", "储存并同步")}
         </Button>
       </div>
       {state === "loading" && (
         <p>
-          {t("載入模型", "Loading artwork")} {progress}%
+          {t("載入模型", "Loading artwork", "载入模型")} {progress}%
         </p>
       )}
       {["error", "failed", "conflict"].includes(state) && (
         <p role="alert">
           {state === "conflict"
             ? t("另一位同事已更新此款。", "Another editor saved changes.")
-            : t("操作失敗，請檢查網絡及權限。", "Check connection and permissions.")}{" "}
+            : t("操作失敗，請檢查網絡及權限。", "Check connection and permissions.", "操作失败，请检查网络及权限。")}{" "}
           <button
             className="underline"
             onClick={() => {
-              if (!dirty || confirm(t("放棄本機修改？", "Discard local edits?"))) retry(attempt + 1);
+              if (!dirty || confirm(t("放棄本機修改？", "Discard local edits?", "放弃本机修改？"))) retry(attempt + 1);
             }}
           >
-            {t("重新載入", "Reload")}
+            {t("重新載入", "Reload", "重新载入")}
           </button>
         </p>
       )}
       {state === "saved" && (
         <p role="status" className="text-teal-800">
           {m.private
-            ? t("已儲存，發布後才會顯示。", "Saved privately until release.")
-            : t("已儲存，Editor 將自動同步。", "Saved · Editor will sync automatically.")}
+            ? t("已儲存，發布後才會顯示。", "Saved privately until release.", "已储存，发布后才会显示。")
+            : t("已儲存，Editor 將自動同步。", "Saved · Editor will sync automatically.", "已储存，Editor 将自动同步。")}
         </p>
       )}
       {group && (!valid || state === "invalid") && (
-        <p role="alert">{t("請使用不重複的組名。", "Use a unique name for each group.")}</p>
+        <p role="alert">{t("請使用不重複的組名。", "Use a unique name for each group.", "请使用不重复的组名。")}</p>
       )}
       <div className="grid gap-3 lg:grid-cols-[295px_1fr_290px]">
         <fieldset disabled={busy} className="border rounded p-2 max-h-[570px] overflow-auto">
-          <h2 className="p-2 font-semibold">{t("結構", "Structure")}</h2>
+          <h2 className="p-2 font-semibold">{t("結構", "Structure", "结构")}</h2>
           {groups.map((g, i) => (
             <button
               key={i}
@@ -544,12 +545,12 @@ function Edit({
               variant={boxing ? "default" : "outline"}
               onClick={() => boxMode(!boxing)}
             >
-              {boxing ? t("返回旋轉", "Rotate") : t("框選", "Box select")}
+              {boxing ? t("返回旋轉", "Rotate", "返回旋转") : t("框選", "Box select", "框选")}
             </Button>
             <Button size="sm" variant="outline" onClick={() => isolate(!solo)}>
-              {solo ? t("全部顯示", "Show all") : t("單獨查看", "Isolate")}
+              {solo ? t("全部顯示", "Show all", "全部显示") : t("單獨查看", "Isolate", "单独查看")}
             </Button>
-            <button onClick={() => scene.current?.reset()}>{t("重設視角", "Reset view")}</button>
+            <button onClick={() => scene.current?.reset()}>{t("重設視角", "Reset view", "重设视角")}</button>
             {!m.private && (
               <a
                 target="_blank"
@@ -576,7 +577,7 @@ function Edit({
         {group && (
           <fieldset disabled={busy} className="p-3 border rounded space-y-3 min-w-0">
             <label className="block font-semibold">
-              {t("組名", "Group name")}
+              {t("組名", "Group name", "组名")}
               <input
                 className={input + " w-full mt-1"}
                 maxLength={60}
@@ -594,9 +595,9 @@ function Edit({
             </p>
             <div className="flex justify-between">
               <button className="underline" onClick={() => select(group.indices)}>
-                {t("全組", "Select group")}
+                {t("全組", "Select group", "全组")}
               </button>
-              <button onClick={() => select([])}>{t("取消選取", "Clear")}</button>
+              <button onClick={() => select([])}>{t("取消選取", "Clear", "取消选取")}</button>
               <span>
                 {selected.length} {t("件", "selected")}
               </span>
@@ -605,7 +606,7 @@ function Edit({
               type="search"
               aria-label="Part number"
               className={input + " w-full"}
-              placeholder={t("搜尋組內編號", "Find part in group")}
+              placeholder={t("搜尋組內編號", "Find part in group", "搜寻组内编号")}
               value={query}
               onChange={(e) => {
                 filter(e.target.value);
@@ -646,7 +647,7 @@ function Edit({
                 onDragEnd={endDrag}
                 className="text-center cursor-grab rounded border border-dashed border-teal-700 bg-teal-50 p-2 text-teal-900"
               >
-                ⠿ {t("拖到左側組別", "Drag to a group")} · {selected.length}
+                ⠿ {t("拖到左側組別", "Drag to a group", "拖到左侧组别")} · {selected.length}
               </div>
             )}
             <select
@@ -655,7 +656,7 @@ function Edit({
               value={target}
               onChange={(e) => to(Number(e.target.value))}
             >
-              <option value={-1}>{t("＋ 新組別", "+ New group")}</option>
+              <option value={-1}>{t("＋ 新組別", "+ New group", "＋ 新组别")}</option>
               {groups.map(
                 (g, i) =>
                   (i !== active || selected.some((n) => !checkedInGroup.has(n))) && (
@@ -669,7 +670,7 @@ function Edit({
               <input
                 aria-label="New group name"
                 className={input + " w-full"}
-                placeholder={t("新組名", "New group name")}
+                placeholder={t("新組名", "New group name", "新组名")}
                 maxLength={60}
                 value={newName}
                 onChange={(e) => name(e.target.value)}
@@ -681,10 +682,10 @@ function Edit({
               onClick={() => move()}
             >
               {target < 0
-                ? t("建立組別", "Create group")
+                ? t("建立組別", "Create group", "建立组别")
                 : group.indices.every((i) => checked.has(i))
-                  ? t("合併組別", "Merge groups")
-                  : t("移動原件", "Move parts")}
+                  ? t("合併組別", "Merge groups", "合并组别")
+                  : t("移動原件", "Move parts", "移动原件")}
             </Button>
           </fieldset>
         )}

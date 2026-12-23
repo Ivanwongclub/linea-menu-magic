@@ -1,3 +1,4 @@
+import { CatalogueImage } from "@/features/images/CatalogueImage";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { toast } from "sonner";
 import { GripVertical, ImagePlus, Loader2, Trash2 } from "lucide-react";
@@ -182,7 +183,7 @@ export function ProductImagesEditor({ productId, productName }: { productId: str
               return (
                 <div data-testid="product-image" data-image-id={d.id} className={cn("border p-2 space-y-2 bg-background", d.is_primary ? "border-foreground" : "border-border")}>
                   <div className="relative aspect-square bg-secondary/40 overflow-hidden">
-                    <img src={getProductImageUrl(d.url, "thumb")} alt={d.alt_text} className="w-full h-full object-contain" loading="lazy" />
+                    <CatalogueImage src={getProductImageUrl(d.url, "thumb")} alt={d.alt_text} className="w-full h-full object-contain" loading="lazy" />
                     <button
                       type="button"
                       className="absolute top-1 left-1 p-1 bg-background/80 cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground touch-none"

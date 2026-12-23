@@ -76,3 +76,8 @@ export function useI18n() {
   return context;
 }
 
+
+// Standalone artwork previews also run outside the application shell.
+export function usePreviewLanguage() {
+  return useContext(I18nContext)?.language;
+}

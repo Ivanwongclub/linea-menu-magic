@@ -1,3 +1,4 @@
+import { useI18n } from "@/features/i18n/I18nProvider";
 import { useEffect, useState } from "react";
 import { parseCalibrationColourInput } from "./calibrationColourInput";
 
@@ -9,6 +10,7 @@ export function CalibrationColourControl({ label, inputLabel = label, value, onC
   value: string;
   onChange: (hex: string) => void;
 }) {
+  const { language } = useI18n();
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -51,7 +53,7 @@ export function CalibrationColourControl({ label, inputLabel = label, value, onC
         onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur(); }}
         className={FIELD_CLASS} />
     </div>
-    <span className="block text-xs text-muted-foreground">Paste HEX or RGB, or a supported Pantone coated code. Pantone values are screen approximations.</span>
+    <span className="block text-xs text-muted-foreground">{language === "en" ? "Paste HEX or RGB, or a supported Pantone coated code. Pantone values are screen approximations." : language === "zh-Hans" ? "可输入色值或受支持的潘通色号，屏幕颜色仅供参考。" : "可輸入色值或支援的潘通色號，螢幕顏色僅供參考。"}</span>
     {error && <span role="alert" className="block text-xs text-amber-300">{error}</span>}
   </label>;
 }

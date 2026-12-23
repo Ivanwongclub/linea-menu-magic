@@ -10,7 +10,7 @@ import { useI18n } from "@/features/i18n/I18nProvider";
 const LANGUAGE_OPTIONS = [
   { value: "en", short: "EN", key: "i18n.en" },
   { value: "zh-Hant", short: "繁", key: "i18n.zhHant" },
-  { value: "zh-Hans", short: "簡", key: "i18n.zhHans" },
+  { value: "zh-Hans", short: "简", key: "i18n.zhHans" },
 ] as const;
 
 interface LanguageSwitcherProps {

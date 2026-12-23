@@ -1,3 +1,4 @@
+import { useArtworkText } from "@/features/admin/artwork/useArtworkText";
 import {templates} from "./batchReview";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -20,7 +21,7 @@ type Props = {
   disabled: boolean;
 };
 export function StructureTools({ en, meshes, groups, profile, modelKey, category, apply, disabled }: Props) {
-  const t = (zh: string, english: string) => (en ? english : zh);
+  const t = useArtworkText(en);
   const [mode, setMode] = useState<"names" | "templates" | null>(null);
   const [label, rename] = useState(""),
     [id, choose] = useState(""),
@@ -90,7 +91,7 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
     if (
       task === "remove" &&
       !confirm(
-        t("刪除此共用模板？已套用的模型會保留。", "Remove shared template? Existing layouts will remain."),
+        t("刪除此共用模板？已套用的模型會保留。", "Remove shared template? Existing layouts will remain.", "删除此共用模板？已套用的模型会保留。"),
       )
     )
       return;
@@ -112,14 +113,14 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
           .select("id")
           .single();
         if (error?.code === "23505") {
-          say(t("系列名稱已使用。", "Series name already exists."));
+          say(t("系列名稱已使用。", "Series name already exists.", "系列名称已使用。"));
           return;
         }
         if (error) throw error;
         await refetch();
         choose(data.id);
         rename("");
-        say(t("模板已儲存。", "Template saved."));
+        say(t("模板已儲存。", "Template saved.", "模板已储存。"));
       } else if (task === "remove") {
         const { error } = await supabase
           .from("structure_templates")
@@ -149,7 +150,7 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
         preview(next);
       }
     } catch {
-      say(t("操作未完成，請核對權限及網絡。", "Unable to complete. Check access and connection."));
+      say(t("操作未完成，請核對權限及網絡。", "Unable to complete. Check access and connection.", "操作未完成，请核对权限及网络。"));
     } finally {
       lock(false);
     }
@@ -187,12 +188,12 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
           {mode === "templates" && (
             <fieldset className="space-y-4 min-w-0" disabled={busy}>
               <section className="bg-teal-50 p-3 rounded-lg">
-                <strong className="text-teal-900">{t("相容模板推薦", "Recommended templates")}</strong>
+                <strong className="text-teal-900">{t("相容模板推薦", "Recommended templates", "相容模板推荐")}</strong>
                 <div className="flex gap-2 flex-wrap max-h-32 overflow-auto mt-2">
                   {isLoading || matches.isFetching
                     ? "…"
                     : matches.isError || isError
-                      ? t("未能核對", "Check unavailable")
+                      ? t("未能核對", "Check unavailable", "未能核对")
                       : suggestions.length
                         ? suggestions.map((r) => (
                             <Button
@@ -204,14 +205,14 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
                                 void run("preview", r.id);
                               }}
                             >
-                              ★ {r.label} · {t("預覽", "Preview")}
+                              ★ {r.label} · {t("預覽", "Preview", "预览")}
                             </Button>
                           ))
                         : t("未找到相容模板", "No compatible templates")}
                 </div>
               </section>
               <div className="rounded-lg bg-stone-50 p-4 space-y-2">
-                <b>{t("另存目前分組", "Save current groups as a template")}</b>
+                <b>{t("另存目前分組", "Save current groups as a template", "另存目前分组")}</b>
                 <div className="flex flex-wrap gap-2">
                   <input
                     aria-label="Series name"
@@ -219,15 +220,15 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
                     maxLength={60}
                     onChange={(e) => rename(e.target.value)}
                     className="border rounded px-2 flex-1 min-w-0"
-                    placeholder={t("系列名稱", "Series name")}
+                    placeholder={t("系列名稱", "Series name", "系列名称")}
                   />
                   <Button disabled={!label.trim()} onClick={() => run("create")}>
-                    {t("儲存模板", "Save template")}
+                    {t("儲存模板", "Save template", "储存模板")}
                   </Button>
                 </div>
               </div>
               <div className="space-y-2">
-                <b>{t("套用同系列分組", "Use a series template")}</b>
+                <b>{t("套用同系列分組", "Use a series template", "套用同系列分组")}</b>
                 <select
                   aria-label="Template"
                   disabled={isLoading || isError}
@@ -243,8 +244,8 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
                     {isLoading
                       ? "…"
                       : isError
-                        ? t("未能載入", "Cannot load templates")
-                        : t("選擇模板", "Select template") + " (" + list.length + ")"}
+                        ? t("未能載入", "Cannot load templates", "未能载入")
+                        : t("選擇模板", "Select template", "选择模板") + " (" + list.length + ")"}
                   </option>
                   {list.map((row) => (
                     <option key={row.id} value={row.id}>
@@ -255,10 +256,10 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
                 {current && (
                   <div className="flex gap-3 items-center">
                     <Button disabled={!compatible} onClick={() => run("preview")}>
-                      {t("核對並預覽", "Check & preview")}
+                      {t("核對並預覽", "Check & preview", "核对并预览")}
                     </Button>
                     <button className="ml-auto text-red-800 underline" onClick={() => run("remove")}>
-                      {t("刪除模板", "Remove template")}
+                      {t("刪除模板", "Remove template", "删除模板")}
                     </button>
                   </div>
                 )}
@@ -275,7 +276,7 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
             <>
               <div className="flex justify-between">
                 <b>
-                  {t("預覽", "Preview")} · {proposal.length} {t("組", "groups")}
+                  {t("預覽", "Preview", "预览")} · {proposal.length} {t("組", "groups", "组")}
                 </b>
                 <span>
                   {profile.length.toLocaleString()} {t("件", "parts")}
@@ -294,7 +295,7 @@ export function StructureTools({ en, meshes, groups, profile, modelKey, category
                 ))}
               </div>
               <div className="flex gap-3 flex-wrap items-center justify-between">
-                <span>{t("儲存模型設定後才會同步。", "Review locally, then save to sync.")}</span>
+                <span>{t("儲存模型設定後才會同步。", "Review locally, then save to sync.", "储存模型设定后才会同步。")}</span>
                 <Button
                   onClick={() => {
                     apply(proposal);

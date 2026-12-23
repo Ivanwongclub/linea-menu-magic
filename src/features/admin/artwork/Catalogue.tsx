@@ -1,3 +1,4 @@
+import { useArtworkText } from "@/features/admin/artwork/useArtworkText";
 import { useState } from "react";
 import "./catalogue.css";
 
@@ -25,7 +26,7 @@ export default function Catalogue({cards,en=false,action}:{cards:Card[];en?:bool
   const [status,setStatus]=useState("");
   const [query,setQuery]=useState("");
   const [issue,setIssue]=useState("");
-  const t=(zh:string,eng:string)=>en?eng:zh;
+  const t = useArtworkText(en);
   const unique=(values:string[])=>Array.from(new Set(values));
   const groups=unique(cards.map(c=>c.category));
   const subset=cards.filter(c=>!group||c.category===group);
@@ -37,15 +38,15 @@ export default function Catalogue({cards,en=false,action}:{cards:Card[];en?:bool
     </select>;
   return <section className="art-index">
     <small>WINC　 /　 STAFF ONLY</small>
-    <h2>{t("3D 素材庫","3D Artwork Library")}</h2>
-    <p>{cards.reduce((n,c)=>n+c.paths.length,0)} {t("個來源檔","source files")}　·　{cards.length} {t("份不同內容","unique files")}　·　{t("按外形初分，展開可核對來源。左右為同件兩面，比例各自調整。","Provisional shapes. Expand for sources. Two views per file, not to scale.")}</p>
+    <h2>{t("3D 素材庫","3D Artwork Library", "3D 素材库")}</h2>
+    <p>{cards.reduce((n,c)=>n+c.paths.length,0)} {t("個來源檔","source files", "个来源档")}　·　{cards.length} {t("份不同內容","unique files", "份不同内容")}　·　{t("按外形初分，展開可核對來源。左右為同件兩面，比例各自調整。","Provisional shapes. Expand for sources. Two views per file, not to scale.", "按外形初分，展开可核对来源。左右为同件两面，比例各自调整。")}</p>
     <nav>{["",...groups].map(g=><button key={g} aria-pressed={group===g} onClick={()=>{setGroup(g);setFactory("");}}>
       {g?(en?g.slice(g.indexOf(" ")+1):g.split(" ")[0]):t("全部","All")}　{cards.filter(c=>!g||g===c.category).length}</button>)}</nav>
     <div className="art-tools">
-      {select(t("全部工廠","All factories"),subset.map(c=>c.factory),factory,setFactory)}
-      {select(t("生產狀態","Production"),cards.map(c=>c.status),status,setStatus)}
-      {select(t("核對項目","Review"),cards.flatMap(c=>c.issues),issue,setIssue)}
-      <input value={query} onChange={e=>setQuery(e.target.value)} placeholder={t("搜尋貨號、款式或檔名","Search code, style or file")} />
+      {select(t("全部工廠","All factories", "全部工厂"),subset.map(c=>c.factory),factory,setFactory)}
+      {select(t("生產狀態","Production", "生产状态"),cards.map(c=>c.status),status,setStatus)}
+      {select(t("核對項目","Review", "核对项目"),cards.flatMap(c=>c.issues),issue,setIssue)}
+      <input value={query} onChange={e=>setQuery(e.target.value)} placeholder={t("搜尋貨號、款式或檔名","Search code, style or file", "搜寻货号、款式或档名")} />
       <strong aria-live="polite">{filtered.length} / {cards.length}</strong>
     </div>
     <div className="art-grid">{filtered.map(c=><article key={c.sha}>
@@ -56,7 +57,7 @@ export default function Catalogue({cards,en=false,action}:{cards:Card[];en?:bool
         <p className={c.status==="狀態衝突"?"warn":""}>{c.status}</p>
         {c.issues.length>0&&<p className="warn">{c.issues.join(" · ")}</p>}
         {action?.(c)}
-        <details><summary>{t("來源","Sources")} × {c.paths.length}</summary>
+        <details><summary>{t("來源","Sources", "来源")} × {c.paths.length}</summary>
           {c.paths.map(p=><p key={p}>{p}</p>)}<p>{c.faces.toLocaleString()} triangles</p><code>SHA-256　{c.sha}</code>
         </details>
       </section>
