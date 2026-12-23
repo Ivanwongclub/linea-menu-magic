@@ -73,9 +73,9 @@ export async function uploadLogoAsset({
   brandId: string | null;
 }): Promise<string> {
   const assetId = randomUUID();
-  const path = logoStoragePath(brandId ?? ownerId, assetId, mimeType);
+  const path = logoStoragePath(brandId ? brandId + "/" + ownerId : ownerId, assetId, mimeType);
   const body = raster ? dataUrlToBlob(raster, mimeType) : new Blob([svg ?? ""], { type: mimeType });
-  const uploaded = await supabase.storage.from(LOGO_BUCKET).upload(path, body, { upsert: true, contentType: mimeType });
+  const uploaded = await supabase.storage.from(LOGO_BUCKET).upload(path, body, { upsert: false, contentType: mimeType });
   if (uploaded.error) throw new Error(uploaded.error.message);
   const inserted = await supabase.from("design_assets").insert({
     id: assetId,
@@ -95,14 +95,15 @@ export async function uploadLogoAsset({
   return assetId;
 }
 
-/** Deleting a logo layer takes its asset with it (R7); the file is kept in memory so an undo can restore it. */
+/** Remove only unreferenced uploads. History and submitted quotes retain their logos. */
 export async function deleteLogoAsset(assetId: string): Promise<void> {
   const { data } = await supabase.from("design_assets").select("storage_path, original_filename, brand_id, owner_id, mime_type").eq("id", assetId).maybeSingle();
   if (!data) return;
   const mimeType = data.mime_type ?? "image/svg+xml";
   const source = assetCache.get(assetId) ?? (await downloadLogo(data.storage_path, mimeType));
+  const removed = await supabase.from("design_assets").delete().eq("id", assetId).select("id").maybeSingle();
+  if (!removed.data || removed.error) return;
   if (source) deleted.set(assetId, { path: data.storage_path, filename: data.original_filename, source, mimeType, brandId: data.brand_id, ownerId: data.owner_id });
-  await supabase.from("design_assets").delete().eq("id", assetId);
   await supabase.storage.from(LOGO_BUCKET).remove([data.storage_path]);
 }
 
@@ -121,10 +122,10 @@ async function downloadLogo(path: string, mimeType: string): Promise<LogoSource 
 async function restoreLogoAsset(assetId: string): Promise<void> {
   const record = deleted.get(assetId);
   if (!record) return;
-  deleted.delete(assetId);
   const body = record.source.kind === "raster" ? dataUrlToBlob(record.source.url, record.mimeType) : new Blob([record.source.svg], { type: record.mimeType });
-  await supabase.storage.from(LOGO_BUCKET).upload(record.path, body, { upsert: true, contentType: record.mimeType });
-  await supabase.from("design_assets").insert({
+  const upload = await supabase.storage.from(LOGO_BUCKET).upload(record.path, body, { upsert: false, contentType: record.mimeType });
+  if (upload.error) return;
+  const restored = await supabase.from("design_assets").insert({
     id: assetId,
     owner_id: record.ownerId,
     brand_id: record.brandId,
@@ -134,6 +135,11 @@ async function restoreLogoAsset(assetId: string): Promise<void> {
     mime_type: record.mimeType,
     size_bytes: body.size,
   });
+  if (restored.error) {
+    await supabase.storage.from(LOGO_BUCKET).remove([record.path]);
+    return;
+  }
+  deleted.delete(assetId);
   assetCache.set(assetId, record.source);
 }
 
@@ -155,21 +161,31 @@ export function useLogoSources(layers: Layer[]): Record<string, LogoSource> {
 
   useEffect(() => {
     const ids = assetIds ? assetIds.split(",") : [];
-    const missing = ids.filter((id) => !assetCache.has(id));
+    setFetched({});
     let live = true;
+    let revision = 0;
     const load = async () => {
+      const current = ++revision;
       for (const id of ids.filter((i) => deleted.has(i))) await restoreLogoAsset(id);
-      if (missing.length) {
-        const { data } = await supabase.from("design_assets").select("id, storage_path, mime_type").in("id", missing);
+      if (ids.length) {
+        const { data } = await supabase.from("design_assets").select("id, storage_path, mime_type").in("id", ids);
+        if (!live || current !== revision) return;
+        const allowed = new Set(data?.map(row => row.id));
+        for (const id of ids) if (!allowed.has(id)) assetCache.delete(id);
         for (const row of data ?? []) {
+          if (assetCache.has(row.id)) continue;
           const source = await downloadLogo(row.storage_path, row.mime_type ?? "image/svg+xml");
+          if (!live || current !== revision) return;
           if (source) assetCache.set(row.id, source);
         }
       }
-      if (live) setFetched(Object.fromEntries(ids.filter((id) => assetCache.has(id)).map((id) => [id, assetCache.get(id) as LogoSource])));
+      if (live && current === revision) setFetched(Object.fromEntries(ids.filter((id) => assetCache.has(id)).map((id) => [id, assetCache.get(id) as LogoSource])));
     };
-    void load();
+    const refresh = () => void load();
+    refresh();
+    window.addEventListener("focus", refresh);
     return () => {
+      window.removeEventListener("focus", refresh);
       live = false;
     };
   }, [assetIds]);
@@ -177,7 +193,7 @@ export function useLogoSources(layers: Layer[]): Record<string, LogoSource> {
   return useMemo(() => {
     const sources: Record<string, LogoSource> = {};
     for (const layer of logoLayers) {
-      const fromAsset = layer.content.asset_id ? fetched[layer.content.asset_id] ?? assetCache.get(layer.content.asset_id) : undefined;
+      const fromAsset = layer.content.asset_id ? fetched[layer.content.asset_id] : undefined;
       const file = pending[layer.id];
       const fromDraft: LogoSource | undefined = file?.raster ? { kind: "raster", url: file.raster } : file?.svg ? { kind: "svg", svg: file.svg } : undefined;
       const source = fromAsset ?? fromDraft;

@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import { Button } from "@/components/ui/button";
 import { RefreshCw, ArrowRight } from "lucide-react";
-import { Quotation } from "./Quotation";
+import { Quotation, QuoteAccess } from "./Quotation";
 import "./sales.css";
 
 export type Quote = {
@@ -92,7 +92,7 @@ const englishLabels: Record<string, string> = {
   close: "Closed",
   submitted: "Received",
 };
-const date = (s: string) => new Date(s).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+const date = (s: string, lang: string) => new Date(s).toLocaleString(lang==="en"?"en-GB":lang, { dateStyle: "medium", timeStyle: "short" });
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Hong_Kong" }).format(new Date());
 async function inbox(p: Record<string, Json>) {
   const { data, error } = await supabase.rpc(p.staff && !p.id ? "sales_queue" : "sales_inbox", { p });
@@ -100,6 +100,8 @@ async function inbox(p: Record<string, Json>) {
   return data as unknown as Inbox;
 }
 export default function Sales({ staff = false }: { staff?: boolean }) {
+  const {language}=useI18n();
+  const tr=(en:string,tw:string,cn=tw)=>language==="en"?en:language==="zh-Hans"?cn:tw;
   const { session, loading } = useAuth();
   const { hash } = useLocation();
   const key = !staff && hash ? hash.slice(1) : "";
@@ -108,9 +110,9 @@ export default function Sales({ staff = false }: { staff?: boolean }) {
     return (
       <div className="p-16 text-center">
         <Link className="underline" to="/designer-studio/login?next=/designer-studio/enquiries">
-          Sign in to view your enquiries
+          {tr("Sign in to view your enquiries", "登入查看查詢", "登入查看查询")}
         </Link>{" "}
-        or use your private receipt link.
+        {tr("or use your private receipt link.", "或使用私人查詢連結。", "或使用私人查询连结。")}
       </div>
     );
   return (
@@ -140,7 +142,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
   const [failure, setFailure] = useState("");
   const scope = { staff, key: token };
   const filter = { ...scope, search, status, queue, mine: mine ? "yes" : "", offset };
-  const config = { retry: false, gcTime: 0, refetchOnWindowFocus: false };
+  const config = { retry: false, gcTime: 0, refetchOnWindowFocus: true };
   const list = useQuery({
     ...config,
     refetchInterval: staff && !editing && !busy ? 60000 : false,
@@ -155,7 +157,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
     enabled: !!id,
     queryFn: () => inbox({ ...scope, id }),
   });
-  const r = detail.data?.items[0];
+  const r = detail.isError || list.isError ? undefined : detail.data?.items[0];
   const issued = r?.events.filter((ev) => ev.kind === "sent").at(-1);
   const active = rows.find((t) => t.id === id);
   function reset() {
@@ -181,8 +183,8 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
       if (error) {
         setFailure(
           error.message.includes("Case changed")
-            ? "This enquiry has changed. Refresh and review before retrying."
-            : "Update failed. Check permissions, terms and expiry, then refresh.",
+            ? tr("This enquiry has changed. Refresh and review before retrying.", "查詢已更新，請重新整理後再試。", "查询已更新，请重新整理后再试。")
+            : tr("Update failed. Check permissions, terms and expiry, then refresh.", "更新失敗，請檢查權限、條款及有效期。", "更新失败，请检查权限、条款及有效期。"),
         );
         return;
       }
@@ -190,12 +192,16 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
       select(r.id);
       await refresh();
     } catch {
-      setFailure("Connection interrupted. Refresh and check the history before repeating this action.");
+      setFailure(tr("Connection interrupted. Refresh and check the history before repeating this action.", "連線中斷，請重新整理並查看紀錄後再試。", "连线中断，请重新整理并查看纪录后再试。"));
     } finally {
       setBusy(false);
     }
   }
   return (
+    <QuoteAccess.Provider value={async () => {
+      const fresh = (await inbox({ ...scope, id })).items[0];
+      return !!fresh && fresh.id === r?.id && fresh.version === r.version;
+    }}>
     <div className="sales mx-auto max-w-7xl py-6 px-4 text-sm">
       <header className="flex gap-4 justify-between items-center flex-wrap mb-6">
         <div>
@@ -207,7 +213,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
         <div className="flex gap-2">
           {!staff && (
             <Button asChild variant="outline">
-              <Link to="/contact">New enquiry</Link>
+              <Link to="/contact">{tr("New enquiry", "新增查詢", "新增查询")}</Link>
             </Button>
           )}
           <Button
@@ -223,7 +229,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
         </div>
       </header>
       {staff && list.data && (
-        <nav aria-label="Follow-up queues" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-5">
+        <nav aria-label={tr("Follow-up queues", "跟進清單", "跟进清单")} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-5">
           {(Object.keys(queues) as Queue[]).map((k) => (
             <button
               type="button"
@@ -254,8 +260,8 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
       {list.error || detail.error ? (
         <p role="alert">
           {staff
-            ? "Unable to open inbox. Check your sales access and connection."
-            : "Unable to load enquiries. Check your link and connection."}
+            ? tr("Unable to open inbox. Check your sales access and connection.", "無法開啟查詢，請檢查業務權限及網絡。", "无法开启查询，请检查业务权限及网络。")
+            : tr("Unable to load enquiries. Check your link and connection.", "無法載入查詢，請檢查連結及網絡。", "无法载入查询，请检查连结及网络。")}
         </p>
       ) : (
         <div className={token ? "max-w-3xl mx-auto" : "grid gap-6 lg:grid-cols-[310px_1fr]"}>
@@ -263,7 +269,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
             <aside className="space-y-3 max-h-[60vh] overflow-auto">
               <input
                 type="search"
-                aria-label="Search"
+                aria-label={tr("Search", "搜尋", "搜寻")}
                 placeholder={tr("Search reference, name or product","搜尋編號、名稱或產品","搜索编号、名称或产品")}
                 value={search}
                 onChange={(e) => {
@@ -273,7 +279,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
               />
               <div className="flex gap-3 items-center">
                 <select
-                  aria-label="Status"
+                  aria-label={tr("Status", "狀態", "状态")}
                   value={status}
                   onChange={(e) => {
                     reset();
@@ -346,28 +352,28 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                                 t.tags?.includes("late") ? "text-orange-800 font-medium" : "text-teal-800"
                               }
                             >
-                              {t.tags?.includes("late") ? "Overdue" : "Follow up"} · {t.due}
+                              {t.tags?.includes("late") ? tr("Overdue", "已逾期", "已逾期") : tr("Follow up", "跟進", "跟进")} · {t.due}
                             </span>
                           )}
                           {t.tags?.includes("expired") && <span className="text-red-800">{tr("Quote expired","報價已過期","报价已过期")}</span>}
                         </div>
                       </>
                     ) : (
-                      <div className="text-xs text-stone-500">{date(t.updated)}</div>
+                      <div className="text-xs text-stone-500">{date(t.updated,language)}</div>
                     )}
                   </button>
                 ))}
               </div>
               <div className="flex justify-between">
-                {offset > 0 && <button onClick={() => setOffset(offset - 30)}>Previous</button>}
-                {list.data?.items.length === 31 && <button onClick={() => setOffset(offset + 30)}>Next</button>}
+                {offset > 0 && <button onClick={() => setOffset(offset - 30)}>{tr("Previous", "上一頁", "上一页")}</button>}
+                {list.data?.items.length === 31 && <button onClick={() => setOffset(offset + 30)}>{tr("Next", "下一頁", "下一页")}</button>}
               </div>
             </aside>
           )}
           <section className="min-w-0">
             {staff && active && r && active.version !== r.version && !busy && (
               <p role="status" className="p-3 bg-amber-50">
-                Updated by another user. Refresh before continuing.
+                {tr("Updated by another user. Refresh before continuing.", "其他人已更新此查詢，請重新整理。", "其他人已更新此查询，请重新整理。")}
               </p>
             )}
             {failure && (
@@ -394,7 +400,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                   </div>
                   <h2 className="font-semibold text-xl">
                     {r.name || r.product || labels[r.subject]}{" "}
-                    {r.quantity && " · " + r.quantity.toLocaleString() + " pcs"}
+                    {r.quantity && " · " + r.quantity.toLocaleString() + tr(" pcs"," 件"," 件")}
                   </h2>
                   <div>
                     {[r.contact.name, r.contact.company, r.contact.email, r.contact.phone]
@@ -409,8 +415,8 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                         {issued.data.total?.toLocaleString("en-GB", { minimumFractionDigits: 2 })}
                       </b>
                       <span className="mr-auto">
-                        {String(issued.data.until) < today() ? "Expired" : tr("Valid through","有效期至","有效期至")} · {issued.data.until}{" "}
-                        (HK)
+                        {String(issued.data.until) < today() ? tr("Expired", "已逾期", "已逾期") : tr("Valid through","有效期至","有效期至")} · {issued.data.until}{" "}
+                        {tr("(HK)", "（香港時間）", "（香港时间）")}
                       </span>
                       <Quotation ticket={r} quote={issued.data as Quote} issued={issued.at} />
                     </div>
@@ -418,19 +424,18 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                   {r.snapshot && (
                     <details className="bg-stone-50 p-3">
                       <summary className="cursor-pointer">
-                        Design at submission · {r.product} {String(r.snapshot.recipe?.finish_id || "")} ·{" "}
+                        {tr("Design at submission ·", "提交時的設計 ·", "提交时的设计 ·")} {r.product} {String(r.snapshot.recipe?.finish_id || "")} ·{" "}
                         {Array.isArray(r.snapshot.recipe?.layers) ? r.snapshot.recipe.layers.length : 0}{" "}
-                        {r.snapshot.recipe?.layers?.length === 1 ? "layer" : "layers"}
+                        {language === "en" ? (r.snapshot.recipe?.layers?.length === 1 ? "layer" : "layers") : tr("","個圖層","个图层")}
                       </summary>
                       <pre className="text-xs overflow-auto max-h-60">
-                        {JSON.stringify(r.snapshot.recipe, null, 2)}
+                        {language==="en" ? JSON.stringify(r.snapshot.recipe, null, 2) : r.name || tr("","已儲存設計","已保存设计")}
                       </pre>
                     </details>
                   )}
                   {staff && r.guest && (
                     <p className="text-stone-600 text-xs">
-                      Guest · replies appear on their private link. Email address unverified. Follow up directly if
-                      needed.
+                      {tr("Guest · replies appear on their private link. Email address unverified. Follow up directly if needed.", "訪客可透過私人連結查看回覆。電郵地址尚未核實，必要時請直接跟進。", "访客可透过私人连结查看回复。电邮地址尚未核实，必要时请直接跟进。")}
                     </p>
                   )}
                   {staff && r.state !== "closed" && (
@@ -441,7 +446,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                         void act("assign", { owner: String(new FormData(e.currentTarget).get("owner")) });
                       }}
                     >
-                      <select name="owner" aria-label="Owner" defaultValue={r.assigned || uid}>
+                      <select name="owner" aria-label={tr("Owner", "負責人", "负责人")} defaultValue={r.assigned || uid}>
                         {detail.data.staff?.map((u) => (
                           <option value={u.id} key={u.id}>
                             {u.label}
@@ -457,7 +462,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                     <div className="flex justify-between flex-wrap gap-2">
                       <b className={active.tags?.includes("late") ? "text-orange-800" : "text-teal-900"}>
                         {active.due
-                          ? (active.tags?.includes("late") ? "Overdue since " : "Follow up · ") + active.due
+                          ? (active.tags?.includes("late") ? tr("Overdue since ", "逾期日期 ", "逾期日期 ") : tr("Follow up · ", "跟進日期 · ", "跟进日期 · ")) + active.due
                           : tr("No follow-up scheduled","未安排跟進","未安排跟进")}
                       </b>
                       {active.expiry && (
@@ -477,7 +482,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                       >
                         <label className="max-w-48">
                           <input
-                            aria-label="Follow-up date"
+                            aria-label={tr("Follow-up date", "跟進日期", "跟进日期")}
                             type="date"
                             name="due"
                             min={today()}
@@ -485,7 +490,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                             defaultValue={active.due && active.due > today() ? active.due : today()}
                           />
                         </label>
-                        <Button variant="outline">Set reminder</Button>
+                        <Button variant="outline">{tr("Set reminder", "設定提醒", "设定提醒")}</Button>
                         {active.due && (
                           <Button variant="ghost" type="button" onClick={() => void act("complete")}>
                             {tr("Mark done","完成跟進","完成跟进")}
@@ -493,10 +498,10 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                         )}
                       </form>
                     ) : (
-                      <p className="text-xs">Assign this case to yourself to manage reminders.</p>
+                      <p className="text-xs">{tr("Assign this case to yourself to manage reminders.", "請先將此查詢分配給自己，再設定提醒。", "请先将此查询分配给自己，再设定提醒。")}</p>
                     )}
                     <p className="text-xs text-stone-600">
-                      Internal only · changing this date does not extend a quote.
+                      {tr("Internal only · changing this date does not extend a quote.", "僅供內部使用，修改日期不會延長報價有效期。", "仅供内部使用，修改日期不会延长报价有效期。")}
                     </p>
                   </div>
                 )}
@@ -545,10 +550,10 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                     <article key={ev.id} className="p-4">
                       <div className="flex gap-2 justify-between text-xs text-stone-500 mb-1">
                         <span>
-                          <b className="text-stone-800">{labels[ev.kind]}</b> · {ev.by}
+                          <b className="text-stone-800">{labels[ev.kind]}</b> · {ev.by==="You" ? tr("You","本人") : ev.by==="Customer" ? tr("Customer","客戶","客户") : ev.by==="WINC" ? tr("WINC","業務團隊","业务团队") : ev.by}
                         </span>
                         <span>
-                          {date(ev.at)} {ev.delivery && " · Email " + ev.delivery}
+                          {date(ev.at,language)} {ev.delivery && tr(" · Email "," · 電郵"," · 邮件") + (language==="en" ? ev.delivery : ev.delivery==="sent" ? tr("","已傳送","已发送") : ev.delivery==="failed" ? tr("","傳送失敗","发送失败") : tr("","待傳送","待发送"))}
                         </span>
                       </div>
                       {ev.data.text && <p className="whitespace-pre-wrap">{ev.data.text}</p>}
@@ -560,17 +565,17 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                               {String(ev.data.until) >= today() ? (
                                 <Button
                                   onClick={() =>
-                                    confirm("Accept this quotation and its terms?") && void act("accept")
+                                    confirm(tr("Accept this quotation and its terms?", "接受此報價及條款？", "接受此报价及条款？")) && void act("accept")
                                   }
                                 >
                                   {tr("Accept quote","接受報價","接受报价")}
                                 </Button>
                               ) : (
-                                <span>Expired · request a revision</span>
+                                <span>{tr("Expired · request a revision", "已逾期，請要求修改報價。", "已逾期，请要求修改报价。")}</span>
                               )}
                               <Button
                                 variant="outline"
-                                onClick={() => confirm("Decline this quotation?") && void act("decline")}
+                                onClick={() => confirm(tr("Decline this quotation?", "拒絕此報價？", "拒绝此报价？")) && void act("decline")}
                               >
                                 {tr("Decline","拒絕","拒绝")}
                               </Button>
@@ -587,7 +592,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                     <Button
                       variant="outline"
                       onClick={() =>
-                        confirm("Close this enquiry? Further replies will be disabled.") && void act("close")
+                        confirm(tr("Close this enquiry? Further replies will be disabled.", "結束查詢後將不能回覆，是否繼續？", "结束查询后将不能回复，是否继续？")) && void act("close")
                       }
                     >
                       {tr("Close enquiry","結束查詢","结束查询")}
@@ -601,23 +606,26 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
         </div>
       )}
     </div>
+    </QuoteAccess.Provider>
   );
 }
 
 function QuoteCard({ ticket: r, quote: q, issued }: { ticket: Ticket; quote: Quote; issued?: string }) {
+  const {language}=useI18n();
+  const tr=(en:string,tw:string,cn=tw)=>language==="en"?en:language==="zh-Hans"?cn:tw;
   return (
     <div className="bg-stone-50 my-3 p-4 space-y-2">
       <small>
-        WIN-CYC / {r.ref} / {!issued ? "INTERNAL DRAFT" : "QUOTATION"} {q.number}
+        WIN-CYC / {r.ref} / {!issued ? tr("INTERNAL DRAFT", "內部草稿", "内部草稿") : tr("QUOTATION", "報價單", "报价单")} {q.number}
       </small>
       <div>
-        {r.contact.company || r.contact.name} · {r.name || r.product || "Custom request"}
+        {r.contact.company || r.contact.name} · {r.name || r.product || tr("Custom request", "訂製要求", "订制要求")}
       </div>
       <div className="text-xl font-semibold">
         {q.currency} {q.total.toFixed(2)}
       </div>
       <div>
-        {q.quantity} pcs × {q.price} · Lead time {q.days} days · Valid through {q.until} (HK)
+        {q.quantity} {tr("pcs ×", "件 ×", "件 ×")} {q.price} {tr("· Lead time", "· 交貨期", "· 交货期")} {q.days} {tr("days · Valid through", "天 · 有效期至", "天 · 有效期至")} {q.until} {tr("(HK)", "（香港時間）", "（香港时间）")}
       </div>
       <p className="whitespace-pre-wrap">{q.terms}</p>
       <Quotation ticket={r} quote={q} issued={issued} />
@@ -646,12 +654,12 @@ function QuoteTools({
   if (!editable && !(r.state === "draft" && approve)) return null;
   return (
     <div className="border p-5 space-y-3">
-      <small>QUOTATION · INTERNAL</small>
+      <small>{tr("QUOTATION · INTERNAL", "內部報價", "内部报价")}</small>
       {q && ["draft", "approved"].includes(r.state) && <QuoteCard ticket={r} quote={q} />}
       {editable && (
         <details open={!["draft", "approved"].includes(r.state)}>
           <summary className="cursor-pointer font-medium">
-            {r.state === "open" ? "Prepare quotation" : "Edit terms & price"}
+            {r.state === "open" ? tr("Prepare quotation", "建立報價", "建立报价") : tr("Edit terms & price", "修改條款及價格", "修改条款及价格")}
           </summary>
           <form
             className="space-y-3 mt-3"
@@ -707,17 +715,17 @@ function QuoteTools({
             />
             <div className="flex gap-4 items-center">
               <Button>{tr("Save draft","儲存草稿","保存草稿")}</Button>{" "}
-              {price && "Estimated total " + (Number(price) * Number(r.quantity)).toFixed(2)}
+              {price && tr("Estimated total ", "預計總額 ", "预计总额 ") + (Number(price) * Number(r.quantity)).toFixed(2)}
             </div>
           </form>
         </details>
       )}
-      {expired && <p>Expired · update the validity date before issuing.</p>}
+      {expired && <p>{tr("Expired · update the validity date before issuing.", "報價已逾期，請先更新有效日期。", "报价已逾期，请先更新有效日期。")}</p>}
       {!expired &&
         r.state === "draft" &&
         (approve ? <Button onClick={() => void act("approve")}>{tr("Approve quote","批准報價","批准报价")}</Button> : <p>{tr("Awaiting approval","等待批准","等待批准")}</p>)}
       {!expired && r.state === "approved" && owner && (
-        <Button onClick={() => confirm("Publish to the customer portal?") && void act("sent")}>
+        <Button onClick={() => confirm(tr("Publish to the customer portal?", "向客戶發出報價？", "向客户发出报价？")) && void act("sent")}>
           {tr("Issue quote","發出報價","发出报价")} <ArrowRight className="ml-2" size={14} />
         </Button>
       )}

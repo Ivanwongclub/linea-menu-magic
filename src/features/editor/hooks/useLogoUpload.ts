@@ -1,3 +1,4 @@
+import { supabase } from "@/integrations/supabase/client";
 import { randomUUID } from "@/lib/uuid";
 import { useRef, useState, type ChangeEvent } from "react";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -43,7 +44,7 @@ function printedLayer<T extends Layer>(layer: T): T {
  * becomes a `design_assets` row.
  */
 export function useLogoUpload({ faceDiameterMm, minDepthMm }: { faceDiameterMm: number; minDepthMm: number | null }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { user, primaryBrand } = useAuth();
   const { isStaff } = useDesignerStaffStatus();
   const addLayer = useEditorStore((s) => s.addLayer);
@@ -70,7 +71,13 @@ export function useLogoUpload({ faceDiameterMm, minDepthMm }: { faceDiameterMm: 
     try {
       const raster = isRasterMime(file.type);
       const layerId = randomUUID();
-      const brandId = isStaff ? null : primaryBrand?.id ?? null;
+      let brandId = isStaff ? null : primaryBrand?.id ?? null;
+      if (user && artwork_key) {
+        const { data, error } = await supabase.rpc("cms_model_owner", { k: artwork_key }).single();
+        if (error || !data) throw new Error("Unavailable");
+        if (!isCurrentContext()) return;
+        brandId = data.brand;
+      }
 
       if (raster) {
 
@@ -114,7 +121,7 @@ export function useLogoUpload({ faceDiameterMm, minDepthMm }: { faceDiameterMm: 
         addLayer(newLogoLayer(layerId, faceDiameterMm, artwork.aspect, null, minDepthMm), { filename: file.name, svg, mimeType: "image/svg+xml" });
       }
     } catch (error) {
-      if (isCurrentContext()) setLogoError(t("editor.branding.logoFailed", { reason: String((error as Error)?.message ?? error) }));
+      if (isCurrentContext()) setLogoError(t("editor.branding.logoFailed", { reason: language === "en" ? String((error as Error)?.message ?? error) : language === "zh-Hans" ? "请检查品牌权限和网络连接" : "請檢查品牌權限及網絡連線" }));
     } finally {
       setUploading(false);
     }

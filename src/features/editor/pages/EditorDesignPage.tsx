@@ -216,7 +216,7 @@ export function EditorDesignPage({ designId }: { designId: string }) {
         <div className="max-w-md text-center space-y-3">
           <h1 className="text-base font-light tracking-wide text-foreground">{t("editor.design.versionUnavailableTitle")}</h1>
           <p className="text-sm text-muted-foreground">{t("editor.design.versionUnavailableBody")}</p>
-          {fallbackError && <p role="alert" className="text-sm text-destructive">{fallbackError}</p>}
+          {fallbackError && <p role="alert" className="text-sm text-destructive">{language === "en" ? fallbackError : language === "zh-Hans" ? "无法载入设计，请检查版本及品牌权限。" : "無法載入設計，請檢查版本及品牌權限。"}</p>}
           <Button onClick={() => void openCurrentProduct()} disabled={openingCurrentProduct} variant="outline" className="rounded-none">
             {t("editor.design.openCurrentProduct")}
           </Button>

@@ -1,35 +1,49 @@
-import { useEffect, useRef } from "react";
+import { createContext, useContext, useState, useEffect, useRef } from "react";
+import { useI18n } from "@/features/i18n/I18nProvider";
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import type { Ticket, Quote } from "./Sales";
 import sheetStyle from "./quotation.css?inline";
 
-const hkDate = (s: string) =>
-  new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Hong_Kong" }).format(new Date(s));
+export const QuoteAccess = createContext<() => Promise<boolean>>(async () => false);
+const hkDate = (s: string, language: string) =>
+  new Intl.DateTimeFormat(language==="en"?"en-GB":language, { dateStyle: "medium", timeZone: "Asia/Hong_Kong" }).format(new Date(s));
 
 export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Quote; issued?: string }) {
+  const {language}=useI18n();
+  const tr=(en:string,tw:string,cn=tw)=>language==="en"?en:language==="zh-Hans"?cn:tw;
+  const verify = useContext(QuoteAccess);
+  const [open, setOpen] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  async function authorize() {
+    const valid = await verify().catch(() => false);
+    setBlocked(!valid);
+    if (!valid) setOpen(false);
+    return valid;
+  }
   const printFrame = useRef<HTMLIFrameElement | null>(null);
   useEffect(() => () => printFrame.current?.remove(), []);
   const sheet = useRef<HTMLDivElement>(null);
   const code = ticket.ref + "-Q" + String(quote.number).padStart(2, "0");
-  const item = ticket.name || ticket.product || "Custom request";
+  const item = ticket.name || ticket.product || tr("Custom request", "訂製要求", "订制要求");
   const contact = ticket.contact;
   const money = quote.total.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  function print() {
+  async function print() {
+    if (!await authorize() || !sheet.current) return;
     // Copy only the rendered sheet. Never print the portal, private notes or guest URL.
     printFrame.current?.remove();
     const frame = document.createElement("iframe");
     printFrame.current = frame;
-    frame.title = "Print quotation";
+    frame.title = tr("Print quotation", "列印報價單", "列印报价单");
     frame.style.cssText = "position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0";
     document.body.appendChild(frame);
     const doc = frame.contentDocument!,
       win = frame.contentWindow!;
-    doc.title = (issued ? "" : "DRAFT-") + code;
+    doc.title = (issued ? "" : tr("DRAFT-","草稿-")) + code;
     const style = doc.createElement("style");
     style.textContent = "@page {size:A4;margin:20mm 17mm} body {margin:0}" + sheetStyle;
     doc.head.append(style);
-    doc.body.append(sheet.current!.cloneNode(true));
+    doc.body.append(sheet.current.cloneNode(true));
     win.addEventListener("afterprint", () => setTimeout(() => frame.remove(), 0), { once: true });
     setTimeout(() => frame.remove(), 120000);
     const trigger = document.activeElement;
@@ -37,20 +51,24 @@ export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Qu
     if (trigger instanceof HTMLElement) trigger.focus();
   }
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={next => {
+      if (!next) setOpen(false);
+      else void authorize().then(setOpen);
+    }}>
+      {blocked && <span role="alert">{tr("Refresh to check access.","請重新整理並確認權限。","请刷新并确认权限。")}</span>}
       <DialogTrigger asChild>
         <button type="button" className="font-semibold underline underline-offset-4 text-teal-900">
-          {issued ? "Preview PDF" : "Preview draft"}
+          {issued ? tr("Preview PDF", "預覽報價單", "预览报价单") : tr("Preview draft", "預覽草稿", "预览草稿")}
         </button>
       </DialogTrigger>
       <DialogContent className="max-w-[min(920px,98vw)] max-h-[95vh] flex flex-col gap-3 bg-stone-100 p-4">
         <div className="flex flex-wrap items-center justify-between pr-8 gap-2">
           <div>
             <DialogTitle>{code}</DialogTitle>
-            <DialogDescription>Use A4 and turn off browser headers and footers.</DialogDescription>
+            <DialogDescription>{tr("Use A4 and turn off browser headers and footers.", "請選用Ａ４直向紙張，並關閉瀏覽器頁首及頁尾。", "请选择Ａ４纵向纸张，并关闭浏览器页首及页尾。")}</DialogDescription>
           </div>
           <Button type="button" onClick={print}>
-            Print / Save PDF
+            {tr("Print / Save PDF", "列印或另存報價單", "打印或另存报价单")}
           </Button>
         </div>
         <div className="overflow-auto">
@@ -59,34 +77,34 @@ export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Qu
             <div className="sheet-head">
               <div>
                 <b>WIN-CYC</b>
-                <div>GROUP LIMITED</div>
+                {language==="en" && <div>GROUP LIMITED</div>}
               </div>
               <div>
-                <strong>{issued ? "Quotation" : "Internal draft"}</strong>
+                <strong>{issued ? tr("Quotation", "報價單", "报价单") : tr("Internal draft", "內部草稿", "内部草稿")}</strong>
                 <div>{code}</div>
               </div>
             </div>
             <div className="sheet-parties">
               <div>
-                <small>Prepared for</small>
+                <small>{tr("Prepared for", "收件人", "收件人")}</small>
                 <h2>{contact.company || contact.name}</h2>
                 {contact.company && <div>{contact.name}</div>}
                 <div>{contact.email}</div>
               </div>
               <div>
-                <small>{issued ? "Issued" : "Status"}</small>
-                <b>{issued ? hkDate(issued) : "Not issued"}</b>
-                <small>Valid through · Hong Kong</small>
-                <b>{hkDate(quote.until)}</b>
+                <small>{issued ? tr("Issued", "發出日期", "发出日期") : tr("Status", "狀態", "状态")}</small>
+                <b>{issued ? hkDate(issued, language) : tr("Not issued", "尚未發出", "尚未发出")}</b>
+                <small>{tr("Valid through · Hong Kong", "有效期至（香港時間）", "有效期至（香港时间）")}</small>
+                <b>{hkDate(quote.until, language)}</b>
               </div>
             </div>
             <table>
               <thead>
                 <tr>
-                  <th>Product / Design</th>
-                  <th>Qty (pcs)</th>
-                  <th>Unit ({quote.currency})</th>
-                  <th>Amount</th>
+                  <th>{tr("Product / Design", "產品或設計", "产品或设计")}</th>
+                  <th>{tr("Qty (pcs)", "數量（件）", "数量（件）")}</th>
+                  <th>{tr("Unit (", "單價（", "单价（")}{quote.currency})</th>
+                  <th>{tr("Amount", "金額", "金额")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -94,7 +112,7 @@ export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Qu
                   <td>
                     <b>{item}</b>
                     {ticket.name && ticket.product && <div>{ticket.product}</div>}
-                    <div>Enquiry {ticket.ref}</div>
+                    <div>{tr("Enquiry", "查詢編號", "查询编号")} {ticket.ref}</div>
                   </td>
                   <td>{quote.quantity.toLocaleString("en-GB")}</td>
                   <td>
@@ -105,21 +123,21 @@ export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Qu
               </tbody>
             </table>
             <div className="sheet-total">
-              <span>Total · {quote.currency}</span>
+              <span>{tr("Total ·", "總額 ·", "总额 ·")} {quote.currency}</span>
               <strong>{money}</strong>
             </div>
             <section>
-              <small>Lead time</small>
-              <b>{quote.days} days</b>
+              <small>{tr("Lead time", "交貨期", "交货期")}</small>
+              <b>{quote.days} {tr("days", "天", "天")}</b>
             </section>
             <section>
-              <small>Commercial terms</small>
+              <small>{tr("Commercial terms", "商業條款", "商业条款")}</small>
               <div className="sheet-terms">{quote.terms}</div>
             </section>
             <div className="sheet-foot">
-              <b>WIN-CYC GROUP LIMITED</b>
+              <b>{language==="en" ? "WIN-CYC GROUP LIMITED" : "WIN-CYC"}</b>
               <span>
-                {code} / {issued ? "Quote record" : "For internal review only"}
+                {code} / {issued ? tr("Quote record", "正式報價", "正式报价") : tr("For internal review only", "僅供內部審閱", "仅供内部审阅")}
               </span>
             </div>
           </div>
