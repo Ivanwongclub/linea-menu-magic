@@ -21,6 +21,6 @@ export function SurfaceImage({id,code,className}:{id:string;code:string;classNam
     observer.observe(ref.current!);
     return ()=>{controller.abort();observer.disconnect();URL.revokeObjectURL(url);};
   },[hash]);
-  if (id && !hash) return <CatalogueImage loading="lazy" alt="" className={className} src={'/artwork-cards/'+id+'-'+code+'.webp?v=g'} />;
+  if (/^\d{3}$/.test(id) && !hash) return <CatalogueImage loading="lazy" alt="" className={className} src={'/artwork-cards/'+id+'-'+code+'.webp?v=g'} />;
   return <img ref={ref} loading="lazy" alt="" className={className} src={src || '/finish-previews/'+code+'.webp?v=g'} />;
 }

@@ -2121,6 +2121,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      import_products: { Args: { rows_in: Json; action_in: string }; Returns: Json }
       apply_structure_template: {
         Args: {k:string;parts:number;expected:number;layout:Json;template_id:string;category_name:string;private_model:boolean}
         Returns: number

@@ -383,6 +383,9 @@ export default function ProductDetail() {
                 </div>
               </div>
 
+              {product.recycled != null && <p>{language==="en"?"Recycled content":language==="zh-Hans"?"含再生材料":"含再生材料"} · {product.recycled
+                ? [language==="en"?"Yes":"是",product.recycled_material,product.recycled_percent!=null?product.recycled_percent+"%":null].filter(Boolean).join(" · ")
+                : language==="en"?"No":"否"}</p>}
               {product.size_text&&<p>{language==="en"?"Size":"尺寸"} · {product.size_text}</p>}
               {product.material_content&&<p>{language==="en"?"Material content":"物料成分"} · {product.material_content}</p>}
               {/* Brief description */}

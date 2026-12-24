@@ -907,6 +907,7 @@ export default function AdminProductEditor() {
       {chosen&&<SurfaceImage id={chosen.id} code="01" className="w-full h-48 object-contain"/>}
       <p>{l(values.description,values.description_zh_hant,values.description_zh_hans)}</p>
       <p>{[values.item_code,values.size_text,values.material_content,localizedName(options.find(o=>o.kind==="origin"&&o.name===values.origin)??{name:values.origin},language)].filter(Boolean).join(" · ")}</p>
+      {product?.status==="active"&&<a className="underline" href={"/products/"+product.slug} target="_blank" rel="noopener noreferrer">{l("Open published product","查看已發布產品","查看已发布产品")}</a>}
       </DialogContent></Dialog>
       <AlertDialog open={confirmSeedPublish} onOpenChange={setConfirmSeedPublish}>
         <AlertDialogContent data-testid="seed-publish-dialog">

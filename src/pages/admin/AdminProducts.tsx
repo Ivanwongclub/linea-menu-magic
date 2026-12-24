@@ -1,3 +1,4 @@
+import { ProductImport } from "@/features/admin/ProductImport";
 import { CatalogueImage } from "@/features/images/CatalogueImage";
 import {useLocation} from "react-router-dom";
 import Library from "./Library";
@@ -298,6 +299,7 @@ export default function AdminProducts() {
               : t("admin.products.countFiltered", { visible: visible.length, total: products.length })}
           </p>
         </div>
+        <ProductImport />
         <Button size="sm" className="rounded-none" onClick={() => navigate("/admin/products/new")}>
           <Plus className="w-3.5 h-3.5 mr-2" />
           {t("admin.products.new")}

@@ -125,6 +125,7 @@ export type ProductImage = {
 };
 
 export type Product = {
+  recycled?: boolean | null; recycled_material?: string | null; recycled_percent?: number | null;
   artwork_key?:string|null;size_text?:string|null;material_content?:string|null;
   id: string;
   item_code: string;
