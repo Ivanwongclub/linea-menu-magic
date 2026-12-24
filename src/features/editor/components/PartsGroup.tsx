@@ -1,3 +1,4 @@
+import { finishTargets } from "../lib/partFinishes";
 import {detailParts} from "../lib/detailParts";
 import {StructureThumbnail} from "./StructureThumbnail";
 import {describeParts,suggestedNames} from "../lib/structureProfile";
@@ -98,8 +99,8 @@ export function PartsGroup({
   const favorites = useMemo(()=>new Set(library.favorites),[library.favorites]);
   const [scope,setScope] = useState("");
   const [query,setQuery] = useState("");
-  const detail = useMemo(()=>detailParts(meshes ?? []),[meshes]);
-  const [filter, setFilter] = useState<"small"|"faceted"|null>(null);
+  const detail = useMemo(()=>detailParts(meshes ?? [],layout),[meshes,layout]);
+  const [filter, setFilter] = useState<"small"|"faceted"|"gem"|null>(null);
   const trDetail=(en:string,tw:string,cn:string)=>language==="en"?en:language==="zh-Hans"?cn:tw;
   const scoped = scope==="favorites" ? library.favorites : sets.find(s=>s.id===scope)?.indices;
   const single = !!scoped?.length && !scope.startsWith("auto-");
@@ -136,6 +137,7 @@ export function PartsGroup({
   const allowed = subset ? new Set(subset.members) : scoped && new Set(scoped);
   const groups = inspection ? ungrouped.filter(g => (!filter || detail[filter].has(g.index)) && (!allowed || allowed.has(g.index)) &&
     (!term || (/^#?\d+$/.test(term) ? String(g.index+1) === term.replace(/^#/, "") : label(g.index).toLowerCase().includes(term)))) : ungrouped;
+  const batch = filter && report ? finishTargets(recipe,report.groups,groups.map(g=>g.index)) : [];
   const compact=!filter && structure.length>0 && !subset && !raw && !scope && !term;
   const selectedParts=new Set(multiSelection.flatMap(m=>m.kind==="part"?[Number(m.id)]:[]));
   const selectedId = multiSelection.find(item=>item.kind==="part")?.id;
@@ -277,16 +279,24 @@ export function PartsGroup({
           </button>}
         </div>
       </div>}
-      {!!detail.small.size && <div className="flex flex-wrap gap-1 py-1 text-xs">
-        {(["small","faceted"] as const).map(kind=>{
+      {(detail.small.size>0 || detail.gem.size>0) && <div className="flex flex-wrap gap-1 py-1 text-xs">
+        {(["gem","small","faceted"] as const).map(kind=>{
           const count=ungrouped.filter(g=>detail[kind].has(g.index)).length;
           return count ? <button key={kind} type="button" data-testid={"detail-"+kind}
             className="rounded border px-2 py-1.5 aria-pressed:bg-teal-800 aria-pressed:text-white"
             aria-pressed={filter===kind} onClick={()=>{
               changeScope(""); showRaw(false); setFilter(filter===kind?null:kind);
-            }}>{kind==="small"?trDetail("Small parts","細小部件","细小部件"):trDetail("Gem candidates","疑似飾石","疑似饰石")} · {count}</button> : null;
+            }}>{kind==="gem"?trDetail("Gemstones","飾石","饰石"):kind==="small"?trDetail("Small parts","細小部件","细小部件"):trDetail("Gem candidates","疑似飾石","疑似饰石")} · {count}</button> : null;
         })}
-        {filter && <p className="text-muted-foreground">{trDetail("Shape estimate only. Double-click to focus.","按形狀推測，雙擊部件對焦。","按形状推测，双击部件对焦。")}</p>}
+        {filter && <button type="button" data-testid="select-details" disabled={!batch.length}
+          className="w-full rounded bg-teal-900 py-2 text-white disabled:opacity-50" onClick={()=>{
+            useCanvasParts.setState({focus:null,cycle:null});
+            useEditorStore.getState().setEditorTool("select");
+            if (isolatedPart!=null) isolatePart(isolatedPart);
+            select(null);
+            selectRange(batch.map(index=>({kind:"part",id:String(index)})));
+          }}>{trDetail("Select editable results","選取可編輯結果","选取可编辑结果")} · {batch.length}</button>}
+        {filter==="faceted" && <p className="text-muted-foreground">{trDetail("Shape estimate only. Double-click to focus.","按形狀推測，雙擊部件對焦。","按形状推测，双击部件对焦。")}</p>}
       </div>}
       {!!structure.length && !filter && !term && !scope && <div className="space-y-1 py-1" data-testid="structure-sets">
         <button type="button" className="w-full rounded border bg-teal-50 p-2 text-xs text-teal-950" data-testid="toggle-source" onClick={()=>{drill(null);showRaw(subset ? false : !raw)}}>

@@ -162,6 +162,21 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
   });
   const r = detail.isError || list.isError ? undefined : detail.data?.items[0];
   const issued = r?.events.filter((ev) => ev.kind === "sent").at(-1);
+  const stages = ["ordered","production","shipped","fulfilled"];
+  const stage = r?.events.filter(ev=>stages.includes(ev.kind)).at(-1);
+  const nextStep = stages[stage ? stages.indexOf(stage.kind)+1 : 0];
+  const orderLabels: Record<string,string> = {
+    ordered:tr("Order created","已建立訂單","已建立订单"),
+    production:tr("In production","生產中","生产中"),
+    shipped:tr("Shipped","已出貨","已发货"),
+    fulfilled:tr("Completed","已完成","已完成"),
+  };
+  const stepLabels: Record<string,string> = {
+    ordered:tr("Create order","建立訂單","建立订单"),
+    production:tr("Start production","開始生產","开始生产"),
+    shipped:tr("Mark shipped","確認出貨","确认发货"),
+    fulfilled:tr("Complete order","完成訂單","完成订单"),
+  };
   const active = rows.find((t) => t.id === id);
   function reset() {
     setEditing(false);
@@ -425,6 +440,15 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                       <Quotation ticket={r} quote={issued.data as Quote} issued={issued.at} />
                     </div>
                   )}
+                  {(stage || (staff && r.state==="accepted")) && (
+                    <section className="flex flex-wrap items-center gap-3 border p-3">
+                      <strong className="mr-auto">{stage ? stage.data.text+" · "+orderLabels[stage.kind] : tr("Ready to order","待建立訂單","待建立订单")}</strong>
+                      {staff && r.assigned===uid && r.state==="accepted" && nextStep &&
+                        <Button disabled={busy} onClick={()=>{
+                          if(confirm(stepLabels[nextStep]+" · "+r.ref+" · "+issued?.data.currency+" "+issued?.data.total+"?")) void act(nextStep);
+                        }}>{stepLabels[nextStep]}</Button>}
+                    </section>
+                  )}
                   {r.snapshot && (
                     <details className="bg-stone-50 p-3">
                       <summary className="cursor-pointer">
@@ -554,7 +578,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                     <article key={ev.id} className="p-4">
                       <div className="flex gap-2 justify-between text-xs text-stone-500 mb-1">
                         <span>
-                          <b className="text-stone-800">{labels[ev.kind]}</b> · {ev.by==="You" ? tr("You","本人") : ev.by==="Customer" ? tr("Customer","客戶","客户") : ev.by==="WINC" ? tr("WINC","業務團隊","业务团队") : ev.by}
+                          <b className="text-stone-800">{orderLabels[ev.kind] ?? labels[ev.kind]}</b> · {ev.by==="You" ? tr("You","本人") : ev.by==="Customer" ? tr("Customer","客戶","客户") : ev.by==="WINC" ? tr("WINC","業務團隊","业务团队") : ev.by}
                         </span>
                         <span>
                           {date(ev.at,language)} {ev.delivery && tr(" · Email "," · 電郵"," · 邮件") + (language==="en" ? ev.delivery : ev.delivery==="sent" ? tr("","已傳送","已发送") : ev.delivery==="failed" ? tr("","傳送失敗","发送失败") : tr("","待傳送","待发送"))}
@@ -597,7 +621,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                 </div>
                 {staff &&
                   r.assigned === uid &&
-                  ["open", "accepted", "declined", "revision", "draft"].includes(r.state) && (
+                  ["open", "accepted", "declined", "revision", "draft"].includes(r.state) && (!stage || !nextStep) && (
                     <Button
                       variant="outline"
                       onClick={() =>

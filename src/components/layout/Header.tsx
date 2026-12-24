@@ -165,8 +165,9 @@ const Header = () => {
 
   const isHeroPage    = pathname === "/";
   const isTransparent = isHeroPage && !scrolled && !isProductsOpen && !isAboutOpen;
-  const studioCtaHref = session ? "/designer-studio/workspace?tab=library" : "/designer-studio/login";
-  const studioCtaLabel = primaryBrand?.name ?? t("header.cta.b2bLogin");
+  const enquiries = language==="en" ? "My enquiries & orders" : language==="zh-Hans" ? "我的询价及订单" : "我的詢價及訂單";
+  const studioCtaHref = !session ? "/designer-studio/login" : primaryBrand ? "/designer-studio/workspace?tab=library" : "/designer-studio/enquiries";
+  const studioCtaLabel = primaryBrand?.name ?? (session ? enquiries : t("header.cta.b2bLogin"));
 
   useEffect(() => {
     document.body.style.overflow = isMenuOpen ? "hidden" : "";
@@ -390,9 +391,9 @@ const Header = () => {
                     <DropdownMenuItem onClick={() => navigate("/designer-studio/workspace?tab=library")}>
                       {t("header.cta.myWorkspace")}
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => navigate("/designer-studio/designs")}>My designs</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => navigate("/designer-studio/designs")}>{language==="en" ? "My designs" : language==="zh-Hans" ? "我的设计" : "我的設計"}</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => navigate("/designer-studio/enquiries")}>
-                      My enquiries
+                      {enquiries}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={handleSignOut}>
@@ -755,6 +756,7 @@ const Header = () => {
                 <Link to="/contact" onClick={() => setIsMenuOpen(false)} onTouchStart={() => preloadRoute("/contact")}>
                   <Button className="w-full">{t("header.cta.contact")}</Button>
                 </Link>
+                {session && primaryBrand && <Link className="block text-center" to="/designer-studio/enquiries" onClick={()=>setIsMenuOpen(false)}>{enquiries}</Link>}
                 <Link to={studioCtaHref} onClick={() => setIsMenuOpen(false)} onTouchStart={() => preloadRoute(studioCtaHref)}>
                   <Button variant="outline" className="w-full">
                     <span className="truncate">{studioCtaLabel}</span>

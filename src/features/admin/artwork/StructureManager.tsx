@@ -343,7 +343,7 @@ function Edit({
       const { data, error } = await supabase.rpc("save_artwork_structure", {
         k: m.key,
         parts: m.layers.length,
-        layout: auto ? null : groups.map((g) => ({ name: g.name.trim(), indices: g.indices })),
+        layout: auto ? null : groups.map((g) => ({ name: g.name.trim(), indices: g.indices, ...(g.partType ? {partType:g.partType} : {}) })),
         expected: revision,
       });
       if (error || !data) {
@@ -576,6 +576,16 @@ function Edit({
         </div>
         {group && (
           <fieldset disabled={busy} className="p-3 border rounded space-y-3 min-w-0">
+            <label className="block font-semibold">
+              {t("部件類型","Part type","部件类型")}
+              <select className={input+" w-full mt-1"} value={group.partType??""}
+                onChange={e=>change(groups.map((g,i)=>i===active ? {...g,partType:(e.target.value||undefined) as StructureGroup["partType"]}:g))}>
+                <option value="">{t("自動判斷","Automatic","自动判断")}</option>
+                <option value="gem">{t("飾石","Gemstone","饰石")}</option>
+                <option value="metal">{t("金屬","Metal","金属")}</option>
+                <option value="trim">{t("其他裝飾","Other trim","其他装饰")}</option>
+              </select>
+            </label>
             <label className="block font-semibold">
               {t("組名", "Group name", "组名")}
               <input

@@ -23,3 +23,15 @@ test("no details invented for an empty or single mesh", () => {
   assert.equal(detailParts([]).small.size, 0);
   assert.equal(detailParts([new Mesh(new OctahedronGeometry(1))]).faceted.size, 0);
 });
+
+test("reviewed groups override inferred stones for new uploads", () => {
+  const model = [new Mesh(new BoxGeometry(30,15,2)),new Mesh(new OctahedronGeometry(1)),
+    new Mesh(new OctahedronGeometry(1)),new Mesh(new PlaneGeometry(1,1))];
+  const result = detailParts(model, [
+    {name:"Base",indices:[0,1],partType:"metal"},
+    {name:"Stone",indices:[3],partType:"gem"},
+    {name:"Pending",indices:[2]},
+  ]);
+  assert.deepEqual([...result.gem],[3]);
+  assert.deepEqual([...result.faceted],[2]);
+});

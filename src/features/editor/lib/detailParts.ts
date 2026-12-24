@@ -1,8 +1,9 @@
+import type { StructureGroup } from "./structureLayout";
 import { Box3, Vector3, type Mesh } from "three";
 
 // Geometry suggests a shape, never a gemstone material. Work in the
 // catalogue's shared local frame. Avoid per-vertex allocations.
-export function detailParts(meshes: readonly Mesh[]) {
+export function detailParts(meshes: readonly Mesh[], layout?: StructureGroup[] | null) {
   const bounds = new Box3(), size = new Vector3();
   const boxes = meshes.map(({geometry}) => {
     if (!geometry.boundingBox) geometry.computeBoundingBox();
@@ -33,5 +34,13 @@ export function detailParts(meshes: readonly Mesh[]) {
     }
     if (directions.size>=6) faceted.add(i);
   });
-  return {small, faceted};
+  const gem = new Set<number>();
+  for (const group of layout ?? []) {
+    if (!group.partType) continue;
+    for (const i of group.indices) {
+      faceted.delete(i);
+      if (group.partType==="gem") gem.add(i);
+    }
+  }
+  return {small, faceted, gem};
 }

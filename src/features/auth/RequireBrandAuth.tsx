@@ -11,7 +11,7 @@ interface Props {
 
 export default function RequireBrandAuth({ children }: Props) {
   const { session, brands, loading, membershipLoading, signOut } = useAuth();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -47,6 +47,9 @@ export default function RequireBrandAuth({ children }: Props) {
             </p>
           </div>
           <div className="flex flex-col gap-2">
+            <Button asChild variant="outline" className="rounded-none">
+              <Link to="/designer-studio/enquiries">{language==="en" ? "My enquiries & orders" : language==="zh-Hans" ? "我的询价及订单" : "我的詢價及訂單"}</Link>
+            </Button>
             <Button asChild className="rounded-none">
               <Link to="/contact">{t("auth.noBrand.contact")}</Link>
             </Button>

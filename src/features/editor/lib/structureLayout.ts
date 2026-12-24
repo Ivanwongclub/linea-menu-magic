@@ -1,4 +1,4 @@
-export type StructureGroup = { name: string; indices: number[] };
+export type StructureGroup = { name: string; indices: number[]; partType?: "gem" | "metal" | "trim" };
 
 // A layout is a partition, never a filter. Fall back to native parts on version mismatch.
 export function validLayout(groups: unknown, count: number): groups is StructureGroup[] {
@@ -7,6 +7,7 @@ export function validLayout(groups: unknown, count: number): groups is Structure
     names = new Set<string>();
   for (const g of groups) {
     if (
+      (g?.partType !== undefined && !["gem","metal","trim"].includes(g.partType)) ||
       typeof g?.name !== "string" ||
       !g.name.trim() ||
       g.name.length > 60 ||
