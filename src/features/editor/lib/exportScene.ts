@@ -1,7 +1,7 @@
 import { Box3, BufferAttribute, BufferGeometry, Color, Group, Matrix3, OrthographicCamera, PerspectiveCamera, PMREMGenerator, Scene, Sphere, Vector3, WebGLRenderer, type Material, type Mesh, type Object3D, type Texture } from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
-import { zipSync } from "fflate";
+import { Zip, ZipDeflate } from "fflate";
 import type { ShaderPatchOptions } from "./shaderPatch.ts";
 import { brandingLayerId } from "./wireframeMeshes.ts";
 import type { PaintGroup } from "./paintGroups.ts";
@@ -460,7 +460,23 @@ async function encodeTextureMaps(texture: Texture): Promise<EncodedTextureMaps |
 /** Writes geometry, MTL diffuse maps and image sidecars. PBR/custom shader effects remain approximations. */
 async function createObjMtl(root: Group) {
   const clone = cloneExportContent(root);
-  const obj: string[] = ["# WIN-CYC design export; coordinates are millimetres", "mtllib design.mtl"];
+  // Bound transient memory independently of the number of source triangles.
+  const chunks: BlobPart[] = [];
+  const archive = new Zip((error, bytes) => {
+    if (error) throw error;
+    chunks.push(new Blob([new Uint8Array(bytes)]));
+  });
+  const geometryFile = new ZipDeflate("design.obj", { level: 1 });
+  archive.add(geometryFile);
+  const encoder = new TextEncoder();
+  const lines = ["# WIN-CYC design export; coordinates are millimetres", "mtllib design.mtl"];
+  function flush(final: boolean) {
+    geometryFile.push(encoder.encode(lines.length ? lines.join("\n") + "\n" : ""), final);
+    lines.length = 0;
+  }
+  function writeLine(line: string) {
+    if (lines.push(line) >= 8192) flush(false);
+  }
   const mtl: string[] = ["# Diffuse approximation; metallic/roughness PBR is not representable in MTL"];
   const warnings = new Set<string>([
     "OBJ/MTL approximates colour and opacity only; metalness, roughness, clearcoat, anisotropy and custom shader appearance are not preserved.",
@@ -511,17 +527,17 @@ async function createObjMtl(root: Group) {
     const index = geometry.getIndex();
     const { materials, groups } = materialEntries(mesh.material, mesh);
     const objectName = cleanName(mesh.name, `mesh_${vertexOffset}`);
-    obj.push(`o ${objectName}`);
+    writeLine(`o ${objectName}`);
     for (let i = 0; i < positions.count; i++) {
       const v = new Vector3(positions.getX(i), positions.getY(i), positions.getZ(i)).applyMatrix4(mesh.matrixWorld);
-      obj.push(`v ${v.x} ${v.y} ${v.z}`);
+      writeLine(`v ${v.x} ${v.y} ${v.z}`);
     }
-    for (let i = 0; uvs && i < uvs.count; i++) obj.push(`vt ${uvs.getX(i)} ${uvs.getY(i)}`);
+    for (let i = 0; uvs && i < uvs.count; i++) writeLine(`vt ${uvs.getX(i)} ${uvs.getY(i)}`);
     if (normals) {
       const normalMatrix = new Matrix3().getNormalMatrix(mesh.matrixWorld);
       for (let i = 0; i < normals.count; i++) {
         const v = new Vector3(normals.getX(i), normals.getY(i), normals.getZ(i)).applyMatrix3(normalMatrix).normalize();
-        obj.push(`vn ${v.x} ${v.y} ${v.z}`);
+        writeLine(`vn ${v.x} ${v.y} ${v.z}`);
       }
     }
     const faceCount = Math.floor((index?.count ?? positions.count) / 3);
@@ -529,7 +545,7 @@ async function createObjMtl(root: Group) {
     for (const group of groups) {
       const material = materials[group.materialIndex] ?? materials[0];
       const materialName = cleanName(`${objectName}_${material?.name || `material_${group.materialIndex}`}_${materialSerial++}`, `material_${materialSerial}`);
-      obj.push(`usemtl ${materialName}`);
+      writeLine(`usemtl ${materialName}`);
       mtl.push(`newmtl ${materialName}`, "Ka 0 0 0");
       const base = (material as Material & { color?: Color })?.color;
       const srgb = base ? base.clone().convertLinearToSRGB() : new Color(1, 1, 1);
@@ -562,17 +578,23 @@ async function createObjMtl(root: Group) {
           const ni = normals ? normalOffset + vertex + 1 : 0;
           return uvs && normals ? `${vi}/${ti}/${ni}` : uvs ? `${vi}/${ti}` : normals ? `${vi}//${ni}` : `${vi}`;
         });
-        obj.push(`f ${(flipWinding ? corners.reverse() : corners).join(" ")}`);
+        writeLine(`f ${(flipWinding ? corners.reverse() : corners).join(" ")}`);
       }
     }
     vertexOffset += positions.count;
     uvOffset += uvs?.count ?? 0;
     normalOffset += normals?.count ?? 0;
   });
-  files["design.obj"] = new TextEncoder().encode(obj.join("\n") + "\n");
-  files["design.mtl"] = new TextEncoder().encode(mtl.join("\n") + "\n");
-  const bundle = zipSync(files, { level: 6 });
-  return { bytes: bundle, warnings: [...warnings] };
+  flush(true);
+  files["design.mtl"] = encoder.encode(mtl.join("\n") + "\n");
+  for (const [path, bytes] of Object.entries(files)) {
+    const file = new ZipDeflate(path, { level: 6 });
+    archive.add(file);
+    file.push(bytes, true);
+  }
+  archive.end();
+  return { blob: new Blob(chunks, { type: "application/zip" }), warnings: [...warnings] };
+
 }
 
 export async function exportDesign(root: Group, format: DesignExportFormat, baseName: string, selection?: readonly DesignExportSelection[]): Promise<DesignExportResult> {
@@ -583,7 +605,7 @@ export async function exportDesign(root: Group, format: DesignExportFormat, base
   const name = cleanName(baseName.replace(/\.(?:obj\.zip|glb|stl|obj)$/i, ""), "wincyc-design");
   if (format === "obj") {
     const result = await createObjMtl(content);
-    return { blob: new Blob([result.bytes], { type: "application/zip" }), filename: `${name}.obj.zip`, warnings: [...new Set([...warnings, ...result.warnings])] };
+    return { blob: result.blob, filename: `${name}.obj.zip`, warnings: [...new Set([...warnings, ...result.warnings])] };
   }
   if (format === "stl") {
     const binary = new STLExporter().parse(cloneExportContent(content), { binary: true });

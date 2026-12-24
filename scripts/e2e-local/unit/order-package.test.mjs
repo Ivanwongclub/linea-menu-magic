@@ -20,3 +20,7 @@ test("unlinked and mismatched orders cannot export another design",()=>{
  assert.throws(()=>orderPackage({...ticket,events:[{kind:"ordered",data:{...ticket.events[0].data,designVersion:"another"}}]}));
  assert.throws(()=>orderPackage({...ticket,events:[{kind:"ordered",data:{...ticket.events[0].data,quoteNumber:1}}]}));
 });
+test("an order cannot be paired with a substituted proof",()=>{
+ assert.throws(()=>orderPackage({...ticket,snapshot:{...ticket.snapshot,proofVersion:"other"}}));
+ assert.ok(orderPackage({...ticket,snapshot:{...ticket.snapshot,proofVersion:"fixed"}}).length);
+});

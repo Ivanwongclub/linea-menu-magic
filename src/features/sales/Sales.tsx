@@ -44,6 +44,7 @@ const englishQueues = {
 };
 type Queue = keyof typeof englishQueues;
 export type Ticket = {
+  design?:string;
   due?: string;
   expiry?: string;
   tags?: Queue[];
