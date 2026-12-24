@@ -58,7 +58,7 @@ export function ArtworkControls({models,product,size,disabled,onSize,onSwitch}:P
   },[pending,busy,disabled,next.data,next.error,onSwitch,navigate,code]);
   if(!current) return null;
   const results=models.filter(m=>!m.pinnedOnly && matchesTrial(m,intent) && (category==="examples" ? !m.chunks.length : m.chunks.length && (!category||category===m.category)) &&
-    ('#'+m.id+' '+m.category).toLowerCase().includes(filter.trim().toLowerCase()));
+    (['#'+m.id,m.productName,m.productCode,m.category].join(' ')).toLowerCase().includes(filter.trim().toLowerCase()));
   function change(n:number) {
     setInput(String(size));
     if (!(n>=1 && n<=500 && n!==size)) return;
@@ -83,7 +83,7 @@ export function ArtworkControls({models,product,size,disabled,onSize,onSwitch}:P
     <button type="button" aria-label="Artwork" disabled={disabled} onClick={()=>{setOpen(true);setIntent("");setFailed(false);setCategory(current.chunks.length?"":"examples");setFilter("")}}
       className="flex w-full items-center gap-3 text-left disabled:opacity-50">
       <span className="h-16 w-16 shrink-0 rounded bg-stone-100"><Picture code={code} model={current}/></span>
-      <span className="flex-1"><b>#{current.id}</b><span className="mt-1 block">{current.category}</span></span><ChevronRight size={16}/>
+      <span className="flex-1"><b className="break-words">{current.productName || "#"+current.id}</b><span className="block">{current.productCode} {current.sizeText}</span><span className="mt-1 block">{current.category}</span></span><ChevronRight size={16}/>
     </button>
     <div className="flex items-center justify-between gap-2">
       <span>{en?"Size (mm)":"尺寸 (mm)"}</span>
@@ -121,7 +121,7 @@ export function ArtworkControls({models,product,size,disabled,onSize,onSwitch}:P
           {results.map(m=><button key={m.key} type="button" disabled={!!pending||busy||disabled} aria-pressed={m.key===current.key}
             className="rounded border bg-stone-50 p-2 text-left text-xs hover:border-stone-500 aria-pressed:border-black"
             onClick={()=>{setFailed(false);if(current.key===m.key)setOpen(false);else setPending(m.key)}}>
-            <span className="block aspect-square"><Picture code={code} model={m}/></span><b>#{m.id}</b><span className="mt-1 block">{m.category}</span>
+            <span className="block aspect-square"><Picture code={code} model={m}/></span><b className="break-words">{m.productName || "#"+m.id}</b><span className="block">{m.productCode} {m.sizeText}</span><span className="mt-1 block">{m.category}</span>
             <ArtworkFit model={m} en={en}/>
           </button>)}
           {!results.length && <p>{en?"No matches":"沒有相符產品"}</p>}

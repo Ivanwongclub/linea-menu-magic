@@ -279,7 +279,7 @@ export default function ProductDetail() {
   const hasCompliance = standards.length > 0 || certs.length > 0;
   const industries = product.industries ?? [];
 
-  const description = localizedDescription(product, language) ?? null;
+  const description = localizedDescription(product, language) || product.description_en || null;
   const isCustomizable = product.is_customizable;
 
   // Derived, not stored in an effect: the chosen size, else the default the
@@ -390,9 +390,12 @@ export default function ProductDetail() {
               {product.material_content&&<p>{language==="en"?"Material content":"物料成分"} · {product.material_content}</p>}
               {/* Brief description */}
               {description && (
-                <p className="text-sm text-muted-foreground leading-relaxed mb-5 line-clamp-3">
-                  {description}
-                </p>
+                <div className="mb-5 text-sm">
+                  <p className="text-muted-foreground leading-relaxed break-words line-clamp-3">{description}</p>
+                  <a href={`#${SECTION_IDS.overview}`} className="mt-1 inline-block underline underline-offset-4">
+                    {language === "en" ? "Full description" : language === "zh-Hant" ? "完整產品描述" : "完整产品描述"}
+                  </a>
+                </div>
               )}
 
               {show3D && preview.url && <ProductPreviewControls preview={preview} placement="desktop" />}
@@ -493,7 +496,7 @@ export default function ProductDetail() {
             <div>
               <div className="space-y-4">
                 {description && (
-                  <p className="text-sm text-muted-foreground leading-relaxed">
+                  <p className="whitespace-pre-line break-words text-sm text-muted-foreground leading-relaxed">
                     {description}
                   </p>
                 )}

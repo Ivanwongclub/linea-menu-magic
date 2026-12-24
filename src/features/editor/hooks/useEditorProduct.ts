@@ -182,7 +182,13 @@ export function variantRatio(product: EditorProduct, fromId: string | null, toId
 
 export function useDisplayProduct(key: string | null) {
   const list = useQuery({queryKey:["editor-display-list",key],refetchInterval:30000, gcTime:0, enabled:!!key, queryFn:({signal})=>displayList(signal,key??undefined)});
-  const model = key ? list.data?.find(m=>m.key===key || m.id===key) : undefined;
+  const { language } = useI18n();
+  const models = list.data?.map(m => ({
+    ...m,
+    productName: localized(language,m.productName ?? "",m.titleHant,m.titleHans),
+    category: localized(language,m.category,m.categoryHant,m.categoryHans),
+  }));
+  const model = key ? models?.find(m=>m.key===key || m.id===key) : undefined;
   const settings = useQuery({
     queryKey:["display-rules",model?.key],refetchInterval:30000, staleTime:10_000, enabled:!!model?.chunks.length, retry:1,
     queryFn:async({signal})=>{
@@ -192,10 +198,13 @@ export function useDisplayProduct(key: string | null) {
       return data ? rulesSchema.parse(data.rules) : null;
     }
   });
+  // Do not infer a production dimension from a range, compound size or unitless label.
+  const mm = Number(model?.sizeText?.trim().match(/^([0-9]+(?:\.[0-9]+)?)\s*(?:mm|毫米)$/i)?.[1]);
+  const initialSize = settings.data?.sizeMm ?? (mm >= 1 && mm <= 500 ? mm : 24);
   return {
     isLoading:list.isLoading || settings.isLoading,
     error:list.error || settings.error,
-    data:model && !settings.isLoading && !settings.error ? displayProduct(model,settings.data?.sizeMm ?? 24) : undefined,
-    rules:settings.data, models:list.data,
+    data:model && !settings.isLoading && !settings.error ? displayProduct(model,initialSize) : undefined,
+    rules:settings.data, models,
   };
 }

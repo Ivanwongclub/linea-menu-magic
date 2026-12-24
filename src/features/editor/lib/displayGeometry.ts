@@ -4,6 +4,8 @@ import * as T from "three";
 import { decoratedFaceRotation } from "./prepareModel";
 
 export type DisplayModel={
+  productName?:string; productCode?:string; sizeText?:string;
+  titleHant?:string; titleHans?:string; categoryHant?:string; categoryHans?:string;
   pinnedOnly?:boolean;
   trial?:import("./trialIndex").PublishedTrial;
   cards?:string[];id:string;key:string;category:string;kind:"obj"|"stl"|"glb";missing:number;

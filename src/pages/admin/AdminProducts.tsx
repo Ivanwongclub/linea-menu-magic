@@ -299,6 +299,9 @@ export default function AdminProducts() {
               : t("admin.products.countFiltered", { visible: visible.length, total: products.length })}
           </p>
         </div>
+        <Button asChild variant="outline" size="sm">
+          <a href="/product-template.xlsx" download>{language==="en" ? "Download Excel template with example" : language==="zh-Hant" ? "下載試算表範本（含範例）" : "下载电子表格模板（含示例）"}</a>
+        </Button>
         <ProductImport />
         <Button size="sm" className="rounded-none" onClick={() => navigate("/admin/products/new")}>
           <Plus className="w-3.5 h-3.5 mr-2" />

@@ -36,7 +36,7 @@ export function displayProduct(model: DisplayModel, size: number): EditorProduct
   const id = "display:" + model.key;
   const reference = String(size);
   return {
-    id, slug:id, item_code:"#"+model.id, name:model.category+" · #"+model.id,
+    id, slug:id, item_code:model.productCode || "#"+model.id, name:model.productName || model.category+" · #"+model.id,
     model_storage_path:id, model_scale_status:"confirmed", model_scale_factor:size/24,
     model_scale_reference_variant_id:reference, model_branding_group_indices:[], model_branding_reference:null,
     is_metal:true, default_finish_id:displayFinishes[3].id, colours:[],

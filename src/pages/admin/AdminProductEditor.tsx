@@ -162,7 +162,7 @@ function fromDetail(p: AdminProductDetail): FormValues {
     name_zh_hans: p.name_zh_hans ?? "",
     slug: p.slug ?? "",
     item_code: p.item_code ?? "",
-    description: p.description ?? "",
+    description: p.description || p.description_en || "",
     description_zh_hant: p.description_zh_hant ?? "",
     description_zh_hans: p.description_zh_hans ?? "",
     is_public: p.is_public,
