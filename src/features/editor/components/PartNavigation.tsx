@@ -20,15 +20,15 @@ export function PartActions() {
   const button="flex items-center justify-center gap-1 rounded-md py-2 text-[11px] text-teal-950 hover:bg-teal-50 disabled:opacity-40 aria-pressed:bg-teal-900 aria-pressed:text-white";
   return <div className={"grid border-b px-1 py-1 "+(branding?"grid-cols-5":"grid-cols-4")} data-testid="part-actions">
     <button className={button} type="button" aria-pressed={box&&!ink} disabled={busy} data-testid="box-select"
-      onClick={()=>{useEditorStore.getState().setEditorTool("select");useCanvasParts.setState({box:!box||!!ink,brandingBox:false,menu:null,cycle:null})}}>
+      onClick={()=>{useEditorStore.getState().setEditorTool("select");useCanvasParts.setState({boxScope:null,box:!box||!!ink,brandingBox:false,menu:null,cycle:null})}}>
       <SquareDashedMousePointer size={14}/>{en?"Box":"框選"}</button>
     {branding&&<button className={button} type="button" aria-pressed={box&&!!ink} disabled={busy} data-testid="box-ink"
-      onClick={()=>{useEditorStore.getState().setEditorTool("select");useCanvasParts.setState({box:!box||!ink,brandingBox:true,menu:null,cycle:null})}}>
+      onClick={()=>{useEditorStore.getState().setEditorTool("select");useCanvasParts.setState({boxScope:null,box:!box||!ink,brandingBox:true,menu:null,cycle:null})}}>
       <SquareDashedMousePointer size={14}/>{en?"Artwork":"圖文"}</button>}
     <button className={button} type="button" disabled={!count || busy} title={en?"Invert editable layers":"反選可編輯圖層"} data-testid="invert-parts" onClick={()=>selectParts("invert")}>
       <Contrast size={14}/>{en?"Invert":"反選"}</button>
     <button className={button} type="button" disabled={index==null || busy} data-testid="same-material" title={en?"Select same finish, colour and material":"選取相同表面處理、顏色及材質"} onClick={()=>selectParts("same")}>
-      <Blend size={14}/>{en?"Match":"同材質"}</button>
+      <Blend size={14}/>{en?"Material":"同材質"}</button>
     <button className={button} type="button" disabled={index==null || busy} data-testid="focus-part" title={en?"Double-click a layer to focus":"雙擊圖層放大對焦"} onClick={()=>index!=null && focusPart(index)}>
       <Scan size={14}/>{en?"Focus":"對焦"}</button>
   </div>;
@@ -36,10 +36,11 @@ export function PartActions() {
 
 export function PartNavigation({controls,boxes}:{controls:RefObject<OrbitControls>;boxes?:Map<string,Box3>}) {
   const en=useI18n().language==="en";
-  const {box,focus,cycle,brandingBox}=useCanvasParts();
+  const {boxScope,box,focus,cycle,brandingBox}=useCanvasParts();
   const active=useEditorStore(s=>s.selection);
   const isolated=useEditorStore(s=>s.isolatedPartIndex);
   const start=useRef<ScreenPoint|null>(null);
+  const [miss,setMiss]=useState(false);
   const [end,setEnd]=useState<ScreenPoint|null>(null);
 
   // Restore the exact pre-focus view, including the user's orbit and zoom limits.
@@ -96,16 +97,17 @@ export function PartNavigation({controls,boxes}:{controls:RefObject<OrbitControl
     window.addEventListener("keydown",cancel);
     return ()=>window.removeEventListener("keydown",cancel);
   },[box]);
-  useEffect(()=>{if(!box){if(brandingBox)useCanvasParts.setState({brandingBox:false});start.current=null;setEnd(null)}},[box,brandingBox]);
+  useEffect(()=>{if(!box){setMiss(false);if(brandingBox)useCanvasParts.setState({brandingBox:false});start.current=null;setEnd(null)}},[box,brandingBox]);
   const status="absolute bottom-16 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-teal-950 px-4 py-2 text-xs text-white shadow";
   if(box) return <div data-testid="marquee" className="absolute inset-0 z-40 touch-none cursor-crosshair"
     onPointerDown={e=>{
       if(e.button!==0 || !e.isPrimary) return;
+      setMiss(false);
       e.currentTarget.setPointerCapture(e.pointerId);
       start.current={x:e.clientX,y:e.clientY};setEnd(start.current);
     }}
     onPointerMove={e=>{if(start.current && e.isPrimary)setEnd({x:e.clientX,y:e.clientY})}}
-    onPointerCancel={()=>useCanvasParts.setState({box:false})}
+    onPointerCancel={()=>useCanvasParts.setState({boxScope:null,box:false})}
     onPointerUp={e=>{
       const a=start.current, orbit=controls.current;
       if(!a || !e.isPrimary || !orbit) return;
@@ -126,14 +128,26 @@ export function PartNavigation({controls,boxes}:{controls:RefObject<OrbitControl
           s.selectRange(hits.map(l=>({kind:"layer",id:l.id})));
         }else{
         const hits=inMarquee(s.partsReport.groups,orbit.object,toNdc(a.x,a.y),toNdc(e.clientX,e.clientY));
-        selectParts("box",hits,e.shiftKey || s.partAdditive);
+        if (boxScope) {
+          const allowed=new Set(boxScope.ids);
+          if (s.partsReport.inspection?.key===boxScope.key) {
+            const matches=hits.filter(i=>allowed.has(i));
+            if (!matches.length) {
+              setMiss(true);
+              start.current=null;
+              setEnd(null);
+              return;
+            }
+            selectParts("box",matches);
+          }
+        } else selectParts("box",hits,e.shiftKey || s.partAdditive);
         }
       }
-      useCanvasParts.setState({box:false});
+      useCanvasParts.setState({boxScope:null,box:false});
     }}>
     {start.current && end && <div className="pointer-events-none fixed border-2 border-teal-600 bg-teal-500/15"
       style={{left:Math.min(start.current.x,end.x),top:Math.min(start.current.y,end.y),width:Math.abs(end.x-start.current.x),height:Math.abs(end.y-start.current.y)}}/>}
-    <div className={status+" pointer-events-none"}>{brandingBox?(en?"Text + Logo centres · Includes back · Shift adds":"框選圖文中心 · 包括背面 · Shift 加選"):en?"Drag over centres · Includes back layers · Esc":"框住部件中心 · 包括後方圖層 · Esc 取消"}</div>
+    <div className={status+" pointer-events-none"}>{miss?(en?"No matching parts · drag again or Esc":"沒有符合的部件，請重新框選或取消"):boxScope?(en?"Filtered parts · includes back":"只框選篩選結果 · 包括背面"):brandingBox?(en?"Text + Logo centres · Includes back · Shift adds":"框選圖文中心 · 包括背面 · Shift 加選"):en?"Drag over centres · Includes back layers · Esc":"框住部件中心 · 包括後方圖層 · Esc 取消"}</div>
   </div>;
   if(isolated!=null) return <button type="button" className={status} data-testid="exit-isolated-view"
     onClick={()=>useEditorStore.getState().toggleIsolatePart(isolated)}><Undo2 size={14}/> #{isolated+1} · {en?"Exit isolation":"結束隔離"}</button>;

@@ -41,6 +41,11 @@ export function ArtworkAppearance({id}:{id?:string}) {
     setPicker(false);
     if (!whole && !mixed) panel.current?.scrollIntoView({block:"nearest"});
   },[key,whole,mixed]);
+  const filteredBox=useCanvasParts(s=>s.box && !!s.boxScope);
+  if (filteredBox) return <div className="p-3 text-sm" data-testid="await-box">
+    {en?"Drag over matching parts to edit their appearance.":"請框選符合的部件，再調整外觀。"}
+    <button type="button" className="underline p-2" onClick={()=>useCanvasParts.setState({box:false,boxScope:null})}>{en?"Cancel":"取消"}</button>
+  </div>;
   if (mixed) return null;
   const label = whole ? (en?"Whole model":"整體模型") : multiple ? (en?count+" selected":"已選 "+count+" 層") :
     (en?"Only #":"只改 #")+(requested[0]+1);

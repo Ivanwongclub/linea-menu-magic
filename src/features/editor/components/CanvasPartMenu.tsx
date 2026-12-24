@@ -61,9 +61,10 @@ export function CanvasPartMenu() {
     style={{left:Math.max(4,Math.min(menu.x,window.innerWidth-264)),top:Math.max(4,Math.min(menu.y,window.innerHeight-460)),maxHeight:"min(450px,95dvh)"}}
     onContextMenu={e=>e.preventDefault()}>
     <div className="flex items-center justify-between rounded-lg bg-teal-950 px-3 py-2 text-white">
-      <strong className="truncate">{label(index)}</strong>
+      <strong className="truncate">{menu.chooseOnly?(en?"Choose overlapping part":"選取重疊部件"):label(index)}</strong>
       <button type="button" aria-label={en?"Close":"關閉"} onClick={close}><X size={15}/></button>
     </div>
+    {!menu.chooseOnly && <>
     <div className="my-2 grid grid-cols-3 gap-1">
       {["colour","finish","custom"].map((tab,i)=><button type="button" key={tab} data-testid={"quick-"+tab}
         disabled={!scope.indices.length} className="rounded-md bg-teal-50 py-2 text-xs font-medium hover:bg-teal-100 disabled:opacity-40"
@@ -83,6 +84,7 @@ export function CanvasPartMenu() {
       <button type="button" className={row} data-testid="quick-hide" onClick={()=>{close();state().setEditorTool("select");if(isolated!=null)state().toggleIsolatePart(isolated);state().toggleHiddenGroup(index);state().select(null)}}>
         <EyeOff size={15}/>{en?"Hide":"隱藏"}</button>
     </div>
+    </>}
     <div className="flex items-center gap-2 px-2 py-1 text-xs text-stone-600"><Layers size={14}/>{en?"Layers here":"此位置的圖層"} · {menu.hits.length}{menu.hits.length>1 && (en?" · Alt + click":" · Alt + 點選")}</div>
     <div className="max-h-28 overflow-y-auto" onMouseLeave={()=>state().setHoveredPart(null)}>
       {menu.hits.map(i=><button type="button" key={i} data-testid="hit-layer" data-index={i} className={row}

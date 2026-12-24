@@ -1054,6 +1054,19 @@ export function EditorModelScene({
                 }
                 return;
               }
+              if (!multi && !event.nativeEvent.metaKey && !event.nativeEvent.ctrlKey) {
+                const near = new Set<number>([part.index]);
+                for (const hit of event.intersections) {
+                  const candidate=partsByMesh.get(hit.object as THREE.Mesh);
+                  if (candidate && hit.object.visible && !hiddenIndices.includes(candidate.index)
+                    && !markedGroupIndices.includes(candidate.sourceIndex)
+                    && Math.abs(hit.distance-event.distance)<=Math.max(1e-7,event.distance*0.00001)) near.add(candidate.index);
+                }
+                if (near.size>1) {
+                  useCanvasParts.setState({cycle:null,menu:{x:event.nativeEvent.clientX,y:event.nativeEvent.clientY,hits:[...near],chooseOnly:true}});
+                  return;
+                }
+              }
               useCanvasParts.setState({cycle:null});
               pickCanvasPart(part.index, multi || event.nativeEvent.metaKey || event.nativeEvent.ctrlKey);
               return;

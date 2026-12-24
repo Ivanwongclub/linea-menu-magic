@@ -14,17 +14,17 @@ test("unseen upload keeps original indices and geometry at different scales", ()
       geometry.scale(scale,scale,scale).attributes.position.array.slice());
     const result = detailParts(meshes);
     assert.deepEqual([...result.small], [1,2,3]);
-    assert.deepEqual([...result.faceted], [1]);
+    assert.deepEqual([...result.gem], []);
     meshes.forEach(({geometry},i) => assert.deepEqual(geometry.attributes.position.array,positions[i]));
   }
 });
 
 test("no details invented for an empty or single mesh", () => {
   assert.equal(detailParts([]).small.size, 0);
-  assert.equal(detailParts([new Mesh(new OctahedronGeometry(1))]).faceted.size, 0);
+  assert.equal(detailParts([new Mesh(new OctahedronGeometry(1))]).gem.size, 0);
 });
 
-test("reviewed groups override inferred stones for new uploads", () => {
+test("only reviewed groups receive types for new uploads", () => {
   const model = [new Mesh(new BoxGeometry(30,15,2)),new Mesh(new OctahedronGeometry(1)),
     new Mesh(new OctahedronGeometry(1)),new Mesh(new PlaneGeometry(1,1))];
   const result = detailParts(model, [
@@ -33,5 +33,5 @@ test("reviewed groups override inferred stones for new uploads", () => {
     {name:"Pending",indices:[2]},
   ]);
   assert.deepEqual([...result.gem],[3]);
-  assert.deepEqual([...result.faceted],[2]);
+  assert.deepEqual([...result.metal],[0,1]);
 });

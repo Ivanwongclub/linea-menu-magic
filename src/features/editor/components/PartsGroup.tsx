@@ -100,8 +100,9 @@ export function PartsGroup({
   const [scope,setScope] = useState("");
   const [query,setQuery] = useState("");
   const detail = useMemo(()=>detailParts(meshes ?? [],layout),[meshes,layout]);
-  const [filter, setFilter] = useState<"small"|"faceted"|"gem"|null>(null);
+  const [filter, setFilter] = useState<"small"|"metal"|"trim"|"gem"|null>(null);
   const trDetail=(en:string,tw:string,cn:string)=>language==="en"?en:language==="zh-Hans"?cn:tw;
+  useEffect(()=>{if(filter && !detail[filter].size)setFilter(null)},[detail,filter]);
   const scoped = scope==="favorites" ? library.favorites : sets.find(s=>s.id===scope)?.indices;
   const single = !!scoped?.length && !scope.startsWith("auto-");
   const reviewGroups = useMemo(()=>single && scoped ? [scoped] : clusters,[single,scoped,clusters]);
@@ -114,7 +115,10 @@ export function PartsGroup({
     if (isolatedPart!=null) isolatePart(isolatedPart);
   }
   const label = (i:number) => partDisplayName(i, inspection?.meshes[i]
-    ? partLabel(inspection.key,i,inspection.meshes[i],inspection.largest,language==="en")
+    ? detail.gem.has(i) ? "#"+(i+1)+" "+trDetail("Gemstone","飾石","饰石")
+      : detail.metal.has(i) ? "#"+(i+1)+" "+trDetail("Metal","金屬","金属")
+      : detail.trim.has(i) ? "#"+(i+1)+" "+trDetail("Other trim","其他裝飾","其他装饰")
+      : partLabel(inspection.key,i,inspection.meshes[i],inspection.largest,language==="en")
     : report?.groups[i]?.name ?? "",partNames);
   const setOriginalLettering = useEditorStore((s) => s.setOriginalLettering);
   const select = useEditorStore((s) => s.select);
@@ -138,7 +142,16 @@ export function PartsGroup({
   const groups = inspection ? ungrouped.filter(g => (!filter || detail[filter].has(g.index)) && (!allowed || allowed.has(g.index)) &&
     (!term || (/^#?\d+$/.test(term) ? String(g.index+1) === term.replace(/^#/, "") : label(g.index).toLowerCase().includes(term)))) : ungrouped;
   const batch = filter && report ? finishTargets(recipe,report.groups,groups.map(g=>g.index)) : [];
+  function selectResults(ids:number[]) {
+    useCanvasParts.setState({focus:null,cycle:null});
+    useEditorStore.getState().setEditorTool("select");
+    if (isolatedPart!=null) isolatePart(isolatedPart);
+    select(null);
+    selectRange(ids.map(index=>({kind:"part",id:String(index)})));
+  }
   const compact=!filter && structure.length>0 && !subset && !raw && !scope && !term;
+  const selectedType = (["gem","metal","trim"] as const).find(k=>
+    multiSelection.length>0 && multiSelection.every(m=>m.kind==="part" && detail[k].has(Number(m.id))));
   const selectedParts=new Set(multiSelection.flatMap(m=>m.kind==="part"?[Number(m.id)]:[]));
   const selectedId = multiSelection.find(item=>item.kind==="part")?.id;
   const focusIndex = groups.length === 1 ? groups[0].index : groups.find(g=>String(g.index)===selectedId)?.index;
@@ -279,24 +292,33 @@ export function PartsGroup({
           </button>}
         </div>
       </div>}
-      {(detail.small.size>0 || detail.gem.size>0) && <div className="flex flex-wrap gap-1 py-1 text-xs">
-        {(["gem","small","faceted"] as const).map(kind=>{
+      {(Object.values(detail).some(set=>set.size)) && <div className="flex flex-wrap gap-1 py-1 text-xs">
+        {(["gem","metal","trim","small"] as const).map(kind=>{
           const count=ungrouped.filter(g=>detail[kind].has(g.index)).length;
           return count ? <button key={kind} type="button" data-testid={"detail-"+kind}
             className="rounded border px-2 py-1.5 aria-pressed:bg-teal-800 aria-pressed:text-white"
             aria-pressed={filter===kind} onClick={()=>{
               changeScope(""); showRaw(false); setFilter(filter===kind?null:kind);
-            }}>{kind==="gem"?trDetail("Gemstones","飾石","饰石"):kind==="small"?trDetail("Small parts","細小部件","细小部件"):trDetail("Gem candidates","疑似飾石","疑似饰石")} · {count}</button> : null;
+            }}>{kind==="gem"?trDetail("Gemstones","飾石","饰石"):kind==="small"?trDetail("Small parts","細小部件","细小部件"):kind==="metal"?trDetail("Metal","金屬","金属"):trDetail("Other trim","其他裝飾","其他装饰")} · {count}</button> : null;
         })}
         {filter && <button type="button" data-testid="select-details" disabled={!batch.length}
           className="w-full rounded bg-teal-900 py-2 text-white disabled:opacity-50" onClick={()=>{
-            useCanvasParts.setState({focus:null,cycle:null});
-            useEditorStore.getState().setEditorTool("select");
-            if (isolatedPart!=null) isolatePart(isolatedPart);
-            select(null);
-            selectRange(batch.map(index=>({kind:"part",id:String(index)})));
+            selectResults(batch);
           }}>{trDetail("Select editable results","選取可編輯結果","选取可编辑结果")} · {batch.length}</button>}
-        {filter==="faceted" && <p className="text-muted-foreground">{trDetail("Shape estimate only. Double-click to focus.","按形狀推測，雙擊部件對焦。","按形状推测，双击部件对焦。")}</p>}
+        {!filter && detail.gem.size>0 && report && <button type="button" data-testid="box-gems" className="border rounded px-2 py-1" onClick={()=>{
+          changeScope(""); setFilter("gem");
+          const ids=finishTargets(recipe,report.groups,[...detail.gem]);
+          useEditorStore.getState().setEditorTool("select");
+          useCanvasParts.setState({box:true,brandingBox:false,menu:null,cycle:null,boxScope:{key:inspection!.key,ids}});
+        }}>{trDetail("Box gemstones","框選飾石","框选饰石")}</button>}
+        {filter && batch.length>0 && <button type="button" className="border rounded px-2 py-1" data-testid="box-results" onClick={()=>{
+          useEditorStore.getState().setEditorTool("select");
+          useCanvasParts.setState({box:true,brandingBox:false,menu:null,cycle:null,boxScope:{key:inspection!.key,ids:batch}});
+        }}>{trDetail("Box within results","框選篩選結果","框选筛选结果")}</button>}
+        {selectedType && report && <button type="button" data-testid="same-type" className="border rounded px-2 py-1" onClick={()=>{
+          changeScope(""); setFilter(selectedType);
+          selectResults(finishTargets(recipe,report.groups,[...detail[selectedType]]));
+        }}>{trDetail("Select same type","選取同類","选取同类")}</button>}
       </div>}
       {!!structure.length && !filter && !term && !scope && <div className="space-y-1 py-1" data-testid="structure-sets">
         <button type="button" className="w-full rounded border bg-teal-50 p-2 text-xs text-teal-950" data-testid="toggle-source" onClick={()=>{drill(null);showRaw(subset ? false : !raw)}}>

@@ -3,12 +3,13 @@ import { materialKey } from "../lib/partSelection";
 import { create } from "zustand";
 import { useEditorStore } from "./useEditorStore";
 
-type Menu = { x:number; y:number; hits:number[] };
+type Menu = { x:number; y:number; hits:number[]; chooseOnly?:boolean };
 type CanvasParts = {
   editText?: string | null;
   host?: HTMLDivElement|null;
   focus: {index:number} | null;
   box: boolean;
+  boxScope?: {key:string;ids:number[]} | null;
   brandingBox?: boolean;
   cycle: {index:number;position:number;total:number} | null;
   menu: Menu | null;

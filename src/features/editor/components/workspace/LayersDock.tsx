@@ -92,7 +92,7 @@ export function LayersDock({
           className="rounded-md border px-2 py-1 text-[11px] aria-pressed:bg-teal-900 aria-pressed:text-white"
           title={language==="en"?"Click parts to add or remove · Shift for range":"點選部件加入或移除 · Shift 連選"}
           onClick={()=>{const s=useEditorStore.getState();s.setEditorTool("select");s.setPartAdditive(!additive)}}>
-          {language==="en"?"Multi-select":"多選"}</button>}
+          {language==="en"?"Click to add":language==="zh-Hans"?"点选多件":"點選多件"}</button>}
         {artwork && showHistory && <>
           <button type="button" data-testid="dock-undo" disabled={!canUndo} className="rounded p-2 hover:bg-secondary disabled:opacity-30"
             title={t("editor.branding.undo")} aria-label={t("editor.branding.undo")} onClick={()=>useEditorStore.getState().undo()}><Undo2 size={16}/></button>

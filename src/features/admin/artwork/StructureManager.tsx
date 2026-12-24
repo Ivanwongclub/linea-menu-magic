@@ -362,6 +362,8 @@ function Edit({
     }
   }
   const items = group?.indices.filter((i) => String(i + 1).includes(query.replace(/^#/, ""))) ?? [];
+  const [markedGroups,markGroups]=useState<number[]>([]);
+  useEffect(()=>markGroups([]),[groups]);
   const checked = new Set(selected);
   const checkedInGroup = new Set(group?.indices);
   const toggle = (i: number) => select(checked.has(i) ? selected.filter((n) => n !== i) : [...selected, i]);
@@ -452,7 +454,7 @@ function Edit({
         <p role="status" className="text-teal-800">
           {m.private
             ? t("已儲存，發布後才會顯示。", "Saved privately until release.", "已储存，发布后才会显示。")
-            : t("已儲存，Editor 將自動同步。", "Saved · Editor will sync automatically.", "已储存，Editor 将自动同步。")}
+            : t("已儲存，設計器將自動同步。", "Saved · Editor will sync automatically.", "已储存，设计器将自动同步。")}
         </p>
       )}
       {group && (!valid || state === "invalid") && (
@@ -461,7 +463,24 @@ function Edit({
       <div className="grid gap-3 lg:grid-cols-[295px_1fr_290px]">
         <fieldset disabled={busy} className="border rounded p-2 max-h-[570px] overflow-auto">
           <h2 className="p-2 font-semibold">{t("結構", "Structure", "结构")}</h2>
+          <label className="flex gap-2 items-center p-2">
+            <input type="checkbox" checked={markedGroups.length===groups.length} onChange={e=>markGroups(e.target.checked?groups.map((_,i)=>i):[])}/>
+            {t("全選","All groups","全选")} · {markedGroups.length}
+          </label>
+          {markedGroups.length>0 && <select aria-label={t("批量分類","Batch type","批量分类")} className={input+" w-full"} value="" onChange={e=>{
+            const value=e.target.value;
+            if(value && confirm(t("套用至所選組別？","Apply to selected groups?","应用至所选组别？")+" × "+markedGroups.length))
+              change(groups.map((g,i)=>markedGroups.includes(i)?{...g,partType:value==="none"?undefined:value as StructureGroup["partType"]}:g));
+          }}>
+            <option value="">{t("批量分類","Batch type","批量分类")}</option>
+            <option value="gem">{t("飾石","Gemstone","饰石")}</option>
+            <option value="metal">{t("金屬","Metal","金属")}</option>
+            <option value="trim">{t("其他裝飾","Other trim","其他装饰")}</option>
+            <option value="none">{t("未分類","Unclassified","未分类")}</option>
+          </select>}
           {groups.map((g, i) => (
+            <div key={i} className="flex items-center gap-1">
+            <input type="checkbox" aria-label={g.name} data-testid="mark-group" checked={markedGroups.includes(i)} onChange={e=>markGroups(e.target.checked?[...markedGroups,i]:markedGroups.filter(n=>n!==i))}/>
             <button
               key={i}
               data-testid="structure-row"
@@ -483,9 +502,9 @@ function Edit({
               onClick={() => open(i)}
             >
               {shape && <StructureThumbnail meshes={shape.meshes} indices={g.indices} />}
-              <span className="flex-1 min-w-0 break-words">{g.name}</span>
+              <span className="flex-1 min-w-0 break-words">{g.name}<small className="block">{g.partType==="gem"?t("飾石","Gemstone","饰石"):g.partType==="metal"?t("金屬","Metal","金属"):g.partType==="trim"?t("其他裝飾","Other trim","其他装饰"):t("未分類","Unclassified","未分类")}</small></span>
               <span>{g.indices.length}</span>
-            </button>
+            </button></div>
           ))}
         </fieldset>
         <div className="min-w-0">
@@ -580,7 +599,7 @@ function Edit({
               {t("部件類型","Part type","部件类型")}
               <select className={input+" w-full mt-1"} value={group.partType??""}
                 onChange={e=>change(groups.map((g,i)=>i===active ? {...g,partType:(e.target.value||undefined) as StructureGroup["partType"]}:g))}>
-                <option value="">{t("自動判斷","Automatic","自动判断")}</option>
+                <option value="">{t("未分類","Unclassified","未分类")}</option>
                 <option value="gem">{t("飾石","Gemstone","饰石")}</option>
                 <option value="metal">{t("金屬","Metal","金属")}</option>
                 <option value="trim">{t("其他裝飾","Other trim","其他装饰")}</option>
