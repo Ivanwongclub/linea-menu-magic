@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      production_presets: {
+        Row: { kind:string; name:string; config:Json }
+        Insert: { kind:string; name:string; config?:Json }
+        Update: { kind?:string; name?:string; config?:Json }
+        Relationships: []
+      }
       saved_products: {
         Row: {owner_id:string;product_id:string;quantity:number}
         Insert: {owner_id:string;product_id:string;quantity:number}
@@ -2133,6 +2139,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      production_coverage: { Args: Record<never,never>; Returns: Json }
       import_history: { Args: { undo: string | null }; Returns: Json }
       import_products: { Args: { rows_in: Json; action_in: string }; Returns: Json }
       apply_structure_template: {

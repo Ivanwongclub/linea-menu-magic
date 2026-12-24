@@ -1,3 +1,4 @@
+import {useStructure} from "../hooks/useStructure";
 import { nextHit } from "../lib/partSelection";
 import { useCanvasParts, pickCanvasPart } from "../store/canvasParts";
 import { useFinishHover } from "../store/finishHover";
@@ -222,6 +223,13 @@ export function EditorModelScene({
 }: EditorModelProps & { source: THREE.Object3D; calibration?: CalibrationPass }) {
   const localModel = useEditorStore((s) => s.localModel);
   const materialOverride = useEditorStore((s) => s.modelMaterialOverride?.modelUrl === url ? s.modelMaterialOverride : null);
+  const productionKey = url.startsWith("display:") && !calibration ? url.slice(8) : undefined;
+  const partCount=useEditorStore(s=>s.partsReport?.inspection?.key===productionKey?s.partsReport?.groups.length??0:0);
+  const layoutRules=useStructure(productionKey,partCount);
+  const productionDesign=useEditorStore(s=>s.hydratedFor);
+  useEffect(()=>{
+    if(productionKey && partCount && layoutRules!==undefined)useEditorStore.getState().installPolicy(productionKey,layoutRules??[]);
+  },[productionKey,partCount,layoutRules,productionDesign]);
   const selectedPartIndex = useEditorStore(selectSelectedPartIndex);
   const isolated = useEditorStore(s => url.startsWith("display:") ? s.isolatedPartIndex : null);
   const hoveredPartIndex = useEditorStore((s) => s.hoveredPartIndex);

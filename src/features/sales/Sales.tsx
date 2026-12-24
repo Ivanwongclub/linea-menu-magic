@@ -28,11 +28,12 @@ type Entry = {
   by: string;
   at: string;
   delivery?: string;
-  data: Partial<Quote> & { text?: string; eta?:string; tracking?:string };
+  data: Partial<Quote> & { batch?: {code:string;quantity:number;sent:number;remaining:number}[]; text?: string; eta?:string; tracking?:string };
 };
 const englishQueues = {
   all: "All enquiries",
   orders: "Orders",
+  delivery: "Delivery ≤ 3 days",
   late: "Overdue",
   today: "Due today",
   soon: "Expiring ≤ 3 days",
@@ -132,7 +133,7 @@ export default function Sales({ staff = false }: { staff?: boolean }) {
 function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: string }) {
   const {language}=useI18n();
   const tr=(en:string,tw:string,cn=tw)=>language==="en"?en:language==="zh-Hans"?cn:tw;
-  const queues=language==="en"?englishQueues:{all:tr("","全部查詢","全部查询"),orders:tr("","訂單管理","订单管理"),late:"已逾期",today:"今日到期",soon:tr("","三日內到期","三日内到期"),expired:tr("","報價已過期","报价已过期"),free:"未分配"};
+  const queues=language==="en"?englishQueues:{all:tr("","全部查詢","全部查询"),orders:tr("","訂單管理","订单管理"),delivery:tr("","三日內交貨及逾期","三日内交货及逾期"),late:"已逾期",today:"今日到期",soon:tr("","三日內到期","三日内到期"),expired:tr("","報價已過期","报价已过期"),free:"未分配"};
   const labels:Record<string,string>=language==="en"?englishLabels:{
     schedule:tr("","已設定提醒","已设置提醒"),complete:tr("","完成跟進","完成跟进"),new:"新增",open:tr("","跟進中","跟进中"),draft:"草稿",approved:tr("","已批准","已批准"),sent:tr("","已報價","已报价"),revision:"要求修改",accepted:"已接受",declined:tr("","已拒絕","已拒绝"),closed:"已完成",quote:tr("","詢價","询价"),sample:tr("","樣辦","样品"),custom:tr("","訂製","定制"),other:"一般",partnership:"合作",note:tr("","內部備註","内部备注"),reply:tr("","回覆","回复"),message:"留言",assign:"已分配",approve:"已批准",accept:"已接受",decline:tr("","已拒絕","已拒绝"),revise:"要求修改",close:"已完成",submitted:"已收到"};
   const [params] = useSearchParams();
@@ -165,9 +166,10 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
   const r = detail.isError || list.isError ? undefined : detail.data?.items[0];
   const issued = r?.events.filter((ev) => ev.kind === "sent").at(-1);
   const stages = ["ordered","production","shipped","fulfilled"];
-  const stage = r?.events.filter(ev=>stages.includes(ev.kind)).at(-1);
-  const nextStep = stages[stage ? stages.indexOf(stage.kind)+1 : 0];
+  const stage = r?.events.filter(ev=>stages.includes(ev.kind)||ev.kind==="partial").at(-1);
+  const nextStep = stage?.kind==="partial" ? "shipped" : stages[stage ? stages.indexOf(stage.kind)+1 : 0];
   const orderLabels: Record<string,string> = {
+    partial:tr("Partially shipped","部分出貨","部分发货"),
     ordered:tr("Order created","已建立訂單","已建立订单"),
     production:tr("In production","生產中","生产中"),
     shipped:tr("Shipped","已出貨","已发货"),
@@ -179,6 +181,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
     shipped:tr("Mark shipped","確認出貨","确认发货"),
     fulfilled:tr("Complete order","完成訂單","完成订单"),
   };
+  const shipments=issued?.data.lines ?? [{code:r?.product||r?.ref,quantity:issued?.data.quantity||0}];
   const active = rows.find((t) => t.id === id);
   function reset() {
     setEditing(false);
@@ -189,7 +192,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
   async function refresh() {
     await Promise.all([list.refetch(), ...(id ? [detail.refetch()] : [])]);
   }
-  async function act(action: string, fields: Record<string, string> = {}) {
+  async function act(action: string, fields: Record<string, string|number[]> = {}) {
     if (!r || busy) return;
     setBusy(true);
     setFailure("");
@@ -249,7 +252,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
         </div>
       </header>
       {staff && list.data && (
-        <nav aria-label={tr("Follow-up queues", "跟進清單", "跟进清单")} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2 mb-5">
+        <nav aria-label={tr("Follow-up queues", "跟進清單", "跟进清单")} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 mb-5">
           {(Object.keys(queues) as Queue[]).map((k) => (
             <button
               type="button"
@@ -446,17 +449,26 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                   {(stage || (staff && r.state==="accepted")) && (
                     <section className="flex flex-wrap items-center gap-3 border p-3">
                       <strong className="mr-auto">{stage ? stage.data.text+" · "+orderLabels[stage.kind] : tr("Ready to order","待建立訂單","待建立订单")}</strong>
+                      {stage?.data.eta && stage.data.eta<today() && nextStep && nextStep!=="fulfilled" && <strong className="text-red-700">{tr("Delivery overdue","交貨逾期","交货逾期")}</strong>}
                       {stage?.data.eta && <span>{tr("Estimated delivery","預計交貨","预计交货")} · {stage.data.eta}</span>}
                       {stage?.data.tracking && <span className="break-all">{tr("Tracking number","運單號碼","运单号码")} · {stage.data.tracking}</span>}
                       {staff && r.assigned===uid && r.state==="accepted" && nextStep &&
-                        <form key={r.id+nextStep} className="flex flex-wrap items-end gap-2" onSubmit={e=>{
+                        <form key={r.id+nextStep+stage?.id} className="flex flex-wrap items-end gap-2" onSubmit={e=>{
                           e.preventDefault();
                           const fields=new FormData(e.currentTarget);
                           if(confirm(stepLabels[nextStep]+" · "+r.ref+" · "+issued?.data.currency+" "+issued?.data.total+"?"))
-                            void act(nextStep,{eta:String(fields.get("eta")||""),tracking:String(fields.get("tracking")||"")});
+                            void act(nextStep,{...(nextStep==="shipped"?{quantities:fields.getAll("quantity").map(Number)}:{}),eta:String(fields.get("eta")||""),tracking:String(fields.get("tracking")||"")});
                         }}>
                           {nextStep!=="fulfilled" && <label>{tr("Estimated delivery","預計交貨","预计交货")}
                             <input className="block border p-2" type="date" min={today()} name="eta"/></label>}
+                          {nextStep==="shipped" && <fieldset className="basis-full max-h-44 overflow-auto">
+                            <legend>{tr("Qty in this shipment / remaining","本批出貨量／餘量","本批发货量／余量")}</legend>
+                            {shipments.map((line,i)=>{
+                              const left=stage?.data.batch?.[i]?.remaining??line.quantity;
+                              return <label key={i} className="flex items-center gap-3 p-1">{line.code}
+                                <input className="border w-24 p-1" type="number" name="quantity" required min={0} max={left} defaultValue={left}/> / {left}</label>
+                            })}
+                          </fieldset>}
                           {nextStep==="shipped" && <label>{tr("Tracking number","運單號碼","运单号码")}
                             <input className="block border p-2" name="tracking" maxLength={100}/></label>}
                           <Button disabled={busy} type="submit">{stepLabels[nextStep]}</Button>
@@ -598,6 +610,10 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                           {date(ev.at,language)} {ev.delivery && tr(" · Email "," · 電郵"," · 邮件") + (language==="en" ? ev.delivery : ev.delivery==="sent" ? tr("","已傳送","已发送") : ev.delivery==="failed" ? tr("","傳送失敗","发送失败") : tr("","待傳送","待发送"))}
                         </span>
                       </div>
+                      {ev.data.batch && <div className="max-h-36 overflow-auto">
+                        <strong>{ev.data.tracking}</strong>
+                        {ev.data.batch.map((line,i)=><p key={i}>{line.code} · {tr("Shipped","本批","本批")} {line.quantity} · {tr("Remaining","餘下","剩余")} {line.remaining}</p>)}
+                      </div>}
                       {ev.data.text && <p className="whitespace-pre-wrap">{ev.data.text}</p>}
                       {ev.kind === "sent" && (
                         <>

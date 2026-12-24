@@ -1,3 +1,4 @@
+import {Presets} from "@/features/admin/artwork/Production";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import FamiliesPanel from "@/components/admin/taxonomy/FamiliesPanel";
@@ -36,7 +37,9 @@ export default function AdminTaxonomy({ initial = "families" }: { initial?: stri
             </TabsTrigger>
           ))}
           <TabsTrigger value="options">{l("Origins & units", "產地及單位", "产地及单位")}</TabsTrigger>
+          <TabsTrigger value="parts">{l("Part types","部件類型","部件类型")}</TabsTrigger>
         </TabsList>
+        <TabsContent value="parts"><Presets/></TabsContent>
         <TabsContent value="options">
           <Options />
         </TabsContent>

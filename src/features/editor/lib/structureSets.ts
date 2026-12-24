@@ -1,3 +1,4 @@
+import {units} from "./productionPolicy.ts";
 import {validLayout,type StructureGroup} from "./structureLayout.ts";
 import type { Mesh } from "three";
 import { materialKey } from "./partSelection.ts";
@@ -9,7 +10,8 @@ export function structureSets(meshes:Mesh[], recipe:DraftRecipe, rules?:Rules|nu
   const specific=new Set(rules?.areas.flatMap(a=>a.part==null?[]:[a.part]));
   if(validLayout(layout,meshes.length)){
     // A saved label never overrides per-part process rules or a designer's custom finishes.
-    return layout.flatMap(group=>{
+    return units(layout).flatMap(group=>{
+      if(group.policy?.mode==="linked")return [{indices:group.indices,name:"🔗 "+group.name,scoped:false,useSource:false,column:1,row:1}];
       const buckets=new Map<string,number[]>();
       for(const i of group.indices){
         const key=specific.has(i)?"part"+i:materialKey(recipe,i);

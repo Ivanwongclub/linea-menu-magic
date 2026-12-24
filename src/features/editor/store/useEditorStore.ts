@@ -1,3 +1,5 @@
+import {enforce,expand,units} from "../lib/productionPolicy.ts";
+import type {StructureGroup} from "../lib/structureLayout.ts";
 import { validSet } from "../lib/artworkAlignment.ts";
 import {arrange,disjoint} from "../lib/multiLayout.ts";
 import { artworkScope, styleArtwork, type ArtworkStyle } from "../lib/artworkScope.ts";
@@ -131,6 +133,9 @@ interface CatalogueSnapshot {
  * state (rulings §3).
  */
 interface EditorState {
+  manufacturing?: {key:string; groups:StructureGroup[]};
+  policyNotice?:boolean;
+  installPolicy:(key:string,layout:StructureGroup[])=>void;
   partAdditive: boolean;
   setPartAdditive: (enabled:boolean)=>void;
   styleSelection: (style:ArtworkStyle, continuous?:boolean)=>void;
@@ -516,7 +521,35 @@ function withoutSourceVersion(recipe: DraftRecipe): DraftRecipe {
 const withoutSelected = (s: EditorState, kind: SelectionKind, id: string): Selection | null =>
   s.selection && s.selection.kind === kind && s.selection.id === id ? null : s.selection;
 
-export const useEditorStore = create<EditorState>((set) => ({
+export const useEditorStore = create<EditorState>((write) => {
+  // Guard the common mutation path, including paste, history, box and quick actions.
+  const set=(update:Partial<EditorState>|((s:EditorState)=>Partial<EditorState>))=>write(s=>{
+    const patch=typeof update==="function"?update(s):update;
+    if(patch===s)return s;
+    if(patch.hydratedFor!==undefined && patch.hydratedFor!==s.hydratedFor)
+      return {...patch,policyNotice:false,manufacturing:undefined};
+    const model=patch.manufacturing??s.manufacturing;
+    if(s.recipe.artwork_key && s.partsReport?.inspection?.key===s.recipe.artwork_key &&
+       model?.key!==s.recipe.artwork_key && patch.recipe && patch.recipe.artwork_key===s.recipe.artwork_key)
+      return {policyNotice:true};
+    if(!model || model.key!==s.recipe.artwork_key || patch.recipe && patch.recipe.artwork_key!==model.key)return patch;
+    const groups=model.groups;
+    const next={...patch};
+    if(patch.recipe && patch.recipe!==s.recipe){
+      const safe=enforce(s.recipe,patch.recipe,groups);
+      if(!safe)return {policyNotice:true};
+      next.recipe=safe;
+      next.policyNotice=false;
+    }
+    const selected=patch.multiSelection??(patch.manufacturing?s.multiSelection:undefined);
+    if(selected?.length && selected.every(m=>m.kind==="part")){
+      next.multiSelection=expand(groups,selected.map(m=>Number(m.id))).map(i=>({kind:"part",id:String(i)}));
+    }
+    if(patch.selection!==undefined)next.policyNotice=false;
+    return next;
+  });
+  return ({
+  installPolicy:(key,layout)=>set({manufacturing:{key,groups:units(layout)}}),
   ...startEditorHistory(emptyRecipe()),
   selection: null,
   multiSelection: [],
@@ -1161,7 +1194,8 @@ export const useEditorStore = create<EditorState>((set) => ({
       return { ...next, ...syncLocalAppearance(s, next.recipe) };
     }),
   setModelAppearanceMode: (mode) => set((s) => discrete(s, (r) => ({ ...r, view: { ...r.view, original_materials: mode === "source" || undefined, model_appearance_mode: mode } }))),
-}));
+});
+});
 
 /**
  * Stable empties for the optional recipe fields: a selector that returns a new

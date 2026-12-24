@@ -1,4 +1,5 @@
-export type StructureGroup = { name: string; indices: number[]; partType?: "gem" | "metal" | "trim" };
+import {validPolicy,type Policy} from "./productionPolicy.ts";
+export type StructureGroup = { name: string; indices: number[]; customType?:string; policy?:Policy; partType?: "gem" | "metal" | "trim" };
 
 // A layout is a partition, never a filter. Fall back to native parts on version mismatch.
 export function validLayout(groups: unknown, count: number): groups is StructureGroup[] {
@@ -7,6 +8,8 @@ export function validLayout(groups: unknown, count: number): groups is Structure
     names = new Set<string>();
   for (const g of groups) {
     if (
+      (g?.policy && !validPolicy(g.policy)) ||
+      (g?.customType && (typeof g.customType!=="string" || g.customType.length>50 || g.partType)) ||
       (g?.partType !== undefined && !["gem","metal","trim"].includes(g.partType)) ||
       typeof g?.name !== "string" ||
       !g.name.trim() ||

@@ -1,3 +1,4 @@
+import {Production} from "./Production";
 import { useArtworkText } from "@/features/admin/artwork/useArtworkText";
 import { StructureBatch } from "./StructureBatch";
 import { StructureHistory } from "./StructureHistory";
@@ -6,7 +7,7 @@ import { StructureTools } from "./StructureTools";
 import { inStructureBox, describeParts, suggestedNames } from "../../editor/lib/structureProfile";
 import { StructureThumbnail } from "../../editor/components/StructureThumbnail";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Mesh } from "three";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -85,7 +86,14 @@ export default function StructureManager({ close, en }: { close: () => void; en:
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  const choices = list.filter((m) =>
+  const [reviewOnly,review]=useState(false);
+  const {data:coverage}=useQuery({queryKey:["production-coverage"],queryFn:async()=>{
+    const {data,error}=await supabase.rpc("production_coverage");
+    if(error)throw error;
+    return data as Record<string,number>;
+  }});
+  const pending=(m:Model)=>(coverage?.[m.key]??0)<m.layers.length;
+  const choices = list.filter(m=>!reviewOnly||pending(m)).filter((m) =>
     ("#" + m.id + " " + m.category).toLowerCase().includes(search.trim().toLowerCase()),
   );
   return (
@@ -107,6 +115,9 @@ export default function StructureManager({ close, en }: { close: () => void; en:
         >
           {batch ? t("返回款式", "Browse artwork") : t("批量覆核", "Batch review")}
         </Button>
+        {coverage && <Button variant="outline" aria-pressed={reviewOnly} className="aria-pressed:bg-teal-100" onClick={()=>review(!reviewOnly)}>
+          {t("待分類","Needs classification","待分类")} · {list.filter(pending).length}
+        </Button>}
         <input
           type="search"
           className={input + " w-40"}
@@ -136,7 +147,7 @@ export default function StructureManager({ close, en }: { close: () => void; en:
             .map((m) => (
               <option value={m.key} key={m.key}>
                 #{m.id} · {en?m.category.replace(/^[^ ]+ /,""):m.category.split(" ")[0]} · {m.layers.length} {t("件", "parts")}{" "}
-                {m.private ? t("私人", "Private") : ""}
+                {coverage && (coverage[m.key]??0)+"/"+m.layers.length} {m.private ? t("私人", "Private") : ""}
               </option>
             ))}
         </select>
@@ -336,6 +347,7 @@ function Edit({
     change(next);
     open(next.findIndex((g) => g.name === dest));
   }
+  const client=useQueryClient();
   async function save() {
     if (!valid || busy) return;
     lock(true);
@@ -343,7 +355,7 @@ function Edit({
       const { data, error } = await supabase.rpc("save_artwork_structure", {
         k: m.key,
         parts: m.layers.length,
-        layout: auto ? null : groups.map((g) => ({ name: g.name.trim(), indices: g.indices, ...(g.partType ? {partType:g.partType} : {}) })),
+        layout: auto ? null : groups.map((g) => ({ name: g.name.trim(), indices: g.indices, ...(g.partType ? {partType:g.partType} : {}),customType:g.customType,policy:g.policy })),
         expected: revision,
       });
       if (error || !data) {
@@ -351,6 +363,8 @@ function Edit({
         return;
       }
       rev(data);
+      void client.invalidateQueries({queryKey:["production-coverage"]});
+      void client.invalidateQueries({queryKey:["display-structure",m.key]});
       if (!auto) set(groups.map((g) => ({ ...g, name: g.name.trim() })));
       mark(false);
       say("saved");
@@ -460,6 +474,7 @@ function Edit({
       {group && (!valid || state === "invalid") && (
         <p role="alert">{t("請使用不重複的組名。", "Use a unique name for each group.", "请使用不重复的组名。")}</p>
       )}
+      {shape && <Production {...{groups,change,busy,dirty}} marked={markedGroups} meshes={shape.meshes} modelKey={m.key}/>}
       <div className="grid gap-3 lg:grid-cols-[295px_1fr_290px]">
         <fieldset disabled={busy} className="border rounded p-2 max-h-[570px] overflow-auto">
           <h2 className="p-2 font-semibold">{t("結構", "Structure", "结构")}</h2>
@@ -470,7 +485,7 @@ function Edit({
           {markedGroups.length>0 && <select aria-label={t("批量分類","Batch type","批量分类")} className={input+" w-full"} value="" onChange={e=>{
             const value=e.target.value;
             if(value && confirm(t("套用至所選組別？","Apply to selected groups?","应用至所选组别？")+" × "+markedGroups.length))
-              change(groups.map((g,i)=>markedGroups.includes(i)?{...g,partType:value==="none"?undefined:value as StructureGroup["partType"]}:g));
+              change(groups.map((g,i)=>markedGroups.includes(i)?{...g,customType:undefined,partType:value==="none"?undefined:value as StructureGroup["partType"]}:g));
           }}>
             <option value="">{t("批量分類","Batch type","批量分类")}</option>
             <option value="gem">{t("飾石","Gemstone","饰石")}</option>
@@ -502,7 +517,7 @@ function Edit({
               onClick={() => open(i)}
             >
               {shape && <StructureThumbnail meshes={shape.meshes} indices={g.indices} />}
-              <span className="flex-1 min-w-0 break-words">{g.name}<small className="block">{g.partType==="gem"?t("飾石","Gemstone","饰石"):g.partType==="metal"?t("金屬","Metal","金属"):g.partType==="trim"?t("其他裝飾","Other trim","其他装饰"):t("未分類","Unclassified","未分类")}</small></span>
+              <span className="flex-1 min-w-0 break-words">{g.name}<small className="block">{g.policy?.mode==="linked"?"🔗 "+g.policy.link+" · ":g.policy?.mode==="fixed"?"🔒 ":""}{g.customType|| (g.partType==="gem"?t("飾石","Gemstone","饰石"):g.partType==="metal"?t("金屬","Metal","金属"):g.partType==="trim"?t("其他裝飾","Other trim","其他装饰"):t("未分類","Unclassified","未分类"))}</small></span>
               <span>{g.indices.length}</span>
             </button></div>
           ))}
@@ -598,7 +613,7 @@ function Edit({
             <label className="block font-semibold">
               {t("部件類型","Part type","部件类型")}
               <select className={input+" w-full mt-1"} value={group.partType??""}
-                onChange={e=>change(groups.map((g,i)=>i===active ? {...g,partType:(e.target.value||undefined) as StructureGroup["partType"]}:g))}>
+                onChange={e=>change(groups.map((g,i)=>i===active ? {...g,customType:undefined,partType:(e.target.value||undefined) as StructureGroup["partType"]}:g))}>
                 <option value="">{t("未分類","Unclassified","未分类")}</option>
                 <option value="gem">{t("飾石","Gemstone","饰石")}</option>
                 <option value="metal">{t("金屬","Metal","金属")}</option>

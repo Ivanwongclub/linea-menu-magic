@@ -1,3 +1,5 @@
+import {expand} from "../lib/productionPolicy";
+import {useEditorStore} from "../store/useEditorStore";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { checkpoint, type ExportProgress } from "../lib/exportJob";
 import { proSizeRange, readProFile, releaseProFile, type ProReview } from "../lib/exportReview";
@@ -103,6 +105,16 @@ export function ExportManager({
           name: set.name,
           members: set.indices.map((id) => ({ kind: "part", id: String(id) })),
         });
+      }
+    }
+    const rules=useEditorStore.getState().manufacturing;
+    if(inspection && rules?.key===inspection.key){
+      for(const unit of rules.groups.filter(g=>g.policy?.mode==="linked")){
+        choices.unshift({id:"unit-"+unit.indices[0],name:unit.name,members:unit.indices.map(id=>({kind:"part",id:String(id)}))});
+      }
+      for(const item of choices){
+        const ids=item.members.filter(m=>m.kind==="part").map(m=>Number(m.id));
+        if(ids.length)item.members=[...item.members.filter(m=>m.kind!=="part"),...expand(rules.groups,ids).map(id=>({kind:"part" as const,id:String(id)}))];
       }
     }
     return {

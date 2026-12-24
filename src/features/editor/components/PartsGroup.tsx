@@ -73,9 +73,11 @@ export function PartsGroup({
   const {artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones}=recipe;
   const paintLayers=paint_groups?.length?recipe.layers:undefined;
   const layout=useStructure(display&&!preview?artwork_key:undefined,meshes?.length??0);
+
   const structure=useMemo(()=>meshes?structureSets(meshes,{
     ...emptyRecipe(),artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones,layers:paintLayers??[],
   },inspection?.rules,layout):[],[layout,meshes,inspection?.rules,artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones,paintLayers]);
+  const customNames=useMemo(()=>new Map(layout?.flatMap(g=>g.customType?g.indices.map(i=>[i,g.customType!] as const):[])),[layout]);
   const profile=useMemo(()=>meshes&&meshes.length>=64&&!layout?describeParts(meshes):null,[meshes,layout]);
   const suggested=useMemo(()=>profile?suggestedNames(profile,structure,language==="en"):[],[profile,structure,language]);
   const [inside,drill]=useState<{key:string;members:number[];name:string}|null>(null);
@@ -115,7 +117,7 @@ export function PartsGroup({
     if (isolatedPart!=null) isolatePart(isolatedPart);
   }
   const label = (i:number) => partDisplayName(i, inspection?.meshes[i]
-    ? detail.gem.has(i) ? "#"+(i+1)+" "+trDetail("Gemstone","飾石","饰石")
+    ? customNames.has(i) ? "#"+(i+1)+" "+customNames.get(i) : detail.gem.has(i) ? "#"+(i+1)+" "+trDetail("Gemstone","飾石","饰石")
       : detail.metal.has(i) ? "#"+(i+1)+" "+trDetail("Metal","金屬","金属")
       : detail.trim.has(i) ? "#"+(i+1)+" "+trDetail("Other trim","其他裝飾","其他装饰")
       : partLabel(inspection.key,i,inspection.meshes[i],inspection.largest,language==="en")
