@@ -68,6 +68,7 @@ import { hasSourceMaterials, type ModelFormat } from "../lib/catalogueModel";
 import { ModelFormatSelect } from "./ModelFormatSelect";
 import type { useModelChoice } from "../hooks/useProductModelFormats";
 import { resolveDesignExportSelection } from "../lib/exportScene";
+import {QuoteProof} from "./QuoteProof";
 import { ExportManager } from "./ExportManager";
 import { useWorkspace } from "./workspace/WorkspaceContext";
 
@@ -687,7 +688,9 @@ export function EditorViewport({
     setAutoRotate(true);
   }
 
-  const exportButton = !calibration && exportFormat && <button type="button" data-testid="design-export-open" aria-expanded={exportPanelOpen}
+  const exportButton = !calibration && exportFormat && <>
+    {memberId&&display&&hydratedFor&&/^[a-f0-9-]{36}$/.test(hydratedFor)&&!versionContext&&<QuoteProof root={exportContentRef} id={hydratedFor} disabled={waitingForLogo||!partsReport}/>}
+    <button type="button" data-testid="design-export-open" aria-expanded={exportPanelOpen}
       className="inline-flex h-7 items-center gap-1.5 rounded-md bg-teal-900 px-3 text-xs font-medium text-white hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-teal-500"
       onClick={() => {
         if (display && !memberId) {
@@ -701,7 +704,7 @@ export function EditorViewport({
         setExportPanelOpen(open => !open);
       }}>
       <Download className="h-3.5 w-3.5" />{en?"Export":"匯出"}
-    </button>;
+    </button></>;
 
   const viewportTools = !calibration && (
     <ViewportTools

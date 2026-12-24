@@ -1,5 +1,6 @@
 import {permitted} from "../lib/productionPolicy";
 import {StructureThumbnail} from "./StructureThumbnail";
+import {RepairCopy} from "./RepairCopy";
 import {reviewProduction} from "../lib/productionPolicy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCanvasParts } from "../store/canvasParts";
@@ -89,6 +90,7 @@ export function ArtworkAppearance({id}:{id?:string}) {
     </div>
     <div className="space-y-3 p-3">
       {review && <p role="alert" className="text-amber-800">{en?"Review before saving · original design retained":"儲存前請覆核，原稿已保留"} · {review}</p>}
+      {review&&<RepairCopy/>}
       {warning && <p role="alert" className="text-amber-800">{en?"This edit is restricted by production rules.":"生產規則限制了這項修改。"}</p>}
       {!whole && report?.inspection && !!requested.length && <div className="flex items-center gap-2">
         <StructureThumbnail meshes={report.inspection.meshes} indices={requested}/>

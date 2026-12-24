@@ -61,7 +61,7 @@ export type Ticket = {
   updated: string;
   guest: boolean;
   contact: { name: string; email: string; phone: string; company: string };
-  snapshot?: { production?: {revision:number;linked:number;fixed:number;parts?:number}; recipe: { part_finishes?:Record<string,string>;hidden_groups?:number[];finish_id?: string; size_variant_id?: string; layers?: unknown[] } };
+  snapshot?: { proof?:string;details?:{group:string;finish:string;colour:string|null;qty:number}[];production?: {revision:number;linked:number;fixed:number;parts?:number}; recipe: { part_finishes?:Record<string,string>;hidden_groups?:number[];finish_id?: string; size_variant_id?: string; layers?: unknown[] } };
   draft?: Quote;
   events: Entry[];
 };
@@ -476,6 +476,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                         </form>}
                     </section>
                   )}
+                  {r.snapshot?.proof&&<img alt={tr("Design preview","設計預覽","设计预览")} width={120} src={r.snapshot.proof}/>}
                   {r.snapshot?.production && <p>{tr("Production revision","生產版本","生产版本")} {r.snapshot.production.revision} · {tr("Linked","聯動","联动")} {r.snapshot.production.linked} · {tr("Fixed","固定")} {r.snapshot.production.fixed}</p>}
                   {r.snapshot && (
                     <details className="bg-stone-50 p-3">

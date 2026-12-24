@@ -1,3 +1,4 @@
+import {decorationDetails} from "./decorationDetails";
 import {finishSummary} from "./finishSummary";
 import { createContext, useContext, useState, useEffect, useRef } from "react";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -28,6 +29,8 @@ export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Qu
   const code = ticket.ref + "-Q" + String(quote.number).padStart(2, "0");
   const item = ticket.name || ticket.product || tr("Custom request", "訂製要求", "订制要求");
   const contact = ticket.contact;
+  const snapshot=ticket.snapshot;
+  const decorations=decorationDetails(snapshot?.recipe?.layers??[],snapshot?.recipe?.hidden_groups);
   const money = quote.total.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   async function print() {
     if (!await authorize() || !sheet.current) return;
@@ -48,6 +51,7 @@ export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Qu
     win.addEventListener("afterprint", () => setTimeout(() => frame.remove(), 0), { once: true });
     setTimeout(() => frame.remove(), 120000);
     const trigger = document.activeElement;
+    await Promise.all(Array.from(doc.images).map(image=>image.decode()));
     win.print();
     if (trigger instanceof HTMLElement) trigger.focus();
   }
@@ -132,6 +136,14 @@ export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Qu
                 </tr>}
               </tbody>
             </table>
+            {ticket.snapshot&&(ticket.snapshot.proof||ticket.snapshot.details?.length||decorations.length)?<div style={{display:"flex",gap:"12px",alignItems:"start",margin:"8px 0"}}>
+              {ticket.snapshot.proof&&<img alt={tr("Design","設計","设计")} src={ticket.snapshot.proof} width={112} height={112}/>}
+              <div style={{fontSize:"11px"}}><b>{tr("Production details","加工明細","加工明细")}</b>
+              {decorations.map((row,i)=><div key={"decoration-"+i}>
+                {row.part!==null&&"#"+row.part+" · "}{row.kind==="text"?tr("Text","文字"):tr("Logo","標誌","标志")} · {row.method==="printed"?tr("Print","印刷"):row.method==="deboss"?tr("Deboss","凹刻"):row.method==="emboss"?tr("Emboss","凸起"):tr("Confirm process","工藝待確認","工艺待确认")}
+                {row.depth!=null&&" · "+row.depth+tr(" mm"," 毫米")}
+              </div>)}
+              {ticket.snapshot.details?.map((line,i)=><div key={i}>{line.group} × {line.qty} · {finishSummary({recipe:{finish_id:line.finish}})} {line.colour}</div>)}</div></div>:null}
             <div className="sheet-total">
               <span>{tr("Total ·", "總額 ·", "总额 ·")} {quote.currency}</span>
               <strong>{money}</strong>
