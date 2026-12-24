@@ -119,3 +119,32 @@
     print-color-adjust: exact;
   }
 }
+
+@media print {
+  @page { size: A4; margin: 17mm; }
+  body:has(.quotation-dialog) > :not(.quotation-dialog),
+  .quotation-dialog > :not(:has(.winc-sheet)) {
+    display: none !important;
+  }
+  body:has(.quotation-dialog),
+  .quotation-dialog,
+  .quotation-dialog > :has(.winc-sheet) {
+    display: block !important;
+    position: static !important;
+    transform: none !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: white !important;
+  }
+  .winc-sheet table { break-inside: auto; }
+  .winc-sheet tr { break-inside: avoid; }
+  .winc-sheet td { padding: 10px 3px; }
+  .winc-sheet .sheet-foot { margin-top: 30px; }
+}

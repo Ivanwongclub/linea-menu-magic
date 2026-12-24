@@ -61,7 +61,7 @@ export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Qu
           {issued ? tr("Preview PDF", "預覽報價單", "预览报价单") : tr("Preview draft", "預覽草稿", "预览草稿")}
         </button>
       </DialogTrigger>
-      <DialogContent className="max-w-[min(920px,98vw)] max-h-[95vh] flex flex-col gap-3 bg-stone-100 p-4">
+      <DialogContent className="quotation-dialog max-w-[min(920px,98vw)] max-h-[95vh] flex flex-col gap-3 bg-stone-100 p-4">
         <div className="flex flex-wrap items-center justify-between pr-8 gap-2">
           <div>
             <DialogTitle>{code}</DialogTitle>
@@ -108,7 +108,14 @@ export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Qu
                 </tr>
               </thead>
               <tbody>
-                <tr>
+                {quote.lines?.length ? quote.lines.map(line=><tr key={line.code}>
+                  <td><b>{line.code}</b>
+                    <div>{tr("Requested","詢價數量","询价数量")} {line.requested} · {tr("Minimum order","最低訂購量","最低订购量")} {line.moq}</div>
+                  </td>
+                  <td>{line.quantity.toLocaleString("en-GB")}</td>
+                  <td>{line.price.toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:4})}</td>
+                  <td>{line.amount.toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}</td>
+                </tr>) : <tr>
                   <td>
                     <b>{item}</b>
                     {ticket.name && ticket.product && <div>{ticket.product}</div>}
@@ -119,7 +126,7 @@ export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Qu
                     {quote.price.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
                   </td>
                   <td>{money}</td>
-                </tr>
+                </tr>}
               </tbody>
             </table>
             <div className="sheet-total">

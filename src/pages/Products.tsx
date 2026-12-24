@@ -289,7 +289,8 @@ export default function Products() {
                 </Sheet>
               </div>
 
-            <div className="ml-auto order-2"><Shortlist list={list}/></div>
+            <span className="ml-auto sm:hidden text-xs">{totalCount} {copy("products","款產品","款产品")}</span>
+            <div className="sm:ml-auto order-2"><Shortlist list={list}/></div>
           <form onKeyDown={e=>{if(e.key==="Escape")openSearch(false)}} role="search" className={(searchOpen?"flex":"hidden")+" order-3 basis-full sm:order-1 sm:basis-0 sm:flex sm:flex-1 border border-foreground/30 focus-within:border-foreground"}
             onSubmit={event => {
               event.preventDefault();
@@ -344,7 +345,7 @@ export default function Products() {
         </div>
 
         {/* Body: Sidebar + Grid */}
-        <section className="px-4 lg:px-8 pb-12">
+        <section className="px-4 lg:px-8 pb-24 sm:pb-12">
           <div className="max-w-7xl mx-auto flex items-start gap-10">
             {/* Desktop Sidebar */}
             {/* Sticky column bounded to the viewport with its own scroll, so the
@@ -362,7 +363,7 @@ export default function Products() {
               {/* Results header */}
               <div className="flex flex-wrap gap-2 items-center justify-between mb-2">
                 <div className="flex items-center gap-3">
-                  <span className="text-sm text-muted-foreground whitespace-nowrap">
+                  <span className="hidden sm:inline text-sm text-muted-foreground whitespace-nowrap">
                     {loading ? '…' : language !== 'en' ? totalCount + copy('', ' 款產品',' 款产品') : `${totalCount} product${totalCount !== 1 ? 's' : ''}`}
                   </span>
                 </div>

@@ -55,6 +55,8 @@ const Contact = () => {
       const { data, error } = await supabase.rpc("sales_submit", {
         p: {
           ...formData,
+          ...(combined ? {items:list.rows.map(row=>({id:row.id,quantity:Number(list.values[row.id])}))}
+            : selected?.item_code ? {items:[{id:selected.id,quantity:Number(formData.quantity)}]} : {}),
           key,
           design: quote && !combined ? formData.design : "",
           message: combined ? list.lines+"\n\n"+formData.message : formData.message,
@@ -393,7 +395,7 @@ const Contact = () => {
                     <button
                       disabled={combined ? !list.valid : quote && !!formData.design && !own.some((r) => r.id === formData.design)}
                       type="submit"
-                      className="px-12 py-4 bg-primary text-primary-foreground text-xs tracking-[0.2em] uppercase rounded-none transition-all duration-300 hover:bg-primary-hover"
+                      data-mobile-bar="" className="max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-30 max-sm:w-full max-sm:pb-[calc(16px+env(safe-area-inset-bottom))] px-12 py-4 bg-primary text-primary-foreground text-xs tracking-[0.2em] uppercase rounded-none transition-all duration-300 hover:bg-primary-hover"
                     >
                       {busy ? copy('Submitting…','提交中…','提交中…') : quote ? copy('Submit RFQ','提交詢價','提交询价') : copy('Send Message','發送訊息','发送消息')}
                     </button>

@@ -84,9 +84,10 @@ export function EditorDesignPage({ designId }: { designId: string }) {
     enabled: !!session,
   });
 
-  const catalogue = useEditorProductById(designQuery.data?.product_id ?? null);
   const persistedRecipe = normalizeRecipe(designQuery.data?.draft_recipe);
-  const artwork = designQuery.data?.product_id === null ? persistedRecipe.artwork_key : undefined;
+  // CMS-linked designs retain their product reference as well as their display geometry.
+  const artwork = persistedRecipe.artwork_key;
+  const catalogue = useEditorProductById(artwork ? null : designQuery.data?.product_id ?? null);
   const display = useDisplayProduct(artwork ?? null);
   const { data: product, isLoading: productLoading } = artwork ? display : catalogue;
   const sourceVersionId = artwork ? null : persistedRecipe.source_version_id ?? null;

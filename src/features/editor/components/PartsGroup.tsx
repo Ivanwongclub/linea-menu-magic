@@ -76,6 +76,8 @@ export function PartsGroup({
   },inspection?.rules,layout):[],[layout,meshes,inspection?.rules,artwork_key,finish_id,part_finishes,part_colours,part_gradients,base_colour_hex,base_gradient,paint_groups,zones,paintLayers]);
   const profile=useMemo(()=>meshes&&meshes.length>=64&&!layout?describeParts(meshes):null,[meshes,layout]);
   const suggested=useMemo(()=>profile?suggestedNames(profile,structure,language==="en"):[],[profile,structure,language]);
+  const [inside,drill]=useState<{key:string;members:number[];name:string}|null>(null);
+  const subset=inside?.key===inspection?.key && inside ? inside : null;
   const [raw,showRaw]=useState(false);
   const clusters = useMemo(() => meshes ? componentGroups(meshes) : [], [meshes]);
   const [local,setLocal] = useState(()=>{
@@ -99,6 +101,7 @@ export function PartsGroup({
   const single = !!scoped?.length && !scope.startsWith("auto-");
   const reviewGroups = useMemo(()=>single && scoped ? [scoped] : clusters,[single,scoped,clusters]);
   function changeScope(key:string) {
+    drill(null);
     setScope(key);
     setQuery("");
     rangeAnchor.current=null;
@@ -125,10 +128,10 @@ export function PartsGroup({
   const ungrouped = (report?.groups ?? []).filter((group) => !marked.has(group.sourceIndex) && !grouped.has(group.index));
   const available = new Set(ungrouped.map(g=>g.index));
   const term = query.trim().toLowerCase();
-  const allowed = scoped && new Set(scoped);
+  const allowed = subset ? new Set(subset.members) : scoped && new Set(scoped);
   const groups = inspection ? ungrouped.filter(g => (!allowed || allowed.has(g.index)) &&
     (!term || (/^#?\d+$/.test(term) ? String(g.index+1) === term.replace(/^#/, "") : label(g.index).toLowerCase().includes(term)))) : ungrouped;
-  const compact=structure.length>0 && !raw && !scope && !term;
+  const compact=structure.length>0 && !subset && !raw && !scope && !term;
   const selectedParts=new Set(multiSelection.flatMap(m=>m.kind==="part"?[Number(m.id)]:[]));
   const selectedId = multiSelection.find(item=>item.kind==="part")?.id;
   const focusIndex = groups.length === 1 ? groups[0].index : groups.find(g=>String(g.index)===selectedId)?.index;
@@ -155,6 +158,7 @@ export function PartsGroup({
     const position=groups.findIndex(g=>g.index===reveal.index);
     if (position<0 && ungrouped.some(g=>g.index===reveal.index)) {
       setQuery("");
+      drill(null);
       setScope("");
       return;
     }
@@ -268,20 +272,32 @@ export function PartsGroup({
         </div>
       </div>}
       {!!structure.length && !term && !scope && <div className="space-y-1 py-1" data-testid="structure-sets">
-        <button type="button" className="w-full rounded border bg-teal-50 p-2 text-xs text-teal-950" data-testid="toggle-source" onClick={()=>showRaw(!raw)}>
-          {language==="en"?"Structure":"結構"} {structure.length} · {language==="en"?"Source":"原件"} {meshes?.length} · {raw?(language==="en"?"Group":"分組"):(language==="en"?"Expand":"展開")}
+        <button type="button" className="w-full rounded border bg-teal-50 p-2 text-xs text-teal-950" data-testid="toggle-source" onClick={()=>{drill(null);showRaw(subset ? false : !raw)}}>
+          {subset ? "← "+subset.name : <>{language==="en"?"Structure":"結構"} {structure.length} · {language==="en"?"Source":"原件"} {meshes?.length} · {raw?(language==="en"?"Group":"分組"):(language==="en"?"Expand":"展開")}</>}
         </button>
         {compact&&structure.map(({indices,name,column,row,scoped},i)=>{
           const members=indices.filter(n=>available.has(n));
           const en=language==="en";
           const position=(en?["Upper ","","Lower "]:["上","","下"])[row]+(en?["left","centre","right"]:["左","中","右"])[column];
-          return <button type="button" key={indices[0]} disabled={!members.length} data-testid="structure-set"
-            className="flex w-full gap-1 items-center justify-between rounded border px-1 py-1 text-xs hover:bg-teal-50 aria-pressed:bg-teal-100"
+          const groupName=name??suggested[i]?.name??(i+1+" · "+position);
+          return <div className="flex items-stretch gap-1" key={indices[0]}>
+          <button type="button" disabled={!members.length} data-testid="structure-set"
+            className="flex min-w-0 flex-1 gap-1 items-center justify-between rounded border px-1 py-1 text-xs hover:bg-teal-50 aria-pressed:bg-teal-100"
             aria-pressed={!!members.length&&members.every(n=>selectedParts.has(n))}
             onClick={()=>{useEditorStore.getState().setEditorTool("select");select(null);selectRange(members.map(n=>({kind:"part",id:String(n)})))}}>
             {meshes&&<StructureThumbnail meshes={meshes} indices={indices}/>}
             <span className="min-w-0 flex-1 break-words text-left">{name??suggested[i]?.name??(i+1+" · "+position)} {scoped?(en?"· Process":"· 加工區"):""}</span><span>× {members.length}</span>
-          </button>;
+          </button>
+          <button type="button" className="rounded border px-2 text-xs hover:bg-teal-50" data-testid="open-structure-parts"
+            disabled={!members.length}
+            onClick={()=>{
+              useEditorStore.getState().setEditorTool("select");
+              select(null);rangeAnchor.current=null;
+              if(isolatedPart!=null) isolatePart(isolatedPart);
+              drill({key:inspection.key,members,name:groupName});
+              if(scrollerRef.current)scrollerRef.current.scrollTop=0;
+            }}>{en?"Parts ›":"逐件 ›"}</button>
+          </div>;
         })}
       </div>}
       <ul hidden={compact}
@@ -329,8 +345,12 @@ export function PartsGroup({
                 if (from >= 0 && to >= 0) selectRange(groups.slice(Math.min(from, to), Math.max(from, to) + 1).map(item => ({ kind: "part" as const, id: String(item.index) })));
                 else select(target, true);
               } else if (additive || toolActive) { rangeAnchor.current = group.index; select(target, additive); }
-              else if (tool.multiSelection.length > 1 || tool.selection?.kind !== "part" || tool.selection.id !== target.id) { rangeAnchor.current = group.index; select(target); }
-              else select(null);
+              else {
+                // A click on a canvas-selected row must keep the target for the next finish edit.
+                if (isolatedPart!=null && isolatedPart!==group.index) isolatePart(isolatedPart);
+                rangeAnchor.current = group.index;
+                select(target);
+              }
             }}
             onDoubleSelect={() => { if (inspection) {focusPart(group.index);return} if (preview) useEditorStore.getState().setEditorTool("select"); select({ kind: "part", id: String(group.index) }); }}
             onToggle={() => toggleHiddenGroup(group.index, preview)}

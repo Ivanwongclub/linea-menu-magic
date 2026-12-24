@@ -342,7 +342,7 @@ export default function ProductDetail({draftProduct}:{draftProduct?:import("@/fe
 
   return (
     <>
-        <PageBreadcrumb segments={breadcrumbSegments} title={displayName} />
+        <PageBreadcrumb segments={breadcrumbSegments} />
 
         {/* ════════════════════════════════════════════════
             HERO — Above the fold (compact & balanced)
@@ -457,11 +457,11 @@ export default function ProductDetail({draftProduct}:{draftProduct?:import("@/fe
               {!(show3D && preview.url) && <ProductColourFinish product={product} />}
 
               {/* CTAs */}
-              <div className="space-y-3 mt-auto">
+              <div className="space-y-3 mt-auto max-sm:pb-20">
                 <Button
                   variant="default"
                   size="lg"
-                  className="w-full gap-2 h-12 text-sm font-semibold tracking-wide"
+                  data-mobile-bar="" className="w-full gap-2 h-12 text-sm font-semibold tracking-wide max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-30 max-sm:h-[calc(48px+env(safe-area-inset-bottom))] max-sm:pb-[env(safe-area-inset-bottom)]"
                   asChild
                 >
                   <Link to={`/contact?product=${encodeURIComponent(product.slug)}`}>

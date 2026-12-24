@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      saved_products: {
+        Row: {owner_id:string;product_id:string;quantity:number}
+        Insert: {owner_id:string;product_id:string;quantity:number}
+        Update: {quantity:number}
+        Relationships: []
+      }
       artwork_card_defaults: {
         Row: { model_key:string; finish_code:string }
         Insert: { model_key:string; finish_code:string }

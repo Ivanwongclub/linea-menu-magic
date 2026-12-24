@@ -45,7 +45,7 @@ export function ExportManager({
   en,
   display,
   memberId,
-  format,
+  format: initialFormat,
   name,
   report,
   selected,
@@ -57,6 +57,7 @@ export function ExportManager({
 }: Props) {
   const tr = (english: string, chinese: string) => (en ? english : chinese);
   const [scope, setScope] = useState<ExportScope>("all");
+  const [format,setFormat] = useState<DesignExportFormat>(initialFormat);
   const [mode, setMode] = useState<"pro" | "basic" | "png" | "jpeg">(display ? "pro" : "basic");
   const [view, setView] = useState<PreviewImageMode>("front");
   const [busy, setBusy] = useState(false);
@@ -500,17 +501,12 @@ export function ExportManager({
                   Export Pro
                 </button>
               )}
-              <button
-                className={style}
-                data-testid="export-standard"
-                aria-pressed={mode === "basic"}
-                onClick={() => {
-                  setMode("basic");
-                  setStatus("");
-                }}
-              >
-                {display ? tr("Basic GLB", "基本 GLB") : format.toUpperCase()}
-              </button>
+              {(["glb","obj","stl"] as const).map(f=>
+                <button key={f} className={style} data-testid={f==="glb"?"export-standard":"export-"+f}
+                  aria-pressed={mode==="basic" && format===f}
+                  onClick={()=>{setFormat(f);setMode("basic");setStatus("")}}>
+                  {f==="glb" ? tr("Basic GLB","基本 GLB") : f==="obj" ? "OBJ + MTL" : "STL"}
+                </button>)}
               {(["png", "jpeg"] as const).map((f) => (
                 <button
                   key={f}
@@ -587,7 +583,7 @@ export function ExportManager({
             >
               <Download size={16} />
               {busy ? tr("Preparing…", "準備中…") : tr("Download", "下載")}{" "}
-              {image ? mode.toUpperCase() : format.toUpperCase()}
+              {image ? mode.toUpperCase() : pro ? "GLB" : format.toUpperCase()}
             </button>
             {status && (
               <p role="status" className="mt-2 break-words text-xs">

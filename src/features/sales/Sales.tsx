@@ -10,7 +10,9 @@ import { RefreshCw, ArrowRight } from "lucide-react";
 import { Quotation, QuoteAccess } from "./Quotation";
 import "./sales.css";
 
+type RequestItem = {code:string;quantity:number;moq:number};
 export type Quote = {
+  lines?: (RequestItem & {requested:number;price:number;amount:number})[];
   number: number;
   currency: string;
   quantity: number;
@@ -47,6 +49,7 @@ export type Ticket = {
   version: number;
   subject: string;
   name?: string;
+  items?: RequestItem[];
   quantity?: number;
   product?: string;
   message: string;
@@ -129,7 +132,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
   const tr=(en:string,tw:string,cn=tw)=>language==="en"?en:language==="zh-Hans"?cn:tw;
   const queues=language==="en"?englishQueues:{all:tr("","全部查詢","全部查询"),late:"已逾期",today:"今日到期",soon:tr("","三日內到期","三日内到期"),expired:tr("","報價已過期","报价已过期"),free:"未分配"};
   const labels:Record<string,string>=language==="en"?englishLabels:{
-    schedule:tr("","已設定提醒","已设置提醒"),complete:tr("","完成跟進","完成跟进"),new:"新增",open:tr("","跟進中","跟进中"),draft:"草稿",approved:tr("","已批准","已批准"),sent:tr("","已報價","已报价"),revision:"要求修改",accepted:"已接受",declined:"已拒絕",closed:"已完成",quote:tr("","詢價","询价"),sample:tr("","樣辦","样品"),custom:tr("","訂製","定制"),other:"一般",partnership:"合作",note:tr("","內部備註","内部备注"),reply:"回覆",message:"留言",assign:"已分配",approve:"已批准",accept:"已接受",decline:"已拒絕",revise:"要求修改",close:"已完成",submitted:"已收到"};
+    schedule:tr("","已設定提醒","已设置提醒"),complete:tr("","完成跟進","完成跟进"),new:"新增",open:tr("","跟進中","跟进中"),draft:"草稿",approved:tr("","已批准","已批准"),sent:tr("","已報價","已报价"),revision:"要求修改",accepted:"已接受",declined:tr("","已拒絕","已拒绝"),closed:"已完成",quote:tr("","詢價","询价"),sample:tr("","樣辦","样品"),custom:tr("","訂製","定制"),other:"一般",partnership:"合作",note:tr("","內部備註","内部备注"),reply:tr("","回覆","回复"),message:"留言",assign:"已分配",approve:"已批准",accept:"已接受",decline:tr("","已拒絕","已拒绝"),revise:"要求修改",close:"已完成",submitted:"已收到"};
   const [params] = useSearchParams();
   const [search, setSearch] = useState(params.get("ref") || "");
   const [status, setStatus] = useState("");
@@ -624,8 +627,11 @@ function QuoteCard({ ticket: r, quote: q, issued }: { ticket: Ticket; quote: Quo
       <div className="text-xl font-semibold">
         {q.currency} {q.total.toFixed(2)}
       </div>
+      {q.lines?.map(line=><div key={line.code} className="border-b py-1">
+        <b>{line.code}</b> · {tr("Minimum","最低訂購量","最低订购量")} {line.moq} · {line.quantity} × {line.price} = {line.amount.toFixed(2)}
+      </div>)}
       <div>
-        {q.quantity} {tr("pcs ×", "件 ×", "件 ×")} {q.price} {tr("· Lead time", "· 交貨期", "· 交货期")} {q.days} {tr("days · Valid through", "天 · 有效期至", "天 · 有效期至")} {q.until} {tr("(HK)", "（香港時間）", "（香港时间）")}
+        {q.lines ? null : <>{q.quantity} {tr("pcs ×", "件 ×", "件 ×")} {q.price}</>} {tr("· Lead time", "· 交貨期", "· 交货期")} {q.days} {tr("days · Valid through", "天 · 有效期至", "天 · 有效期至")} {q.until} {tr("(HK)", "（香港時間）", "（香港时间）")}
       </div>
       <p className="whitespace-pre-wrap">{q.terms}</p>
       <Quotation ticket={r} quote={q} issued={issued} />
@@ -648,6 +654,12 @@ function QuoteTools({
   const tr=(en:string,tw:string,cn=tw)=>language==="en"?en:language==="zh-Hans"?cn:tw;
   const q = r.draft;
   const [price, setPrice] = useState(String(q?.price || ""));
+  const [lines, setLines] = useState(()=> (r.items || []).map((item,i)=>({
+    code:item.code, requested:item.quantity, price:String(q?.lines?.[i]?.price??""),
+    moq:String(q?.lines?.[i]?.moq??item.moq)
+  })));
+  const amounts=lines.map(line=>Math.round(Number(line.price)*10000)*Math.max(line.requested,Number(line.moq)));
+  const estimate=amounts.reduce((sum,n)=>sum+Math.round(n/100),0)/100;
   const expired = q && q.until < today();
   const editable =
     owner && (["open", "draft", "approved", "revision"].includes(r.state) || (r.state === "sent" && expired));
@@ -667,7 +679,8 @@ function QuoteTools({
               e.preventDefault();
               const form = new FormData(e.currentTarget);
               void act("draft", {
-                price,
+                price: lines[0]?.price || price,
+                lines: JSON.stringify(lines),
                 currency: String(form.get("currency")),
                 days: String(form.get("days")),
                 until: String(form.get("until")),
@@ -675,7 +688,19 @@ function QuoteTools({
               });
             }}
           >
-            <div className="grid gap-3 sm:grid-cols-4">
+            {lines.map((line,i)=><div className="border p-3 grid grid-cols-2 gap-2" key={line.code}>
+              <strong className="col-span-2">{line.code} · {tr("Requested","詢價數量","询价数量")} {line.requested}</strong>
+              <label>{tr("Unit price","單價","单价")}
+                <input name={"price-"+i} type="number" min="0.0001" step="0.0001" max="1000000000" required value={line.price}
+                  onChange={e=>setLines(lines.map((l,j)=>i===j?{...l,price:e.target.value}:l))}/>
+              </label>
+              <label>{tr("Minimum order","最低訂購量","最低订购量")}
+                <input name={"moq-"+i} type="number" min="1" max="100000000" required value={line.moq}
+                  onChange={e=>setLines(lines.map((l,j)=>i===j?{...l,moq:e.target.value}:l))}/>
+              </label>
+              <span className="col-span-2">{tr("Quoted quantity","報價數量","报价数量")} {Math.max(line.requested,Number(line.moq))} · {(Math.round(amounts[i]/100)/100).toFixed(2)}</span>
+            </div>)}
+            <div className="grid gap-3 sm:grid-cols-3">
               <label>
                 {tr("Currency","貨幣","货币")}
                 <select name="currency" defaultValue={q?.currency || "HKD"}>
@@ -684,7 +709,7 @@ function QuoteTools({
                   ))}
                 </select>
               </label>
-              <label>
+              {!lines.length && <label>
                 {tr("Unit price","單價","单价")}
                 <input
                   name="price"
@@ -696,7 +721,7 @@ function QuoteTools({
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
                 />
-              </label>
+              </label>}
               <label>
                 {tr("Lead days","交貨天數","交货天数")}
                 <input name="days" required min="1" max="3650" type="number" defaultValue={q?.days} />
@@ -715,7 +740,7 @@ function QuoteTools({
             />
             <div className="flex gap-4 items-center">
               <Button>{tr("Save draft","儲存草稿","保存草稿")}</Button>{" "}
-              {price && tr("Estimated total ", "預計總額 ", "预计总额 ") + (Number(price) * Number(r.quantity)).toFixed(2)}
+              {lines.length ? tr("Estimated total ","預計總額 ","预计总额 ")+estimate.toFixed(2) : price && tr("Estimated total ", "預計總額 ", "预计总额 ") + (Number(price) * Number(r.quantity)).toFixed(2)}
             </div>
           </form>
         </details>

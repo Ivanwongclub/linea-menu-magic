@@ -584,3 +584,10 @@ header:has(~ main [data-editor-workspace][data-focused="true"]) {
   }
   main { animation: none; }
 }
+
+/* A transformed ancestor would pin the phone controls to the end of the page. */
+@media (max-width: 639px) {
+  main:has([data-mobile-bar]) { animation: none; }
+  form:has([data-mobile-bar]) { transform: none; }
+  body:has([data-mobile-bar]) { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+}
