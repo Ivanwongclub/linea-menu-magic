@@ -42,6 +42,7 @@ export function ProductImport() {
     artwork:t("Check published file name and ownership","請確認素材已發布、檔名唯一且可用","请确认素材已发布、文件名唯一且可用"),
     linked:t("Model already linked","模型已關聯，請覆核","模型已关联，请复核"),
     active:t("Check product status","請檢查產品狀態","请检查产品状态"),
+    unmatched:t("Some images have no matching item. Check filenames.","有圖片未能配對，請檢查檔名。","有图片未能配对，请检查文件名。"),
     photo:t("Missing, duplicate or unsupported photo","圖片缺失、重複或格式不符","图片缺失、重复或格式不符"),
   };
   const cache=useQueryClient();
@@ -120,6 +121,7 @@ export function ProductImport() {
       <DialogTitle>{title}</DialogTitle>
       <TemplateButtons />
       <p className="text-sm">{t("Start on row 5. Row 4 is skipped. Matching codes update products. Blank optional fields keep existing data. Use published model filenames.","從第 5 列填寫，第 4 列範例不匯入。相同貨號更新產品，選填欄留空保留原值。素材請填已發布的檔名。","从第 5 行填写，第 4 行示例不导入。相同货号更新产品，选填栏留空保留原值。素材请填已发布的文件名。")}</p>
+      <p className="text-xs text-muted-foreground">{t("Auto-match by item code. Use 001.jpg for the main photo and 001-01.jpg for the next.","按貨號配圖。主圖用 001.jpg，附圖用 001-01.jpg，依此類推。","按货号配图。主图用 001.jpg，附图用 001-01.jpg，依此类推。")}</p>
       <fieldset disabled={busy} className="flex gap-4 flex-wrap text-sm">
         <label>{t("Workbook","試算表","电子表格")}<input className="block" type="file" accept=".xlsx" onChange={e=>{reset();setFile(e.target.files?.[0])}}/></label>
         <label>{t("Select matching images","選取配對圖片","选择配对图片")}<input className="block" type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={e=>{reset();setImages(Array.from(e.target.files||[]))}}/></label>
@@ -132,7 +134,12 @@ export function ProductImport() {
         </tr></thead><tbody>{rows.map(r=><tr className="border-b" key={r.line}>
           <td>{r.line}</td><td className="py-2">{r.cells[0]}<br/>{r.cells[1]}</td>
           <td>{["house","自家"].includes(r.cells[2].toLowerCase())?t("House","自家","自家"):r.cells[3]}</td>
-          <td>{r.matched.length}</td><td>{r.cells[15]||"—"}</td>
+          <td>{r.matched.length?<details><summary className="cursor-pointer">{r.matched.length} · {r.matched[0].name}</summary>
+          {r.matched.map((f,i)=><button type="button" key={f.name} disabled={!i||busy||done} className="block text-left underline disabled:no-underline" onClick={()=>{
+            const matched=[f,...r.matched.filter(x=>x!==f)],cells=r.cells.slice();
+            cells[13]=f.name;cells[14]=matched.slice(1).map(x=>x.name).join(",");
+            setRows(rows.map(x=>x===r?{...r,matched,cells}:x));
+          }}>{i?t("Make primary","設為主圖","设为主图"):t("Primary","主圖","主图")} · {f.name}</button>)}</details>:0}</td><td>{r.cells[15]||"—"}</td>
           <td className={r.error?"text-red-700":"text-teal-800"}>{r.error?r.error.split(",").map(key=>errors[key]||errors.required).join(" · "):r.existing?t("Update","更新","更新"):t("Create","新增","新增")}<Changes row={r}/></td>
         </tr>)}</tbody></table></div>
         {!done&&<div className="flex gap-3 justify-end items-center">

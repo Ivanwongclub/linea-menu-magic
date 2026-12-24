@@ -48,6 +48,22 @@ export async function readProducts(file: File, images: File[]): Promise<ImportLi
     }
     if (!cells.some(Boolean)) continue;
     const entry: ImportLine = {line,cells,id:randomUUID(),photos:[],matched:[]};
+    // Explicit filenames take priority. Otherwise accept SKU, SKU-main and SKU-01 etc.
+    if(!cells[13]&&!cells[14]&&cells[0]){
+      const sku=cells[0].toLowerCase();
+      const hits=images.flatMap(file=>{
+        const stem=file.name.replace(/\.(png|jpe?g|webp)$/i,"").toLowerCase();
+        if(!stem.startsWith(sku))return [];
+        const suffix=stem.slice(sku.length);
+        if(!suffix||/^[-_]main$/.test(suffix))return [{file,rank:-1}];
+        return /^[-_]\d+$/.test(suffix)?[{file,rank:Number(suffix.slice(1))}]:[];
+      }).sort((a,b)=>a.rank-b.rank);
+      if(hits.some((h,i)=>i>0&&hits[i-1].rank===h.rank))entry.error="photo";
+      if(hits.length){
+        cells[13]=hits[0].file.name;
+        cells[14]=hits.slice(1).map(h=>h.file.name).join(",");
+      }
+    }
     const requested = [cells[13], ...cells[14].split(/[,;\n]/)].map(v=>v.trim()).filter(Boolean);
     for (const name of requested) {
       const files = images.filter(f=>f.name.toLowerCase()===name.toLowerCase());
@@ -56,6 +72,12 @@ export async function readProducts(file: File, images: File[]): Promise<ImportLi
     }
     rows.push(entry);
   }
+  const used=new Set<File>();
+  for(const row of rows)for(const file of row.matched){
+    if(used.has(file))row.error="photo";
+    used.add(file);
+  }
+  if(images.some(file=>!used.has(file)))throw Error("unmatched");
   if (!valid || !rows.length) throw Error("format");
   return rows;
 }

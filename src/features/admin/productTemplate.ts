@@ -1,3 +1,4 @@
+import type {AdminProductRow} from "./hooks/useAdminProducts";
 import { strFromU8,strToU8,unzipSync,zipSync } from "fflate";
 import { supabase } from "@/integrations/supabase/client";
 import type { AppLanguage } from "@/features/i18n/translations";
@@ -14,7 +15,7 @@ function row(n:number,values:string[],style:number){
 }
 
 // The same single-sheet layout is used for all languages. Populate lists from current settings.
-export async function downloadTemplate(language:AppLanguage){
+export async function downloadTemplate(language:AppLanguage,products?:AdminProductRow[]){
  const t=(a:string,b:string,c:string)=>language==="en"?a:language==="zh-Hant"?b:c;
  const [base,cats,mats,options]=await Promise.all([
   fetch('/product-template.xlsx'),
@@ -40,6 +41,32 @@ export async function downloadTemplate(language:AppLanguage){
   E:cats.data.map(local),H:mats.data.map(local),
   J:options.data.filter(x=>x.kind==="origin").map(local),R:options.data.filter(x=>x.kind==="unit").map(local)
  };
+ const records:string[][]=[];
+ if(products){
+  if(!products.length||products.length>1000)throw Error("limit");
+  const ordered=[...products].sort((a,b)=>(a.item_code||"").localeCompare(b.item_code||""));
+  for(let i=0;i<ordered.length;i+=80){
+   const batch=ordered.slice(i,i+80);
+   const {data,error}=await supabase.from("products").select("*").in("id",batch.map(p=>p.id));
+   if(error||data.length!==batch.length)throw Error("refresh");
+   for(const item of batch){
+    const p=data.find(r=>r.id===item.id)!;
+    if(p.updated_at!==item.updated_at||!p.item_code||!item.primary_category||p.brand_id&&!item.brand_name)throw Error("refresh");
+    const cat=cats.data.find(r=>r.id===item.primary_category?.id);
+    const material=mats.data.find(r=>r.id===p.material_id);
+    const option=(kind:string,value:string|null)=>{
+      const entry=options.data.find(r=>r.kind===kind&&r.name===value);
+      return entry?local(entry):value;
+    };
+    // Empty attachment cells keep the existing files. Never disclose private storage identifiers.
+    records.push([p.item_code,p.name,lists.C[p.brand_id?1:0],item.brand_name,cat?local(cat):item.primary_category.name,
+     p.size_text,p.description||p.description_en,material?local(material):item.material_name,p.material_content,option("origin",p.origin),
+     p.recycled===null?"":lists.K[p.recycled?0:1],p.recycled_material,p.recycled_percent,"","","",p.moq_qty,
+     p.moq_qty?option("unit",p.moq_unit):"",p.lead_time_min_days===p.lead_time_max_days?p.lead_time_max_days:"",
+     p.name_zh_hant,p.name_zh_hans,p.description_zh_hant,p.description_zh_hans].map(x=>String(x??"")));
+   }
+  }
+ }
  const na=t("N/A","不適用","不适用");
  const example=["DEMO-001","Round rim button",lists.C[0],na,t("Buttons","鈕扣","钮扣"),"18 mm","Round button with a raised rim.",t("Zinc Alloy","鋅合金","锌合金"),t("Zinc alloy","鋅合金","锌合金"),t("China","中國","中国"),lists.K[1],na,na,"front.jpg","back.jpg","rim.obj","500",t("pieces","件","件"),"14","圓邊鈕扣","圆边钮扣","圓形鈕扣，邊緣微微凸起。","圆形钮扣，边缘微微凸起。"];
  const entries=Object.entries(lists).sort(([a],[b])=>a.localeCompare(b)).filter(([,a])=>a.length);
@@ -52,10 +79,11 @@ export async function downloadTemplate(language:AppLanguage){
  const xml=header+row(1,[t("Product import · * Required","產品匯入 · 星號為必填欄位","产品导入 · 星号为必填栏位")],3)
   +row(2,[t("Example on row 4. Start on row 5. Matching item codes update existing products.","第 4 列為範例，請從第 5 列填寫。相同貨號會更新現有產品。","第 4 行为示例，请从第 5 行填写。相同货号会更新现有产品。")],3)
   +row(3,labels[language].map((s,i)=>s+([0,1,2,4].includes(i)?" *":"")),9)+row(4,example,12)
-  +text.slice(text.indexOf('<x:row r="5"'),text.indexOf('<x:row r="1009"'))+refs
+  +records.map((values,i)=>row(i+5,values,13)).join("")
+  +text.slice(text.indexOf('<x:row r="'+(records.length===1000?1009:5+records.length)+'"'),text.indexOf('<x:row r="1009"'))+refs
   +'</x:sheetData><x:mergeCells><x:mergeCell ref="A1:W1"/><x:mergeCell ref="A2:W2"/></x:mergeCells><x:dataValidations count="'+entries.length+'">'+rules+'</x:dataValidations></x:worksheet>';
  zip[path]=strToU8(xml);
  const a=document.createElement('a');
  a.href=URL.createObjectURL(new Blob([new Uint8Array(zipSync(zip))],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
- a.download='WINCYC-'+language+'.xlsx'; a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+ a.download=(products?'WINCYC-products-':'WINCYC-')+language+'.xlsx'; a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }

@@ -69,7 +69,7 @@ function SectionHeading({ id, title, icon: Icon }: { id: string; title: string; 
 
 /* ─── Section nav bar ────────────────────────────────── */
 
-function SectionNav({ sections }: { sections: { id: string; label: string }[] }) {
+function SectionNav({ sections, embedded }: { embedded?:boolean; sections: { id: string; label: string }[] }) {
   const [active, setActive] = useState(0);
   const scrollTo = (id: string, idx: number) => {
     setActive(idx);
@@ -77,7 +77,7 @@ function SectionNav({ sections }: { sections: { id: string; label: string }[] })
   };
 
   return (
-    <nav className="border-y border-border bg-background sticky top-[72px] z-20">
+    <nav className={`border-y border-border bg-background sticky z-20 ${embedded?"top-0":"top-[72px]"}`}>
       <div className="section-inner">
         <div className="flex gap-1 overflow-x-auto scrollbar-hide py-2">
           {sections.map((s, i) => (
@@ -163,7 +163,7 @@ function DetailSkeleton() {
    MAIN PAGE
    ═══════════════════════════════════════════════════════ */
 
-export default function ProductDetail() {
+export default function ProductDetail({draftProduct}:{draftProduct?:import("@/features/products/types").Product}={}) {
   const { slug } = useParams<{ slug: string }>();
   const location = useLocation();
   const navigate = useNavigate();
@@ -171,7 +171,8 @@ export default function ProductDetail() {
   const { session, primaryBrand } = useAuth();
   const { t, language } = useI18n();
   const isStudioContext = location.pathname.startsWith('/designer-studio');
-  const { product, loading, error } = useProduct(slug ?? '');
+  const { product:published, loading, error } = useProduct(draftProduct?'':slug ?? '');
+  const product=draftProduct??published;
   const [media, setMedia] = useState<{ path: string; model: boolean }>();
   const [mobileCustomExpanded, setMobileCustomExpanded] = useState(false);
   const galleryRef = useRef<HTMLDivElement>(null);
@@ -196,12 +197,12 @@ export default function ProductDetail() {
   const galleryImages = useMemo<ProductImage[]>(
     () => !product?.images?.length && product?.thumbnail_url
       ? [{id: product.id, url: product.thumbnail_url, sort_order: 0, is_primary: true}]
-      : [...(product?.images ?? [])].sort((a, b) => a.sort_order - b.sort_order),
+      : [...(product?.images ?? [])].sort((a, b) => Number(b.is_primary)-Number(a.is_primary)||a.sort_order-b.sort_order),
     [product],
   );
 
   const addToLibrary = useCallback(async () => {
-    if (!product) return;
+    if (draftProduct || !product) return;
     if (!session || !primaryBrand) {
       const next = encodeURIComponent(`${location.pathname}?intent=add-library`);
       navigate(`/designer-studio/login?next=${next}`);
@@ -229,7 +230,7 @@ export default function ProductDetail() {
 
   // Complete a pending add-library intent after login
   useEffect(() => {
-    if (searchParams.get('intent') !== 'add-library') return;
+    if (draftProduct || searchParams.get('intent') !== 'add-library') return;
     if (!product || !session || !primaryBrand) return;
     addToLibrary();
     const params = new URLSearchParams(searchParams);
@@ -453,7 +454,7 @@ export default function ProductDetail() {
                 )}
 
                 <div className="grid gap-2 grid-cols-2">
-                  <Button variant="ghost" size="sm" className="gap-1.5 text-[11px] h-9" onClick={addToLibrary}>
+                  <Button variant="ghost" size="sm" className="gap-1.5 text-[11px] h-9" disabled={!!draftProduct} onClick={addToLibrary}>
                     <BookmarkPlus className="h-3.5 w-3.5" />
                     {t('product.cta.addToLibrary')}
                   </Button>
@@ -479,7 +480,7 @@ export default function ProductDetail() {
         {/* ════════════════════════════════════════════════
             SECTION NAVIGATION
            ════════════════════════════════════════════════ */}
-        <SectionNav sections={navSections} />
+        <SectionNav embedded={!!draftProduct} sections={draftProduct?navSections.filter(s=>s.id!==SECTION_IDS.related):navSections} />
 
         {/* ════════════════════════════════════════════════
             BELOW THE FOLD — Detailed sections
@@ -492,7 +493,14 @@ export default function ProductDetail() {
             <div className="grid gap-8 md:grid-cols-[1.3fr_1fr] md:gap-16">
               <div className="min-w-0">
                 <h3 className="mb-4 text-2xl font-light tracking-tight">{localizedName(product,language)}</h3>
-                {description?.split(/\n\s*\n/).map((paragraph,i)=><p key={i} className="mb-4 max-w-prose whitespace-pre-line break-words text-base leading-7 text-foreground/80">{paragraph}</p>)}
+                {description?.split(/\n\s*\n/).map((paragraph,i)=>{
+                  const [title,...body]=paragraph.split(/\r?\n/);
+                  const heading=body.length>0 && title.length<=48 && !/[.。!?！？]$/.test(title);
+                  return <div key={i} className="mb-6 max-w-prose break-words">
+                    {heading&&<h4 className="mb-1 font-semibold">{title}</h4>}
+                    <p className="whitespace-pre-line text-base leading-7 text-foreground/80">{heading?body.join("\n"):paragraph}</p>
+                  </div>;
+                })}
               </div>
               <dl className="self-start rounded-sm bg-stone-50 px-6 py-3 text-sm">
                 {[
@@ -503,7 +511,7 @@ export default function ProductDetail() {
                   [language==="en"?"Origin":language==="zh-Hant"?"原產地":"原产地",product.origin],
                   [language==="en"?"Recycled content":"含再生材料",product.recycled==null?null:product.recycled?[language==="en"?"Yes":"是",product.recycled_material,product.recycled_percent!=null?product.recycled_percent+"%":null].filter(Boolean).join(" · "):language==="en"?"No":"否"],
                   [t('product.spec.moq'),moq],[t('product.spec.leadTime'),leadTime]
-                ].map(([label,value])=>value?<div key={label} className="flex justify-between gap-4 border-b border-stone-200 py-3 last:border-0">
+                ].map(([label,value])=>value?<div key={label} className="flex justify-between gap-3 border-b border-stone-200 py-3 last:border-0">
                   <dt className="text-muted-foreground">{label}</dt><dd className="max-w-[60%] break-words text-right font-medium">{value}</dd>
                 </div>:null)}
               </dl>
@@ -618,7 +626,7 @@ export default function ProductDetail() {
         </div>
 
         {/* ── Related Trims ── */}
-        <RelatedProducts product={product} />
+        {!draftProduct&&<RelatedProducts product={product} />}
     </>
   );
 }

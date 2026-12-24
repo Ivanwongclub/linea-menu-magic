@@ -33,7 +33,7 @@ export function Changes({row}:{row:ImportLine}){
   <b>{labels[language][i]}</b>
   <div className="text-muted-foreground">{t("Current","目前","当前")} · {from||"—"}</div>
   <div className="text-teal-800">{t("Incoming","匯入","导入")} · {s}</div>
- </div>)}</details>:<small>{t("No field changes","欄位無變更","字段无变更")}</small>
+ </div>)}</details>:<small className="block text-muted-foreground">{t("No field changes","欄位無變更","字段无变更")}</small>
 }
 
 type Batch={id:string;time:string;action:string;undone:string|null;codes:string[]};
@@ -61,5 +61,25 @@ export function ImportHistory(){
    {r.undone?t("Restored","已還原","已还原"):<Button size="sm" disabled={busy} onClick={()=>pending===r.id?refresh(r.id):ask(r.id)}>
     {pending===r.id?t("Confirm restore","確認還原","确认还原"):t("Restore batch","整批還原","整批还原")}</Button>}
   </div>)}</DialogContent>
+ </Dialog>
+}
+export function ExportProducts({products}:{products:import("./hooks/useAdminProducts").AdminProductRow[]}){
+ const t=useWords(),{language}=useI18n();
+ const [busy,set]=useState(false);
+ const [locale,choose]=useState(language);
+ return <Dialog onOpenChange={o=>{if(o)choose(language)}}>
+  <DialogTrigger asChild><Button size="sm" variant="outline">{t("Export Excel","匯出試算表","导出电子表格")}</Button></DialogTrigger>
+  <DialogContent>
+   <DialogTitle>{t("Export current results","匯出目前結果","导出当前结果")} · {products.length}</DialogTitle>
+   <p className="text-sm">{t("All three languages are included. Blank file fields and lead-time ranges are preserved on import.","包含三語名稱及描述。檔案及交期範圍欄留空，重新匯入時沿用原值。","包含三语名称及描述。文件及交期范围栏留空，重新导入时沿用原值。")}</p>
+   <div className="flex gap-2">{(["en","zh-Hant","zh-Hans"] as const).map((l,i)=><Button key={l} aria-pressed={locale===l} variant={locale===l?"default":"outline"} onClick={()=>choose(l)}>{[t("English","英文","英文"),"繁體","简体"][i]}</Button>)}</div>
+   {products.length>1000&&t("Filter to 1,000 or fewer","請篩選至一千款以內","请筛选至一千款以内")}
+   <Button disabled={busy||products.length>1000||!products.length} onClick={async()=>{
+    set(true);
+    try{await downloadTemplate(locale,products)}
+    catch{toast.error(t("Refresh and check item codes, categories and brands.","請重新整理，檢查貨號、分類及品牌。","请刷新，检查货号、分类及品牌。"))}
+    finally{set(false)}
+   }}>{t("Download","下載","下载")}</Button>
+  </DialogContent>
  </Dialog>
 }

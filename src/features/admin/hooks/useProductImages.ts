@@ -24,6 +24,7 @@ export function useProductImages(productId: string) {
 
   const query = useQuery({
     queryKey: key(productId),
+    enabled: !!productId,
     queryFn: async (): Promise<ProductImageRow[]> => {
       const { data, error } = await supabase
         .from("product_images")

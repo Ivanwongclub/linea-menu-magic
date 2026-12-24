@@ -1,3 +1,6 @@
+import {lazy,Suspense} from "react";
+import {transformProduct} from "@/features/products/hooks/useProduct";
+import {useProductImages} from "@/features/admin/hooks/useProductImages";
 import {supabase} from "@/integrations/supabase/client";
 import {useQuery} from "@tanstack/react-query";
 import { useModels, useLabels } from "./Library";
@@ -146,6 +149,8 @@ const EMPTY: FormValues = {
   nickel_release_compliant: "unknown",
   compliance_standard_ids: [],
 };
+
+const StorefrontPreview=lazy(()=>import("@/pages/ProductDetail"));
 
 function fromDetail(p: AdminProductDetail): FormValues {
   const num = (v: number | null) => (v === null || v === undefined ? "" : String(v));
@@ -313,6 +318,8 @@ export default function AdminProductEditor() {
   const { query: standardsQuery } = useFlatCrudTable("compliance_standards", { orderBy: "sort_order" });
 
   const product = query.data;
+  const previewImages=useProductImages(id??"").query.data;
+
   const [values, setValues] = useState<FormValues>(() => ({
     ...EMPTY,
     artwork_key: new URLSearchParams(location.search).get("model") ?? "",
@@ -903,12 +910,31 @@ export default function AdminProductEditor() {
           </Section>
         </TabsContent>
       </Tabs>
-      <Dialog open={preview} onOpenChange={previewOpen}><DialogContent><DialogTitle>{localizedName(values,language)||l("Preview","預覽","预览")}</DialogTitle>
-      {chosen&&<SurfaceImage id={chosen.id} code="01" className="w-full h-48 object-contain"/>}
-      <p>{l(values.description,values.description_zh_hant,values.description_zh_hans)}</p>
-      <p>{[values.item_code,values.size_text,values.material_content,localizedName(options.find(o=>o.kind==="origin"&&o.name===values.origin)??{name:values.origin},language)].filter(Boolean).join(" · ")}</p>
-      {product?.status==="active"&&<a className="underline" href={"/products/"+product.slug} target="_blank" rel="noopener noreferrer">{l("Open published product","查看已發布產品","查看已发布产品")}</a>}
-      </DialogContent></Dialog>
+      <Dialog open={preview} onOpenChange={previewOpen}>
+        <DialogContent className="flex h-[92vh] w-[96vw] max-w-[1500px] flex-col overflow-hidden p-0">
+          <DialogTitle className="flex flex-wrap justify-between gap-2 border-b py-4 pl-6 pr-14 text-sm">
+            {l("Private preview · not published","私人預覽 · 未發布","私人预览 · 未发布")}
+            {product?.status==="active"&&<a className="underline" href={"/products/"+product.slug} target="_blank" rel="noopener noreferrer">{l("Open published product","查看已發布產品","查看已发布产品")}</a>}
+          </DialogTitle>
+          <div className="min-h-0 flex-1 overflow-auto" onClickCapture={e=>{
+            const anchor=(e.target as HTMLElement).closest("a");
+            if(anchor){
+              e.preventDefault();e.stopPropagation();
+              if(anchor.hash)e.currentTarget.querySelector(anchor.hash)?.scrollIntoView();
+            }
+          }}>
+           <Suspense fallback={<p>…</p>}>
+            {preview&&<StorefrontPreview draftProduct={transformProduct({
+              ...product,...toPayload(values),id:id||"preview",
+              thumbnail_url:product?.thumbnail_url,product_images:previewImages??[],
+              material:selectedMaterial,attachment:attachmentsQuery.data?.find(x=>x.id===values.attachment_id),
+              product_category_map:[{is_primary:true,product_categories:categoriesQuery.data?.find(x=>x.id===values.category_id)}],
+              product_compliance_map:standardsQuery.data?.filter(x=>values.compliance_standard_ids.includes(x.id)).map(compliance_standards=>({compliance_standards}))
+            },null)}/>}
+           </Suspense>
+          </div>
+        </DialogContent>
+      </Dialog>
       <AlertDialog open={confirmSeedPublish} onOpenChange={setConfirmSeedPublish}>
         <AlertDialogContent data-testid="seed-publish-dialog">
           <AlertDialogHeader>

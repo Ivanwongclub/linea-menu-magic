@@ -1,4 +1,4 @@
-import {TemplateButtons,ImportHistory} from "@/features/admin/ImportTools";
+import {TemplateButtons,ImportHistory,ExportProducts} from "@/features/admin/ImportTools";
 import { ProductImport } from "@/features/admin/ProductImport";
 import { CatalogueImage } from "@/features/images/CatalogueImage";
 import {useLocation} from "react-router-dom";
@@ -139,11 +139,13 @@ export default function AdminProducts() {
     [categories, familyId],
   );
 
+  const [translation,setTranslation]=useState("");
   const [incomplete,setIncomplete]=useState(false);
   const fields=(language==="en"?"English name|Traditional name|Simplified name|English description|Traditional description|Simplified description|Category|Size|Material|Origin|Photo":language==="zh-Hant"?"英文名稱|繁體名稱|簡體名稱|英文描述|繁體描述|簡體描述|分類|尺寸|物料|原產地|圖片":"英文名称|繁体名称|简体名称|英文描述|繁体描述|简体描述|分类|尺寸|物料|原产地|图片").split("|");
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
     return products.filter((p) => {
+      if(translation && !p.missing?.some(i=>i===Number(translation)||i===Number(translation)+3))return false;
       if (incomplete&&!p.missing?.length) return false;
       if (familyId !== ALL && p.primary_category?.family_id !== familyId) return false;
       if (categoryId !== ALL && p.primary_category?.id !== categoryId) return false;
@@ -153,11 +155,11 @@ export default function AdminProducts() {
       if (term && !p.name.toLowerCase().includes(term) && !(p.item_code ?? "").toLowerCase().includes(term)) return false;
       return true;
     });
-  }, [products, search, familyId, categoryId, status, materialId, model3d, incomplete]);
+  }, [products, search, familyId, categoryId, status, materialId, model3d, incomplete, translation]);
 
   useEffect(() => {
     setPage(0);
-  }, [search, familyId, categoryId, status, materialId, model3d, incomplete]);
+  }, [search, familyId, categoryId, status, materialId, model3d, incomplete, translation]);
 
   const pageCount = Math.max(1, Math.ceil(visible.length / DISPLAY_PAGE_SIZE));
   const pageRows = useMemo(
@@ -304,7 +306,7 @@ export default function AdminProducts() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <ImportHistory/>
+          <ImportHistory/><ExportProducts products={visible}/>
         <ProductImport />
         <Button size="sm" className="rounded-none" onClick={() => navigate("/admin/products/new")}>
           <Plus className="w-3.5 h-3.5 mr-2" />
@@ -315,6 +317,10 @@ export default function AdminProducts() {
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-y bg-muted/25 px-3 py-2">
         <TemplateButtons/>
+        <select className="h-9 max-w-full border bg-background px-2 text-sm" aria-label={language==="en"?"Translation gaps":language==="zh-Hant"?"語言缺漏":"语言缺漏"} value={translation} onChange={e=>setTranslation(e.target.value)}>
+          <option value="">{language==="en"?"All languages":language==="zh-Hant"?"所有語言":"所有语言"}</option>
+          {["English","繁體中文","简体中文"].map((v,i)=><option key={v} value={String(i)}>{language==="en"?"Missing ":language==="zh-Hant"?"待補":"待补"}{i===0&&language!=="en"?"英文":v}</option>)}
+        </select>
         <Button size="sm" variant={incomplete?"default":"outline"} aria-pressed={incomplete} onClick={()=>setIncomplete(!incomplete)}>
           {language==="en"?"Missing details":language==="zh-Hant"?"待補資料":"待补资料"} ({products.filter(p=>p.missing?.length).length})
         </Button>

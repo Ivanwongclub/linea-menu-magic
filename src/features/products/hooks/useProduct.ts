@@ -86,7 +86,7 @@ function toMaterial(m: Row): ProductMaterial {
   };
 }
 
-function transformProduct(row: Row, defaultFinishId: string | null): Product {
+export function transformProduct(row: Row, defaultFinishId: string | null): Product {
   const categoryMaps = rows(row.product_category_map);
   const categories = categoryMaps
     .map((m) => m.product_categories as Row | null)
