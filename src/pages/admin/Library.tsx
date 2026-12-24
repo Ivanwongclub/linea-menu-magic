@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -28,6 +28,18 @@ export default function Library() {
   const [filter, set] = useState(""),
     [page, go] = useState(0),
     [term, search] = useState("");
+  const cache = useQueryClient();
+  const [saving, save] = useState("");
+  const [failed, fail] = useState("");
+  async function changeDefault(key:string, code:string) {
+    save(key); fail("");
+    try {
+      const {error}=await supabase.from("artwork_card_defaults")
+        .upsert({model_key:key,finish_code:code});
+      if(error) throw error;
+      await Promise.all(["cms-models","published-trims"].map(k=>cache.invalidateQueries({queryKey:[k]})));
+    } catch { fail(key); } finally { save(""); }
+  }
   const labels = [
     l("All", "全部"),
     l("Unlinked", "未關聯", "未关联"),
@@ -82,7 +94,15 @@ export default function Library() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {rows.slice(page * 8, page * 8 + 8).map((m) => (
             <div key={m.key} className="border p-3">
-              <SurfaceImage id={m.id} code="01" className="w-full h-36 object-contain bg-secondary/40" />
+              <SurfaceImage id={m.id} code={m.cardFinish || "07"} className="w-full h-36 object-contain bg-secondary/40" />
+              <label className="flex flex-wrap items-center justify-between gap-1 text-xs mt-2">
+                {l("Default finish","預設表面處理","默认表面处理")}
+                <select disabled={!!saving} value={m.cardFinish || "07"} className="border p-2"
+                  onChange={e=>changeDefault(m.key,e.target.value)}>
+                  {Array.from({length:10},(_,i)=>String(i+1).padStart(2,"0")).map(code=><option key={code}>{code}</option>)}
+                </select>
+              </label>
+              {failed===m.key && <p role="alert">{l("Save failed","儲存失敗","保存失败")}</p>}
               <div className="flex justify-between my-2">
                 <strong>
                   #{m.id} {l(m.category.replace(/^[^ ]+ /, ""), m.category.split(" ")[0],m.category.split(" ")[0].replace(/[鈕環繩飾屬標誌連]/g,c=>"钮环绳饰属标志连"["鈕環繩飾屬標誌連".indexOf(c)]))}

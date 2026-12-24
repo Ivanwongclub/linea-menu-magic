@@ -1,3 +1,5 @@
+import { Shortlist, useShortlist } from "@/components/products/Shortlist";
+import { Heart, Search } from "lucide-react";
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { SlidersHorizontal, X, LayoutGrid, List, PackageOpen } from 'lucide-react';
@@ -59,6 +61,8 @@ function matchesFeatured(product: Product, featured: string): boolean {
 // ─── Page ───────────────────────────────────────────────
 
 export default function Products() {
+  const list = useShortlist();
+  const [searchOpen, openSearch] = useState(false);
   const taxonomy = useProductTaxonomy();
   const catalogue = useCatalogueTaxonomy();
   const { t, language } = useI18n();
@@ -254,19 +258,51 @@ export default function Products() {
 
 
 
-        <section className="max-w-7xl mx-auto px-6 lg:px-8 py-5">
-          <form role="search" className="flex border border-foreground/30 focus-within:border-foreground"
+        <section className="max-w-7xl mx-auto px-4 lg:px-8 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button className="sm:hidden h-10 px-2 border" aria-label={searchLabel} aria-expanded={searchOpen}
+              onClick={()=>{openSearch(v=>!v); if(!searchOpen)requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('input[name="term"]')?.focus())}}><Search size={18}/></button>
+              {/* Mobile filter trigger */}
+              <div className="lg:hidden">
+                <Sheet>
+                  <SheetTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-10 border-border text-xs gap-1 px-2"
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      {copy('Filters','篩選','筛选')}
+                      {activeFilterCount > 0 && (
+                        <span className="ml-1 bg-foreground text-background text-[10px] h-4 w-4 rounded-full inline-flex items-center justify-center">
+                          {activeFilterCount}
+                        </span>
+                      )}
+                    </Button>
+                  </SheetTrigger>
+                  <SheetContent side="bottom" className="max-h-[80dvh] rounded-t-xl bg-background p-0 flex flex-col">
+                    <SheetTitle className="sr-only">{copy('Filters','篩選','筛选')}</SheetTitle>
+                    <div className="flex-1 overflow-y-auto overscroll-contain p-6 pb-24">
+                      <ProductsSidebar {...sidebarProps} />
+                    </div>
+                  </SheetContent>
+                </Sheet>
+              </div>
+
+            <div className="ml-auto order-2"><Shortlist list={list}/></div>
+          <form onKeyDown={e=>{if(e.key==="Escape")openSearch(false)}} role="search" className={(searchOpen?"flex":"hidden")+" order-3 basis-full sm:order-1 sm:basis-0 sm:flex sm:flex-1 border border-foreground/30 focus-within:border-foreground"}
             onSubmit={event => {
               event.preventDefault();
               const term = String(new FormData(event.currentTarget).get('term')).trim();
-              setFilters({ search: term || undefined });
+              setFilters({ search: term || undefined }); openSearch(false);
             }}>
             <input type="search" name="term" maxLength={120} key={filters.search} defaultValue={filters.search}
               placeholder={searchLabel} aria-label={searchLabel} className="min-w-0 flex-1 bg-transparent px-2 text-sm"
               onChange={event => { if (!event.target.value && filters.search) setFilters({ search: undefined }); }} />
             <button className="bg-foreground text-background px-4 py-3 text-sm">{copy('Search','搜尋','搜索')}</button>
           </form>
-          <div className="flex flex-wrap gap-2 mt-4">
+          </div>
+          <div className="flex gap-2 mt-2 overflow-x-auto whitespace-nowrap pb-1 lg:flex-wrap">
             {[null,...categories].map(cat => (
               <button key={cat?.slug ?? 'all'} aria-pressed={cat ? filters.categories?.includes(cat.slug) ?? false : !filters.categories?.length && !filters.family}
                 className="border rounded-full px-3 py-2 text-xs hover:border-foreground aria-pressed:bg-foreground aria-pressed:text-background"
@@ -302,13 +338,13 @@ export default function Products() {
                 )}
               </div>
             ) : (
-              <span className="invisible">&#8203;</span>
+              null
             )}
           </div>
         </div>
 
         {/* Body: Sidebar + Grid */}
-        <section className="px-6 lg:px-8 pb-24">
+        <section className="px-4 lg:px-8 pb-12">
           <div className="max-w-7xl mx-auto flex items-start gap-10">
             {/* Desktop Sidebar */}
             {/* Sticky column bounded to the viewport with its own scroll, so the
@@ -323,35 +359,8 @@ export default function Products() {
 
             {/* Main Content */}
             <div className="flex-1 min-w-0">
-              {/* Mobile filter trigger */}
-              <div className="lg:hidden mb-3">
-                <Sheet>
-                  <SheetTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="rounded-[var(--radius)] border-border text-xs tracking-wider uppercase gap-2"
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
-                      {copy('Filters','篩選','筛选')}
-                      {activeFilterCount > 0 && (
-                        <span className="ml-1 bg-foreground text-background text-[10px] h-4 w-4 rounded-full inline-flex items-center justify-center">
-                          {activeFilterCount}
-                        </span>
-                      )}
-                    </Button>
-                  </SheetTrigger>
-                  <SheetContent side="left" className="w-80 bg-background p-0 flex flex-col">
-                    <SheetTitle className="sr-only">{copy('Filters','篩選','筛选')}</SheetTitle>
-                    <div className="flex-1 overflow-y-auto overscroll-contain p-6 pb-24">
-                      <ProductsSidebar {...sidebarProps} />
-                    </div>
-                  </SheetContent>
-                </Sheet>
-              </div>
-
               {/* Results header */}
-              <div className="flex flex-wrap gap-2 items-center justify-between mb-6">
+              <div className="flex flex-wrap gap-2 items-center justify-between mb-2">
                 <div className="flex items-center gap-3">
                   <span className="text-sm text-muted-foreground whitespace-nowrap">
                     {loading ? '…' : language !== 'en' ? totalCount + copy('', ' 款產品',' 款产品') : `${totalCount} product${totalCount !== 1 ? 's' : ''}`}
@@ -400,7 +409,7 @@ export default function Products() {
                     aria-label={copy('Product catalog','產品目錄','产品目录')}
                     className={
                       viewMode === 'grid'
-                        ? 'grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-5 auto-rows-[1fr]'
+                        ? 'grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2 md:gap-4 auto-rows-[1fr]'
                         : 'flex flex-col gap-3'
                     }
                   >
@@ -415,10 +424,17 @@ export default function Products() {
 
                           />
                         </Link>
-                        <Link className="border text-sm px-3 py-2.5 flex justify-between hover:bg-foreground hover:text-background"
+                        <div className="flex">
+                          <button className="p-2 border" aria-label={copy("Save","收藏","收藏")+" "+product.item_code}
+                            aria-pressed={product.id in list.values}
+                            onClick={()=>list.update(product.id,product.id in list.values?undefined:"1")}>
+                            <Heart size={16} fill={product.id in list.values?"currentColor":"none"}/>
+                          </button>
+                        <Link className="flex-1 border text-xs px-1 py-2.5 text-center hover:bg-foreground hover:text-background"
                           to={'/contact?product=' + encodeURIComponent(product.slug)}>
                           {copy('Request a quote','索取報價','索取报价')} <span aria-hidden>↗</span>
                         </Link>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -489,7 +505,7 @@ function ProductGridSkeleton({ viewMode = 'grid' }: { viewMode?: ViewMode }) {
   }
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-5">
+    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2 md:gap-4">
       {Array.from({ length: 8 }).map((_, i) => (
         <div key={i}>
           <div className="space-y-3">

@@ -1,3 +1,4 @@
+import { Items, useShortlist } from "@/components/products/Shortlist";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { localizedName } from "@/features/admin/lib/localize";
 import { useProduct } from "@/features/products/hooks/useProduct";
@@ -16,6 +17,8 @@ const Contact = () => {
   const {language} = useI18n();
   const copy = (en:string, tw:string, cn:string) => language === 'en' ? en : language === 'zh-Hant' ? tw : cn;
   const [params] = useSearchParams();
+  const list = useShortlist();
+  const combined = params.get("list")==="1";
   const { session, loading } = useAuth();
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [receipt, setReceipt] = useState<{ ref: string; url: string; guest: boolean }>();
@@ -32,7 +35,7 @@ const Contact = () => {
     company: "",
     email: "",
     phone: "",
-    subject: params.has("product") || params.has("design") ? "quote" : "",
+    subject: combined || params.has("product") || params.has("design") ? "quote" : "",
     product: params.get("product") || "",
     design: params.get("design") || "",
     quantity: "",
@@ -45,7 +48,7 @@ const Contact = () => {
   const selected = quote && product?.slug === formData.product ? product : null;
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || loading) return;
+    if (busy || loading || (combined && !list.valid)) return;
     setBusy(true);
     setFailure("");
     try {
@@ -53,12 +56,18 @@ const Contact = () => {
         p: {
           ...formData,
           key,
-          design: quote ? formData.design : "",
-          quantity: quote ? formData.quantity : "",
-          product: quote ? selected?.item_code || formData.product : "",
+          design: quote && !combined ? formData.design : "",
+          message: combined ? list.lines+"\n\n"+formData.message : formData.message,
+          quantity: combined ? String(list.total) : quote ? formData.quantity : "",
+          product: combined ? list.codes : quote ? selected?.item_code || formData.product : "",
         },
       });
       if (error || !data) throw new Error(error?.message);
+      if (!session) {
+        try {
+          sessionStorage.setItem("winc.receipt."+data,key);
+        } catch { /* The receipt link remains on screen without browser storage. */ }
+      }
       setReceipt({
         ref: data,
         guest: !session,
@@ -97,16 +106,16 @@ const Contact = () => {
 
   return (
     <>
-      <PageBreadcrumb segments={[{ label: copy('Home','首頁','首页'), href: "/" }, { label: copy('Contact','聯絡我們','联系我们') }]} title={copy("Contact Us","聯絡我們","联系我们")} />
+      <PageBreadcrumb segments={[{ label: copy('Home','首頁','首页'), href: "/" }, { label: copy('Contact','聯絡我們','联系我们') }]} title={quote ? undefined : copy("Contact Us","聯絡我們","联系我们")} />
 
       {/* Contact Info & Form */}
-      <section className="py-8 px-5 lg:px-8 overflow-hidden">
+      <section className="py-3 md:py-8 px-5 lg:px-8 overflow-hidden">
         <div className="max-w-7xl mx-auto">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-16">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-16">
             {/* Contact Info */}
             <div className="lg:col-span-1">
               <h2
-                className={`text-2xl font-semibold text-foreground mb-8 transition-all duration-700 ease-out ${
+                className={`text-xl md:text-2xl font-semibold text-foreground mb-3 md:mb-8 transition-all duration-700 ease-out ${
                   infoVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
                 }`}
               >
@@ -152,7 +161,7 @@ const Contact = () => {
             {/* Contact Form */}
             <div ref={formRef} className="order-first lg:order-none lg:col-span-2">
               <h2
-                className={`text-2xl font-semibold text-foreground mb-8 transition-all duration-700 ease-out ${
+                className={`text-xl md:text-2xl font-semibold text-foreground mb-3 md:mb-8 transition-all duration-700 ease-out ${
                   formVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
                 }`}
               >
@@ -222,12 +231,13 @@ const Contact = () => {
                       value={formData.website}
                       onChange={handleChange}
                     />
-                    {selected && <Link to={'/products/'+selected.slug} className="flex items-center gap-4 bg-secondary p-3">
+                    {combined && <Items list={{...list,update:(id,qty)=>{setKey(crypto.randomUUID());list.update(id,qty)}}}/>}
+                    {!combined && selected && <Link to={'/products/'+selected.slug} className="flex items-center gap-4 bg-secondary p-3">
                       <CatalogueImage src={resolveProductImage(selected,'thumb')} alt="" className="h-20 w-20 object-contain" />
                       <span className="flex-1">{localizedName(selected,language)}<small className="block">{selected.item_code}</small></span>
                       <span className="text-xs underline">{copy('View details','查看詳情','查看详情')}</span>
                     </Link>}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-6">
                       <div>
                         <label htmlFor="contact-name" className="block text-sm text-foreground mb-2">{copy('Name *','姓名 *','姓名 *')}</label>
                         <input
@@ -255,7 +265,7 @@ const Contact = () => {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-6">
                       <div>
                         <label htmlFor="contact-email" className="block text-sm text-foreground mb-2">{copy('Email *','電郵 *','邮箱 *')}</label>
                         <input
@@ -287,7 +297,7 @@ const Contact = () => {
                       <label htmlFor="contact-subject" className="block text-sm text-foreground mb-2">{copy('Subject *','主題 *','主题 *')}</label>
                       <select
                         id="contact-subject"
-                        name="subject"
+                        name="subject" disabled={combined}
                         value={formData.subject}
                         onChange={handleChange}
                         required
@@ -302,7 +312,7 @@ const Contact = () => {
                       </select>
                     </div>
 
-                    {quote && (
+                    {quote && !combined && (
                       <div className="grid gap-4 md:grid-cols-2 text-sm bg-stone-50 border p-4">
                         <label>
                           {copy('Product reference','產品編號','产品编号')}
@@ -365,7 +375,7 @@ const Contact = () => {
                       <textarea
                         id="contact-message"
                         name="message"
-                        maxLength={5000}
+                        maxLength={combined ? 4200 : 5000}
                         value={formData.message}
                         onChange={handleChange}
                         required
@@ -381,7 +391,7 @@ const Contact = () => {
                       </p>
                     )}
                     <button
-                      disabled={quote && !!formData.design && !own.some((r) => r.id === formData.design)}
+                      disabled={combined ? !list.valid : quote && !!formData.design && !own.some((r) => r.id === formData.design)}
                       type="submit"
                       className="px-12 py-4 bg-primary text-primary-foreground text-xs tracking-[0.2em] uppercase rounded-none transition-all duration-300 hover:bg-primary-hover"
                     >

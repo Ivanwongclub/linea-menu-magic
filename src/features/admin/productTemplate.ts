@@ -78,21 +78,21 @@ export async function downloadTemplate(products?:AdminProductRow[]){
  const rules=entries.map(([k,a])=>'<x:dataValidation type="list" sqref="'+k+'5:'+k+'1004"><x:formula1>$'+k+'$1010:$'+k+'$'+(1009+a.length)+'</x:formula1></x:dataValidation>').join("");
  const header=text.slice(0,text.indexOf('<x:row r="1"')).replace('</x:cols>','<x:col min="22" max="23" width="44" customWidth="1"/></x:cols>');
  const xml=header+row(1,[t("Product import · * Required","產品匯入 · 星號為必填欄位","产品导入 · 星号为必填栏位")],3)
-  +row(2,[t("Start on row 5. Use the same item code on all sheets. Enter shared details here only. Fill descriptions in all languages or leave all three blank.","第 4 列為範例，請從第 5 列填寫。相同貨號會更新現有產品。","第 4 行为示例，请从第 5 行填写。相同货号会更新现有产品。")],3)
+  +row(2,[t("Start on row 5. Use the same item code on all sheets. Keep shared fields identical on all sheets. Fill descriptions in all languages or leave all three blank.","第 4 列為範例，請從第 5 列填寫。相同貨號會更新現有產品。","第 4 行为示例，请从第 5 行填写。相同货号会更新现有产品。")],3)
   +row(3,labels.en.slice(0,19).map((s,i)=>s+([0,1,2,4].includes(i)?" *":"")),9)+row(4,example.slice(0,19),12)
   +records.map((values,i)=>row(i+5,values.slice(0,19),13)).join("")
   +text.slice(text.indexOf('<x:row r="'+(records.length===1000?1009:5+records.length)+'"'),text.indexOf('<x:row r="1009"'))+refs
   +'</x:sheetData><x:mergeCells><x:mergeCell ref="A1:S1"/><x:mergeCell ref="A2:S2"/></x:mergeCells><x:dataValidations count="'+entries.length+'">'+rules+'</x:dataValidations></x:worksheet>';
  zip[path]=strToU8(xml);
  for(const offset of [0,1]){
-  const translated=(r:string[])=>[r[0],r[19+offset],r[21+offset]];
-  const head=header.slice(0,header.indexOf("<x:cols>"))+'<x:cols><x:col min="1" max="1" width="22" customWidth="1"/><x:col min="2" max="2" width="38" customWidth="1"/><x:col min="3" max="3" width="90" customWidth="1"/></x:cols><x:sheetData>';
-  zip["xl/worksheets/sheet"+(2+offset)+".xml"]=strToU8(head+
-   row(1,[offset?"简体中文 · 产品翻译":"繁體中文 · 產品翻譯"],3)+
-   row(2,[offset?"从第 5 行填写。货号须与英文表一致。描述须填写三种语言，或同时留空。":"從第 5 列填寫。貨號須與英文表一致。描述須填寫三種語言，或同時留空。"],3)+
-   row(3,offset?["货号 *","产品名称 *","产品描述"]:["貨號 *","產品名稱 *","產品描述"],9)+
+  const translated=(r:string[])=>r.slice(0,19).map((v,i)=>i===1?r[19+offset]:i===6?r[21+offset]:v);
+  const cols=labels[offset?"zh-Hans":"zh-Hant"].slice(0,19).map(v=>v.replace("英文",""));
+  const note=offset?"从第 5 行填写。货号对应英文表。名称和描述分语言填写，其他栏请保持三表一致。":"從第 5 列填寫。貨號對應英文表。名稱和描述分語言填寫，其他欄請保持三表一致。";
+  zip["xl/worksheets/sheet"+(2+offset)+".xml"]=strToU8(header+
+   row(1,[offset?"简体中文 · 产品资料":"繁體中文 · 產品資料"],3)+row(2,[note],3)+
+   row(3,cols.map((v,i)=>v+([0,1,2,4].includes(i)?" *":"")),9)+
    row(4,translated(example),12)+records.map((v,i)=>row(i+5,translated(v),13)).join("")+
-   '</x:sheetData><x:mergeCells count="2"><x:mergeCell ref="A1:C1"/><x:mergeCell ref="A2:C2"/></x:mergeCells></x:worksheet>');
+   xml.slice(xml.indexOf('<x:row r="'+(records.length===1000?1010:5+records.length)+'"')));
  }
  const a=document.createElement('a');
  a.href=URL.createObjectURL(new Blob([new Uint8Array(zipSync(zip))],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));

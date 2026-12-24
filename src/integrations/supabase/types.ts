@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      artwork_card_defaults: {
+        Row: { model_key:string; finish_code:string }
+        Insert: { model_key:string; finish_code:string }
+        Update: { finish_code:string }
+        Relationships: []
+      }
       structure_history: {
         Row: { model_key: string; revision: number; part_count: number; groups: Json | null; changed_at: string }
         Insert: never

@@ -41,6 +41,7 @@ export function ProductImport() {
     required:t("Check code and name","請檢查貨號及名稱","请检查货号及名称"),
     format:t("Use the template. Enter rows 5–1004, up to 8 MB.","請使用範本第 5 至 1004 列，檔案上限 8 兆位元組。","请使用模板第 5 至 1004 行，文件上限 8 兆字节。"),
     formula:t("Paste values, not formulas","請貼上數值，移除公式","请粘贴数值，移除公式"),
+    mismatch:t("Does not match English sheet","與英文表不符","与英文表不符"),
     duplicate:t("Duplicate code","貨號重複","货号重复"),
     brand:t("Check type and active brand","檢查類型及已啟用品牌","检查类型及已启用品牌"),
     scope:t("Cannot change ownership here","不可更改所屬品牌","不可更改所属品牌"),

@@ -117,11 +117,11 @@ function RelatedProducts({ product }: { product: Product }) {
   if (!related.length) return null;
 
   return (
-    <section id={SECTION_IDS.related} className="scroll-mt-24 py-16 bg-secondary/30">
+    <section id={SECTION_IDS.related} className="scroll-mt-24 py-6 md:py-16 bg-secondary/30">
       <div className="section-inner">
-        <div className="flex items-end justify-between mb-8 gap-4">
+        <div className="flex items-end justify-between mb-3 md:mb-8 gap-4">
             <div>
-              <div className="w-8 h-8 bg-foreground flex items-center justify-center mb-3">
+              <div className="w-8 h-8 bg-foreground hidden md:flex items-center justify-center mb-3">
                 <Layers className="h-4 w-4 text-background" />
               </div>
               <h2 className="text-sm font-bold uppercase tracking-[0.1em] text-foreground">{t('product.section.related')}</h2>
@@ -347,7 +347,7 @@ export default function ProductDetail({draftProduct}:{draftProduct?:import("@/fe
         {/* ════════════════════════════════════════════════
             HERO — Above the fold (compact & balanced)
            ════════════════════════════════════════════════ */}
-        <section className="section-inner py-8 lg:py-12">
+        <section className="section-inner py-3 lg:py-12">
           <div className="grid grid-cols-1 lg:grid-cols-[1.06fr_1fr] gap-8 lg:gap-16 items-start">
 
             {/* LEFT — Media */}

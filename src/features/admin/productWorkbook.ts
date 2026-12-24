@@ -40,11 +40,12 @@ export async function readProducts(file: File, images: File[]): Promise<ImportLi
     const target=relations.find(x=>x.getAttribute("Id")===id)?.getAttribute("Target");
     if(!target)throw Error("tabs");
     const path=target.startsWith("/")?target.slice(1):"xl/"+target;
-    const expected=[headings.slice(0,19),["貨號","產品名稱","產品描述"],["货号","产品名称","产品描述"]][index];
+    const legacy=[headings.slice(0,19),["貨號","產品名稱","產品描述"],["货号","产品名称","产品描述"]][index];
+    let expected=index?labels[index===1?"zh-Hant":"zh-Hans"].slice(0,19).map(v=>v.replace("英文","")):legacy;
     let valid=false;
     for(const row of tags(xml(path),"row")){
       const line=Number(row.getAttribute("r"));
-      if(line<3||line===4||row.getAttribute("hidden")==="1"&&line>=1010&&index===0)continue;
+      if(line<3||line===4||row.getAttribute("hidden")==="1"&&line>=1010)continue;
       const values=expected.map(()=>"");
       for(const cell of tags(row,"c")){
         const ref=cell.getAttribute("r")||"";
@@ -57,6 +58,7 @@ export async function readProducts(file: File, images: File[]): Promise<ImportLi
         values[ref.charCodeAt(0)-65]=text;
       }
       if(line===3){
+        if(index && values[2]===legacy[2]) expected=legacy;
         valid=expected.every((x,i)=>x===values[i].replace(/\s*\*$/,""));
         continue;
       }
@@ -71,6 +73,13 @@ export async function readProducts(file: File, images: File[]): Promise<ImportLi
       if(at[index]){entry.issues!.push(tab+" · "+line+" · duplicate");continue}
       at[index]=line;
       if(!index)entry.line=line;
+      if(index && values.length===19){
+        expected.forEach((label,i)=>{
+          if(i!==0 && i!==1 && i!==6 && values[i]!==entry!.cells[i])
+            entry!.issues!.push(tab+" · "+line+" · "+label+" · mismatch");
+        });
+        values[2]=values[6];
+      }
       indices[index].forEach((field,i)=>{entry!.cells[field]=values[i]});
       if(!values[0]||!values[1]||(!index&&(!values[2]||!values[4]||(["brand","品牌"].includes(values[2].toLowerCase())&&!values[3]))))
         entry.issues!.push(tab+" · "+line+" · required");
