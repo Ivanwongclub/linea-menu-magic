@@ -1,3 +1,16 @@
+# 2026-12-24 · P16 release candidate and P17 plan
+
+Application checkpoint ee6b0fb0. Target origin/main and Hostinger wincyc1 only. Verify the SQL rehearsal, original and design inventory, private routes, linked catalogue and worker before declaring live. Keep the client AWS environment separate.
+
+- Local P16 checks covered 78 models in three formats. Blender retained face counts for all Pro GLB and OBJ exports. STL files retained all triangles, but Blender imported fewer on 52. Investigate before promising topology preservation.
+- P17.1 Wait for the saved revision before enquiry submission. Verify retry and double-click handling.
+- P17.2 Show precise old and new values for changed size, finish, part, logo and text. Preserve the existing confirmed order when requoting.
+- P17.3 Archive immutable approved exports with access checks and recovery tests after a renderer or asset change. Current exports reconstruct a locked recipe.
+- P17.4 Evaluate 3MF and printability checks. P17.5 Verify 3DM with licensed Rhino. No STEP or engineering-solid guarantee.
+- Keep P3.3 as the last pre-production gate. Include concurrent sessions, large models, private resource isolation and recovery. Retest future CMS uploads, original precision and all ten Lab finishes. Obtain factory drawings, production limits and prohibited processing areas before manufacturing approval.
+
+## Historical milestones
+
 # P21.1–21.4 · Multi-face layout options and fit sizes
 
 Local dev on ceca6fa8. Hold merge, push, deployment and P3.3. No changes to geometry, finish recipes or private sources.

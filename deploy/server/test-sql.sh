@@ -24,7 +24,8 @@ alter table storage.objects enable row level security;
 grant usage on schema storage,auth to authenticated,anon;
 grant select,insert on storage.objects to authenticated,anon;
 SQL
-generate(){ python3 -B -c "from migration import plan; print(plan('$1'))"; }
+# Minimal fixture covers the original artwork schema. Catalogue releases require full Supabase.
+generate(){ python3 -B -c "from migration import plan; print(plan('$1', catalogue=False))"; }
 generate pre-artwork > "$d/plan"
 if (cat "$d/plan"; echo 'SELECT 1/0;') | db -f - 2>"$d/error";then exit 1;fi
 grep 'division by zero' "$d/error" || { tail "$d/error"; exit 1; }

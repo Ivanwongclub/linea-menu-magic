@@ -139,7 +139,21 @@ class Site:
         require(shutil.disk_usage(self.home).free > 4*1024**3, 'Insufficient build space')
         require(not self.compose.is_symlink(), 'Use regular compose.yaml')
         print('Target', self.name, self.url, 'previous images', self.current())
-        self.sql('SAVEPOINT rehearsal;\n'+plan(self.baseline)+'\nROLLBACK TO SAVEPOINT rehearsal;')
+        self.migrations = plan(self.baseline)
+        # Bootstrap only the operator-approved, pinned display on first install.
+        if os.environ.get('WINC_LINK_HOUSE_SHA256') == self.digest:
+            with tempfile.TemporaryDirectory(dir=self.state) as temp:
+                index = Path(temp)/'index.json'
+                if self.staged.exists():
+                    shutil.copyfile(self.staged/'index.json',index)
+                else:
+                    run('docker','cp',self.web+':/usr/share/nginx/html/display/index.json',str(index))
+                require(sha(index)==self.digest, 'Display changed before linking')
+                link = output(sys.executable,'-B',str(ROOT/'scripts/link-house-artwork.py'),str(index))
+                require(link.startswith('begin;') and link.endswith('commit;'), 'Unexpected link transaction')
+                self.migrations += '\n'+link[6:-7]
+        self.migrations += "\nDO $$ BEGIN IF NOT EXISTS (SELECT FROM public.catalogue_models) THEN RAISE EXCEPTION 'Empty catalogue. Review the display and set WINC_LINK_HOUSE_SHA256 for the initial House import'; END IF; END $$;\n"
+        self.sql('SAVEPOINT rehearsal;\n'+self.migrations+'\nROLLBACK TO SAVEPOINT rehearsal;')
         print('SQL dry run passed')
 
     def build(self, work):
@@ -290,7 +304,7 @@ class Site:
                 run('docker','tag',iid,self.tag(key,iid))
         before = self.inventory()
         self.snapshot()
-        self.sql(plan(self.baseline))
+        self.sql(self.migrations)
         print('SQL committed, migration ledger checked')
         self.idle()
         require(before == self.inventory(), 'Inventory changed during SQL, inspect before switching')

@@ -1,3 +1,7 @@
+## Catalogue upgrade through order sign-off
+
+Run the release from a full checkout. The first migration requires a reviewed display manifest. Only for a manifest approved for public House products, set `WINC_LINK_HOUSE_SHA256` to the reviewed display SHA-256 for both `bash deploy.sh check` and `bash deploy.sh`, then unset it. This is the index digest from the site configuration, not the private archive digest. The dry run rehearses the same SQL as activation. An empty catalogue stops deployment. Existing brand assignments must never be converted to House. Subsequent CMS uploads use the normal product publication flow.
+
 # WIN-CYC 伺服器部署手冊
 
 客戶 IT 在已完成設定的 Linux 主機上，進入已核准版本的原始碼目錄，執行一次以下指令。可用既有 SSH 或主機終端機。毋須提供 AWS 權限給開發團隊，亦毋須 GitHub Actions。

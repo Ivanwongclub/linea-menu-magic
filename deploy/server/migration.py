@@ -18,6 +18,25 @@ TRIAL_RPC = '20261220100000_editor_trials'
 FUNCTIONS = [TRIAL_RPC, '20261222010000_joint_trial_size', '20261222020000_multi_face_trial']
 FOLLOWUPS = '20261222040000_sales_followups'
 FILES = [*BASELINE, *FUNCTIONS, '20261222030000_sales_inbox', FOLLOWUPS, '20261222050000_artwork_structures', '20261222060000_structure_templates', '20261222070000_structure_history', '20261222080000_batch_structure']
+CATALOGUE = [
+    '20261224010000_catalogue_links',
+    '20261224020000_catalogue_privacy',
+    '20261224030000_private_product_media',
+    '20261224040000_history_scope',
+    '20261224041000_member_logo_paths',
+    '20261224042000_history_attachments',
+    '20261224050000_product_workbook',
+    '20261224060000_editor_product_metadata',
+    '20261224070000_import_history',
+    '20261227070000_artwork_card_defaults',
+    '20261228080000_member_list_quote_lines',
+    '20261229080000_part_types_order_progress',
+    '20261230080000_sales_order_queue',
+    '20261231080000_production_rules_shipments',
+    '20261231120000_design_production_check',
+    '20261231150000_production_batch_proof',
+    '20261231180000_design_signoff',
+]
 CHECK = """
 DO $checks$
 BEGIN
@@ -38,7 +57,7 @@ END $checks$;
 """
 
 
-def plan(baseline):
+def plan(baseline, catalogue=True):
     if baseline not in ('existing', 'pre-artwork'):
         raise ValueError('Set an audited baseline')
     sql = ["""SET LOCAL ROLE postgres;
@@ -54,12 +73,12 @@ CREATE TABLE IF NOT EXISTS winc_deploy.history(
  applied_at timestamptz NOT NULL DEFAULT now());
 REVOKE ALL ON winc_deploy.history FROM PUBLIC,anon,authenticated;
 """]
-    for name in FILES:
+    for name in FILES + (CATALOGUE if catalogue else []):
         raw = (ROOT / 'supabase/migrations' / (name + '.sql')).read_bytes()
         digest = sha256(raw).hexdigest()
         source = raw.decode()
         tables = re.findall(r'(?im)^create table public\.([a-z_]+)', source)
-        if not tables and name not in FUNCTIONS and name not in (FOLLOWUPS, '20261222080000_batch_structure'):
+        if not tables and name not in CATALOGUE and name not in FUNCTIONS and name not in (FOLLOWUPS, '20261222080000_batch_structure'):
             raise ValueError(name)
         sql.append(f"""
 DO $$ BEGIN
