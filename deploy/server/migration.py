@@ -77,6 +77,8 @@ REVOKE ALL ON winc_deploy.history FROM PUBLIC,anon,authenticated;
         raw = (ROOT / 'supabase/migrations' / (name + '.sql')).read_bytes()
         digest = sha256(raw).hexdigest()
         source = raw.decode()
+        if name in CATALOGUE:
+            source = re.sub(r"(?im)^create policy [a-z_]+ on (?:public[.]artwork_processing|storage[.]objects) [^;]+;", lambda m: "RESET ROLE;" + chr(10) + m[0] + chr(10) + "SET LOCAL ROLE postgres;", source)
         tables = re.findall(r'(?im)^create table public\.([a-z_]+)', source)
         if not tables and name not in CATALOGUE and name not in FUNCTIONS and name not in (FOLLOWUPS, '20261222080000_batch_structure'):
             raise ValueError(name)

@@ -83,3 +83,11 @@ class CatalogueReleaseTests(unittest.TestCase):
             self.assertEqual(offsets, sorted(offsets))
             self.assertIn('Missing RLS: design_proofs', sql)
             self.assertNotIn('insert into public.catalogue_models select', sql)
+
+    def test_mixed_owner_policy_ddl_only(self):
+        from migration import plan
+        import re
+        sql = plan('existing')
+        policies = re.findall(r'RESET ROLE;\n(create policy [^;]+;)\nSET LOCAL ROLE postgres;',sql)
+        self.assertEqual(len(policies),10)
+        self.assertTrue(all(' on storage.objects ' in p or ' on public.artwork_processing ' in p for p in policies))
