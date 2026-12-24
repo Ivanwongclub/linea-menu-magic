@@ -15,12 +15,10 @@ function useWords(){
 
 export function TemplateButtons(){
  const t=useWords();
- return <div className="flex flex-wrap items-center gap-1 text-xs">
-  <span>{t("Excel templates · examples included","試算表範本（含範例）","电子表格模板（含示例）")}</span>
-  {(["en","zh-Hant","zh-Hans"] as const).map((l,i)=><Button key={l} type="button" variant="outline" size="sm"
-    onClick={()=>downloadTemplate(l).catch(()=>toast.error(t("Download failed","下載失敗","下载失败")))}>
-    {[t("English","英文","英文"),"繁體","简体"][i]}</Button>)}
- </div>
+ return <Button type="button" variant="outline" size="sm"
+   onClick={()=>downloadTemplate().catch(()=>toast.error(t("Download failed","下載失敗","下载失败")))}>
+   {t("Download trilingual template","下載三語範本","下载三语模板")}
+ </Button>
 }
 
 export function Changes({row}:{row:ImportLine}){
@@ -66,17 +64,15 @@ export function ImportHistory(){
 export function ExportProducts({products}:{products:import("./hooks/useAdminProducts").AdminProductRow[]}){
  const t=useWords(),{language}=useI18n();
  const [busy,set]=useState(false);
- const [locale,choose]=useState(language);
- return <Dialog onOpenChange={o=>{if(o)choose(language)}}>
+ return <Dialog>
   <DialogTrigger asChild><Button size="sm" variant="outline">{t("Export Excel","匯出試算表","导出电子表格")}</Button></DialogTrigger>
   <DialogContent>
    <DialogTitle>{t("Export current results","匯出目前結果","导出当前结果")} · {products.length}</DialogTitle>
-   <p className="text-sm">{t("All three languages are included. Blank file fields and lead-time ranges are preserved on import.","包含三語名稱及描述。檔案及交期範圍欄留空，重新匯入時沿用原值。","包含三语名称及描述。文件及交期范围栏留空，重新导入时沿用原值。")}</p>
-   <div className="flex gap-2">{(["en","zh-Hant","zh-Hans"] as const).map((l,i)=><Button key={l} aria-pressed={locale===l} variant={locale===l?"default":"outline"} onClick={()=>choose(l)}>{[t("English","英文","英文"),"繁體","简体"][i]}</Button>)}</div>
+   <p className="text-sm">{t("One workbook, three sheets. Match by item code. Blank file fields and lead-time ranges keep their current values.","包含三語名稱及描述。檔案及交期範圍欄留空，重新匯入時沿用原值。","包含三语名称及描述。文件及交期范围栏留空，重新导入时沿用原值。")}</p>
    {products.length>1000&&t("Filter to 1,000 or fewer","請篩選至一千款以內","请筛选至一千款以内")}
    <Button disabled={busy||products.length>1000||!products.length} onClick={async()=>{
     set(true);
-    try{await downloadTemplate(locale,products)}
+    try{await downloadTemplate(products)}
     catch{toast.error(t("Refresh and check item codes, categories and brands.","請重新整理，檢查貨號、分類及品牌。","请刷新，检查货号、分类及品牌。"))}
     finally{set(false)}
    }}>{t("Download","下載","下载")}</Button>

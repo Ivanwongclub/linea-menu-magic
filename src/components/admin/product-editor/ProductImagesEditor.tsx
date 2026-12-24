@@ -1,3 +1,4 @@
+import {Dialog,DialogContent,DialogTitle} from "@/components/ui/dialog";
 import { CatalogueImage } from "@/features/images/CatalogueImage";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { toast } from "sonner";
@@ -37,7 +38,8 @@ const fromRow = (r: ProductImageRow): Draft => ({ id: r.id, url: r.url, is_prima
  * batched behind "Save images", like sizes and colours.
  */
 export function ProductImagesEditor({ productId, productName }: { productId: string; productName: string }) {
-  const { t } = useI18n();
+  const { t,language } = useI18n();
+  const [large,zoom]=useState<string|null>(null);
   const { query, upload, setPrimary, saveOrderAndAlt, remove } = useProductImages(productId);
 
   const initial = useMemo(() => (query.data ?? []).map(fromRow), [query.data]);
@@ -166,6 +168,15 @@ export function ProductImagesEditor({ productId, productName }: { productId: str
         )}
       </div>
 
+      {!!drafts.length&&<div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+        <span>{drafts.length} {language==="en"?"images · drag to reorder":language==="zh-Hant"?"張圖片 · 拖動排序":"张图片 · 拖动排序"}</span>
+        <span>{language==="en"?"Primary changes immediately":language==="zh-Hant"?"主圖即時生效":"主图即时生效"}</span>
+      </div>}
+      <Dialog open={!!large} onOpenChange={open=>{if(!open)zoom(null)}}>
+       <DialogContent className="max-w-3xl"><DialogTitle>{productName}</DialogTitle>
+        {large&&<CatalogueImage src={getProductImageUrl(large,"zoom")} alt={productName} className="w-full max-h-[70vh] object-contain"/>}
+       </DialogContent>
+      </Dialog>
       {/* Grid */}
       {query.isLoading ? (
         <p className="text-sm text-muted-foreground">{t("admin.common.loading")}</p>
@@ -183,7 +194,7 @@ export function ProductImagesEditor({ productId, productName }: { productId: str
               return (
                 <div data-testid="product-image" data-image-id={d.id} className={cn("border p-2 space-y-2 bg-background", d.is_primary ? "border-foreground" : "border-border")}>
                   <div className="relative aspect-square bg-secondary/40 overflow-hidden">
-                    <CatalogueImage src={getProductImageUrl(d.url, "thumb")} alt={d.alt_text} className="w-full h-full object-contain" loading="lazy" />
+                    <button type="button" aria-label={t("product.gallery.viewLarger")} onClick={()=>zoom(d.url)} className="w-full h-full cursor-zoom-in"><CatalogueImage src={getProductImageUrl(d.url, "thumb")} alt={d.alt_text} className="w-full h-full object-contain" loading="lazy" /></button>
                     <button
                       type="button"
                       className="absolute top-1 left-1 p-1 bg-background/80 cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground touch-none"

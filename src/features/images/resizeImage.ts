@@ -28,13 +28,9 @@ export interface ResizedImage {
 }
 
 function hasTransparency(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
-  // Sample rather than scan every pixel: ~4,000 samples is plenty to catch a cut-out.
-  const step = Math.max(1, Math.floor(Math.sqrt((width * height) / 4000)));
   const data = ctx.getImageData(0, 0, width, height).data;
-  for (let y = 0; y < height; y += step) {
-    for (let x = 0; x < width; x += step) {
-      if (data[(y * width + x) * 4 + 3] < 255) return true;
-    }
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] !== 255) return true;
   }
   return false;
 }
@@ -55,8 +51,8 @@ export async function resizeImage(file: File): Promise<ResizedImage> {
     if (!ctx) throw new Error("canvas-unavailable");
     ctx.drawImage(bitmap, 0, 0, width, height);
 
-    // Photos become JPEG; a PNG with real transparency (a cut-out) stays PNG.
-    const keepPng = file.type === "image/png" && hasTransparency(ctx, width, height);
+    // Photos become JPEG; a cut-out with real transparency (a cut-out) stays PNG.
+    const keepPng = file.type !== "image/jpeg" && hasTransparency(ctx, width, height);
     const contentType = keepPng ? "image/png" : "image/jpeg";
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("encode-failed"))), contentType, keepPng ? undefined : JPEG_QUALITY),

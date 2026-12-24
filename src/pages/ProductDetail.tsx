@@ -1,3 +1,4 @@
+import {useQuery} from "@tanstack/react-query";
 import { lazy, Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useParams, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -102,7 +103,7 @@ function SectionNav({ sections, embedded }: { embedded?:boolean; sections: { id:
 /* ─── Related products ───────────────────────────────── */
 
 function RelatedProducts({ product }: { product: Product }) {
-  const { t } = useI18n();
+  const { t,language } = useI18n();
   const categorySlug = product.primary_category?.slug ?? product.categories?.[0]?.slug;
   const { products } = useProducts({ categories: categorySlug ? [categorySlug] : undefined });
   const related = useMemo(() => products.filter((p) => p.id !== product.id).slice(0, 6), [products, product.id]);
@@ -123,7 +124,7 @@ function RelatedProducts({ product }: { product: Product }) {
               to={`/products?category=${categorySlug}`}
               className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
             >
-              View all <ChevronRight className="h-3 w-3" />
+              {language==="en"?"View all":language==="zh-Hant"?"查看全部":"查看全部"} <ChevronRight className="h-3 w-3" />
             </Link>
           )}
         </div>
@@ -172,7 +173,25 @@ export default function ProductDetail({draftProduct}:{draftProduct?:import("@/fe
   const { t, language } = useI18n();
   const isStudioContext = location.pathname.startsWith('/designer-studio');
   const { product:published, loading, error } = useProduct(draftProduct?'':slug ?? '');
-  const product=draftProduct??published;
+  const {data:options}=useQuery({
+    queryKey:["product-option-labels"],enabled:language!=="en",staleTime:300000,
+    queryFn:async()=>{
+      const {data,error}=await supabase.from("catalogue_options").select("kind,name,name_zh_hant,name_zh_hans");
+      if(error)throw error;
+      return data;
+    }
+  });
+  const base=draftProduct??published;
+  const product=useMemo(()=>{
+    if(!base||language==="en")return base;
+    function translate(kind:string,value?:string|null){
+      const match=options?.find(o=>o.kind===kind&&o.name===value);
+      return match?localizedName(match,language):value;
+    }
+    const mat=resolveProductMaterials(base).find(m=>m.name.toLowerCase()===base.material_content?.trim().toLowerCase());
+    return {...base,origin:translate("origin",base.origin)??undefined,moq_unit:translate("unit",base.moq_unit)??undefined,
+      material_content:mat?localizedName(mat,language):base.material_content};
+  },[base,language,options]);
   const [media, setMedia] = useState<{ path: string; model: boolean }>();
   const [mobileCustomExpanded, setMobileCustomExpanded] = useState(false);
   const galleryRef = useRef<HTMLDivElement>(null);
@@ -298,7 +317,7 @@ export default function ProductDetail({draftProduct}:{draftProduct?:import("@/fe
   const breadcrumbSegments = [
     { label: t('footer.nav.home'), href: '/' },
     { label: libraryLabel, href: libraryHref },
-    ...(primaryCat ? [{ label: primaryCat.name, href: `${libraryHref}${isStudioContext ? '' : `?category=${primaryCat.slug}`}` }] : []),
+    ...(primaryCat ? [{ label: localizedName(primaryCat,language), href: `${libraryHref}${isStudioContext ? '' : `?category=${primaryCat.slug}`}` }] : []),
     { label: displayName },
   ];
 
@@ -321,7 +340,7 @@ export default function ProductDetail({draftProduct}:{draftProduct?:import("@/fe
             HERO — Above the fold (compact & balanced)
            ════════════════════════════════════════════════ */}
         <section className="section-inner py-8 lg:py-12">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-[1.06fr_1fr] gap-8 lg:gap-16 items-start">
 
             {/* LEFT — Media */}
             <div ref={galleryRef} className="min-w-0 scroll-mt-24">
@@ -329,7 +348,7 @@ export default function ProductDetail({draftProduct}:{draftProduct?:import("@/fe
               images={galleryImages}
               productName={displayName}
               itemCode={product.item_code}
-              categoryName={primaryCat?.name}
+              categoryName={primaryCat?localizedName(primaryCat,language):undefined}
               has3D={hasModel}
               onOpen3D={showModel}
               onOpenPhoto={() => setMedia({ path: location.pathname, model: false })}
@@ -356,7 +375,7 @@ export default function ProductDetail({draftProduct}:{draftProduct?:import("@/fe
                       to={`/products?category=${primaryCat.slug}`}
                       className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground hover:text-foreground transition-colors"
                     >
-                      {primaryCat.name}
+                      {localizedName(primaryCat,language)}
                     </Link>
                   )}
                   {product.item_code && (
@@ -367,7 +386,7 @@ export default function ProductDetail({draftProduct}:{draftProduct?:import("@/fe
                   )}
                   {ready3D && <ThreeDBadge />}
                 </div>
-                <h1 className="text-2xl lg:text-3xl font-semibold tracking-tight text-foreground leading-tight mb-2">
+                <h1 className="text-3xl lg:text-4xl font-medium tracking-tight text-foreground leading-tight mb-3">
                   {displayName}
                 </h1>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -387,7 +406,7 @@ export default function ProductDetail({draftProduct}:{draftProduct?:import("@/fe
               {/* Brief description */}
               {description && (
                 <div className="mb-5 text-sm">
-                  <p className="text-muted-foreground leading-relaxed break-words line-clamp-3">{description}</p>
+                  <p className="text-foreground/75 text-base leading-relaxed break-words line-clamp-4">{description.split(/\n\s*\n/)[0]}</p>
                   <a href={`#${SECTION_IDS.overview}`} className="mt-2 inline-flex border-b border-teal-800 pb-0.5 text-xs font-medium text-teal-800">
                     {language === "en" ? "Full description" : language === "zh-Hant" ? "完整產品描述" : "完整产品描述"}
                   </a>
@@ -497,12 +516,12 @@ export default function ProductDetail({draftProduct}:{draftProduct?:import("@/fe
                   const [title,...body]=paragraph.split(/\r?\n/);
                   const heading=body.length>0 && title.length<=48 && !/[.。!?！？]$/.test(title);
                   return <div key={i} className="mb-6 max-w-prose break-words">
-                    {heading&&<h4 className="mb-1 font-semibold">{title}</h4>}
+                    {heading&&<h4 className="mb-2 font-medium text-teal-900">{title}</h4>}
                     <p className="whitespace-pre-line text-base leading-7 text-foreground/80">{heading?body.join("\n"):paragraph}</p>
                   </div>;
                 })}
               </div>
-              <dl className="self-start rounded-sm bg-stone-50 px-6 py-3 text-sm">
+              <dl className="self-start rounded-sm border-t-2 border-teal-900 bg-stone-50 px-6 py-3 text-sm">
                 {[
                   [t('product.spec.itemCode'),product.item_code],
                   [language==="en"?"Size":"尺寸",product.size_text],

@@ -14,8 +14,9 @@ function row(n:number,values:string[],style:number){
  return '<x:row r="'+n+'" ht="45" customHeight="1">'+values.map((s,i)=>'<x:c r="'+col(i)+n+'" s="'+style+'" t="str"><x:v>'+escapeXml(s)+'</x:v></x:c>').join("")+'</x:row>';
 }
 
-// The same single-sheet layout is used for all languages. Populate lists from current settings.
-export async function downloadTemplate(language:AppLanguage,products?:AdminProductRow[]){
+// Shared options belong to the English master. Translations join by item code.
+export async function downloadTemplate(products?:AdminProductRow[]){
+ const language="en" as AppLanguage;
  const t=(a:string,b:string,c:string)=>language==="en"?a:language==="zh-Hant"?b:c;
  const [base,cats,mats,options]=await Promise.all([
   fetch('/product-template.xlsx'),
@@ -25,13 +26,13 @@ export async function downloadTemplate(language:AppLanguage,products?:AdminProdu
  ]);
  if(!base.ok||!cats.data||!mats.data||!options.data)throw Error("template");
  const zip=unzipSync(new Uint8Array(await base.arrayBuffer()));
- // Remove the legacy translation key sheet; all three files now have native headings.
- delete zip["xl/worksheets/sheet2.xml"];
- zip["xl/workbook.xml"]=strToU8(strFromU8(zip["xl/workbook.xml"])
-  .replace(/<x:sheet [^>]*sheetId="2"[^>]*\/>/,"").replace('name="Products"','name="'+t("Products","產品","产品")+'"'));
- for(const k of ["xl/_rels/workbook.xml.rels","[Content_Types].xml"]){
-  zip[k]=strToU8(strFromU8(zip[k]).replace(/<[^>]*sheet2\.xml[^>]*\/>/g,""));
- }
+ const book="xl/workbook.xml";
+ const rel="xl/_rels/workbook.xml.rels";
+ const types="[Content_Types].xml";
+ zip[book]=strToU8(strFromU8(zip[book]).replace('name="Products"','name="English"').replace('繁體中文對照','繁體中文')
+  .replace('</x:sheets>','<x:sheet name="简体中文" sheetId="3" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rIdHans"/></x:sheets>'));
+ zip[rel]=strToU8(strFromU8(zip[rel]).replace('</Relationships>','<Relationship Id="rIdHans" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet3.xml"/></Relationships>'));
+ zip[types]=strToU8(strFromU8(zip[types]).replace('</Types>','<Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'));
  const path="xl/worksheets/sheet1.xml";
  const text=strFromU8(zip[path]);
  const local=(r:{name:string;name_zh_hant?:string|null;name_zh_hans?:string|null})=>t(r.name,r.name_zh_hant||r.name,r.name_zh_hans||r.name);
@@ -77,13 +78,23 @@ export async function downloadTemplate(language:AppLanguage,products?:AdminProdu
  const rules=entries.map(([k,a])=>'<x:dataValidation type="list" sqref="'+k+'5:'+k+'1004"><x:formula1>$'+k+'$1010:$'+k+'$'+(1009+a.length)+'</x:formula1></x:dataValidation>').join("");
  const header=text.slice(0,text.indexOf('<x:row r="1"')).replace('</x:cols>','<x:col min="22" max="23" width="44" customWidth="1"/></x:cols>');
  const xml=header+row(1,[t("Product import · * Required","產品匯入 · 星號為必填欄位","产品导入 · 星号为必填栏位")],3)
-  +row(2,[t("Example on row 4. Start on row 5. Matching item codes update existing products.","第 4 列為範例，請從第 5 列填寫。相同貨號會更新現有產品。","第 4 行为示例，请从第 5 行填写。相同货号会更新现有产品。")],3)
-  +row(3,labels[language].map((s,i)=>s+([0,1,2,4].includes(i)?" *":"")),9)+row(4,example,12)
-  +records.map((values,i)=>row(i+5,values,13)).join("")
+  +row(2,[t("Start on row 5. Use the same item code on all sheets. Enter shared details here only. Fill descriptions in all languages or leave all three blank.","第 4 列為範例，請從第 5 列填寫。相同貨號會更新現有產品。","第 4 行为示例，请从第 5 行填写。相同货号会更新现有产品。")],3)
+  +row(3,labels.en.slice(0,19).map((s,i)=>s+([0,1,2,4].includes(i)?" *":"")),9)+row(4,example.slice(0,19),12)
+  +records.map((values,i)=>row(i+5,values.slice(0,19),13)).join("")
   +text.slice(text.indexOf('<x:row r="'+(records.length===1000?1009:5+records.length)+'"'),text.indexOf('<x:row r="1009"'))+refs
-  +'</x:sheetData><x:mergeCells><x:mergeCell ref="A1:W1"/><x:mergeCell ref="A2:W2"/></x:mergeCells><x:dataValidations count="'+entries.length+'">'+rules+'</x:dataValidations></x:worksheet>';
+  +'</x:sheetData><x:mergeCells><x:mergeCell ref="A1:S1"/><x:mergeCell ref="A2:S2"/></x:mergeCells><x:dataValidations count="'+entries.length+'">'+rules+'</x:dataValidations></x:worksheet>';
  zip[path]=strToU8(xml);
+ for(const offset of [0,1]){
+  const translated=(r:string[])=>[r[0],r[19+offset],r[21+offset]];
+  const head=header.slice(0,header.indexOf("<x:cols>"))+'<x:cols><x:col min="1" max="1" width="22" customWidth="1"/><x:col min="2" max="2" width="38" customWidth="1"/><x:col min="3" max="3" width="90" customWidth="1"/></x:cols><x:sheetData>';
+  zip["xl/worksheets/sheet"+(2+offset)+".xml"]=strToU8(head+
+   row(1,[offset?"简体中文 · 产品翻译":"繁體中文 · 產品翻譯"],3)+
+   row(2,[offset?"从第 5 行填写。货号须与英文表一致。描述须填写三种语言，或同时留空。":"從第 5 列填寫。貨號須與英文表一致。描述須填寫三種語言，或同時留空。"],3)+
+   row(3,offset?["货号 *","产品名称 *","产品描述"]:["貨號 *","產品名稱 *","產品描述"],9)+
+   row(4,translated(example),12)+records.map((v,i)=>row(i+5,translated(v),13)).join("")+
+   '</x:sheetData><x:mergeCells count="2"><x:mergeCell ref="A1:C1"/><x:mergeCell ref="A2:C2"/></x:mergeCells></x:worksheet>');
+ }
  const a=document.createElement('a');
  a.href=URL.createObjectURL(new Blob([new Uint8Array(zipSync(zip))],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
- a.download=(products?'WINCYC-products-':'WINCYC-')+language+'.xlsx'; a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+ a.download=(products?'WINCYC-products':'WINCYC-template')+'.xlsx'; a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }

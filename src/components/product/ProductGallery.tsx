@@ -130,16 +130,17 @@ export default function ProductGallery({ images, productName, itemCode, category
         data-testid="gallery-hero"
         onClick={() => setLightboxOpen(true)}
         aria-label={t('product.gallery.viewLarger')}
-        className="group aspect-square overflow-hidden bg-secondary/30 border border-border relative cursor-zoom-in"
+        className="group aspect-square overflow-hidden bg-gradient-to-br from-stone-50 to-stone-200/70 rounded-sm relative cursor-zoom-in"
       >
         <CatalogueImage
           src={getProductImageUrl(current.url, 'pdp')}
           alt={describe(current, active)}
           loading="eager"
           decoding="async"
-          className="w-full h-full object-contain p-6 transition-transform duration-500 group-hover:scale-[1.03]"
+          className="w-full h-full object-contain p-8 sm:p-12 transition-transform duration-500 group-hover:scale-[1.03]"
         />
-        <span className="absolute bottom-3 right-3 text-[10px] uppercase tracking-[0.12em] text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity bg-background/85 px-2 py-1">
+        {ordered.length>1&&<span className="absolute bottom-3 left-3 rounded-full bg-white/90 px-3 py-1 text-xs tabular-nums">{active+1} / {ordered.length}</span>}
+        <span className="absolute bottom-3 right-3 text-[10px] uppercase tracking-[0.12em] text-muted-foreground opacity-100 sm:opacity-60 group-hover:opacity-100 transition-opacity bg-background/85 px-2 py-1">
           {t('product.gallery.viewLarger')}
         </span>
       </button>}
@@ -156,14 +157,14 @@ export default function ProductGallery({ images, productName, itemCode, category
               aria-label={describe(img, i)}
               aria-current={!modelPreview && i === active}
               className={`shrink-0 h-16 w-16 overflow-hidden border transition-all duration-200 ${
-                !modelPreview && i === active ? 'border-foreground' : 'border-border opacity-70 hover:opacity-100'
+                !modelPreview && i === active ? 'border-teal-800 ring-1 ring-inset ring-teal-800' : 'border-border opacity-70 hover:opacity-100'
               }`}
             >
               <CatalogueImage
                 src={getProductImageUrl(img.url, 'thumb')}
                 alt=""
                 aria-hidden="true"
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain p-1"
                 loading="lazy"
               />
             </button>

@@ -63,7 +63,7 @@ export default function ProductCard({
   const extraTagCount = tags.length - 2;
   const certs = product.certifications ?? [];
 
-  const altText = `${displayName}${product.primary_category ? ` — ${product.primary_category.name}` : ''}`;
+  const altText = `${displayName}${product.primary_category ? ` — ${localizedName(product.primary_category,language)}` : ''}`;
 
   return (
     <div className="group bg-card border border-border rounded-[var(--radius)] overflow-hidden cursor-pointer hover-card transition-[border-color] duration-200 hover:border-foreground">
@@ -154,7 +154,7 @@ export default function ProductCard({
         <div className="p-3 transition-transform duration-300 ease-out group-hover:-translate-y-[44px]">
           {product.primary_category && (
             <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-[hsl(var(--muted-foreground))] mb-1 block">
-              {product.primary_category.name}
+              {localizedName(product.primary_category,language)}
             </span>
           )}
           <p className="text-sm font-medium text-[hsl(var(--foreground))] line-clamp-2 leading-snug">
@@ -208,7 +208,7 @@ function ProductCardFeatured({
   const { language } = useI18n();
   const displayName = localizedName(product, language);
   const description = localizedDescription(product, language);
-  const altText = `${displayName}${product.primary_category ? ` — ${product.primary_category.name}` : ''}`;
+  const altText = `${displayName}${product.primary_category ? ` — ${localizedName(product.primary_category,language)}` : ''}`;
   const certs = product.certifications ?? [];
 
   return (
@@ -249,7 +249,7 @@ function ProductCardFeatured({
       <div className="p-5 md:p-6 flex flex-col">
         {product.primary_category && (
           <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-[hsl(var(--muted-foreground))] mb-2 block">
-            {product.primary_category.name}
+            {localizedName(product.primary_category,language)}
           </span>
         )}
         <p className="text-lg font-semibold text-[hsl(var(--foreground))] leading-snug mb-1">
@@ -311,7 +311,7 @@ function ProductCardList({
       <div className="relative h-16 w-16 shrink-0 bg-secondary rounded-[var(--radius)] overflow-hidden">
         <CatalogueImage
           src={imageUrl}
-          alt={`${displayName}${product.primary_category ? ` — ${product.primary_category.name}` : ''}`}
+          alt={`${displayName}${product.primary_category ? ` — ${localizedName(product.primary_category,language)}` : ''}`}
           width={64}
           height={64}
           className="absolute inset-0 h-full w-full object-cover"
@@ -331,7 +331,7 @@ function ProductCardList({
           {is3DReady(product) && <ThreeDBadge className="shrink-0" />}
         </div>
         <p className="text-[10px] text-muted-foreground mt-0.5">
-          {product.primary_category?.name}
+          {product.primary_category?localizedName(product.primary_category,language):null}
           {product.item_code && ` · ${product.item_code}`}
         </p>
       </div>
