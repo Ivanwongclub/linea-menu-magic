@@ -5,6 +5,7 @@ import { model3DState, type Model3DState } from "@/features/products/utils/model
 export type AdminProductStatus = "draft" | "active" | "archived";
 
 export interface AdminProductRow {
+  missing?:number[];
   thumbnail_url?:string|null;
   name_zh_hant?:string|null;
   name_zh_hans?:string|null;
@@ -27,6 +28,7 @@ export interface AdminProductRow {
 }
 
 interface RawRow {
+  description:string|null;description_en:string|null;description_zh_hant:string|null;description_zh_hans:string|null;size_text:string|null;origin:string|null;material_content:string|null;
   artwork_key:string|null;
   thumbnail_url:string|null;
   name_zh_hant:string|null;
@@ -68,7 +70,7 @@ export function useAdminProducts() {
     queryKey: QUERY_KEY,
     queryFn: async (): Promise<AdminProductRow[]> => {
       const selection = `
-          id, artwork_key, thumbnail_url, name_zh_hant, name_zh_hans, item_code, name, slug, status, is_public, brand_id, material_id, updated_at,
+          id, description, description_en, description_zh_hant, description_zh_hans, size_text, origin, material_content, artwork_key, thumbnail_url, name_zh_hant, name_zh_hans, item_code, name, slug, status, is_public, brand_id, material_id, updated_at,
           model_storage_path, model_scale_status, model_scale_factor,
           brands:brand_id ( id, name ),
           material:material_id ( id, name ),
@@ -100,6 +102,7 @@ export function useAdminProducts() {
         const maps = row.product_category_map ?? [];
         const primary = maps.find((m) => m.is_primary)?.product_categories ?? maps[0]?.product_categories ?? null;
         byId.set(row.id, {
+          missing:[row.name,row.name_zh_hant,row.name_zh_hans,row.description||row.description_en,row.description_zh_hant,row.description_zh_hans,primary?.id,row.size_text,row.material_id||row.material_content,row.origin,row.thumbnail_url].flatMap((v,i)=>v?.trim()?[]:[i]),
           id: row.id,
           item_code: row.item_code,
           name: row.name, thumbnail_url:row.thumbnail_url,name_zh_hant:row.name_zh_hant,name_zh_hans:row.name_zh_hans,

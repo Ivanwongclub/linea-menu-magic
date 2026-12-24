@@ -1,13 +1,10 @@
 import { unzipSync, strFromU8 } from "fflate";
 import { randomUUID } from "@/lib/uuid";
 
-const headings = ["Item code","Product name (EN)","Product type","Brand name","Category","Size","Description",
-  "Primary material","Material content","Country of origin","Recycled content?","Recycled material","Recycled (%)",
-  "Main image file","Other image files","Artwork file name","MOQ","Unit","Lead time (days)",
-  "Product name (Traditional Chinese)","Product name (Simplified Chinese)"];
-
+import {labels} from "./productTemplate";
+const headings=labels.en;
 export type ImportLine = {
-  prior?: string[]; line: number; cells: string[]; id: string; photos: string[]; matched: File[];
+  previous?: (string|number|null)[]; prior?: string[]; line: number; cells: string[]; id: string; photos: string[]; matched: File[];
   error?: string; existing?: boolean; active?: boolean; model?: string; stamp?: string;
 };
 
@@ -37,14 +34,16 @@ export async function readProducts(file: File, images: File[]): Promise<ImportLi
     const cells = headings.map(()=>"");
     for (const cell of tags(row,"c")) {
       const ref = cell.getAttribute("r") || "";
-      if (!/^[A-U]\d+$/.test(ref)) continue;
+      if (!/^[A-W]\d+$/.test(ref)) continue;
       if (tags(cell,"f").length) throw Error("formula");
       const v = tags(cell,"v")[0]?.textContent ?? "";
       const type = cell.getAttribute("t");
       cells[ref.charCodeAt(0)-65] = (type==="s" ? strings[Number(v)] : type==="inlineStr" ? cell.textContent : v)?.trim() ?? "";
     }
     if (line===3) {
-      valid = headings.every((name,i)=>cells[i].replace(/\s*\*$/,"")===name);
+      const names=cells.map(s=>s.replace(/\s*\*$/,""));
+      valid=Object.values(labels).some(set=>set.every((name,i)=>names[i]===name)) ||
+        (!names[21]&&!names[22]&&headings.slice(0,21).every((name,i)=>names[i]===name));
       continue;
     }
     if (!cells.some(Boolean)) continue;

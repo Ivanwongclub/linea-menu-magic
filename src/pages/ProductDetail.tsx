@@ -383,16 +383,11 @@ export default function ProductDetail() {
                 </div>
               </div>
 
-              {product.recycled != null && <p>{language==="en"?"Recycled content":language==="zh-Hans"?"含再生材料":"含再生材料"} · {product.recycled
-                ? [language==="en"?"Yes":"是",product.recycled_material,product.recycled_percent!=null?product.recycled_percent+"%":null].filter(Boolean).join(" · ")
-                : language==="en"?"No":"否"}</p>}
-              {product.size_text&&<p>{language==="en"?"Size":"尺寸"} · {product.size_text}</p>}
-              {product.material_content&&<p>{language==="en"?"Material content":"物料成分"} · {product.material_content}</p>}
               {/* Brief description */}
               {description && (
                 <div className="mb-5 text-sm">
                   <p className="text-muted-foreground leading-relaxed break-words line-clamp-3">{description}</p>
-                  <a href={`#${SECTION_IDS.overview}`} className="mt-1 inline-block underline underline-offset-4">
+                  <a href={`#${SECTION_IDS.overview}`} className="mt-2 inline-flex border-b border-teal-800 pb-0.5 text-xs font-medium text-teal-800">
                     {language === "en" ? "Full description" : language === "zh-Hant" ? "完整產品描述" : "完整产品描述"}
                   </a>
                 </div>
@@ -405,7 +400,8 @@ export default function ProductDetail() {
                   own controls in items 5 and 6, where a value belongs to a
                   chosen variant rather than to the product. */}
               <div className="grid grid-cols-2 gap-x-6 gap-y-0 border-t border-border/50 mb-4">
-                <SpecTile label={t('product.spec.material')} value={materialNames} />
+                {product.size_text && <SpecTile label={language==="en"?"Size":"尺寸"} value={product.size_text}/>}
+                <SpecTile label={t('product.spec.material')} value={materialNames||product.material_content} />
                 <SpecTile label={t('product.spec.attachment')} value={attachmentName} />
                 <SpecTile label={t('product.spec.moq')} value={moq} />
                 <SpecTile label={t('product.spec.leadTime')} value={leadTime} />
@@ -493,28 +489,24 @@ export default function ProductDetail() {
           {/* ── Overview ── */}
           <section id={SECTION_IDS.overview} className="scroll-mt-24 mb-16">
             <SectionHeading id="" title={t('product.section.overview')} icon={ClipboardList} />
-            <div>
-              <div className="space-y-4">
-                {description && (
-                  <p className="whitespace-pre-line break-words text-sm text-muted-foreground leading-relaxed">
-                    {description}
-                  </p>
-                )}
-                {/* Item code, MOQ and lead time only: everything else lives in
-                    the specification table below and is not repeated here. */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-6">
-                  {[
-                    { l: t('product.spec.itemCode'), v: product.item_code },
-                    { l: t('product.spec.moq'), v: moq },
-                    { l: t('product.spec.leadTime'), v: leadTime },
-                  ].filter(item => item.v).map(item => (
-                    <div key={item.l} className="bg-background border border-border p-3">
-                      <p className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground font-medium mb-1">{item.l}</p>
-                      <p className="text-sm font-bold text-foreground">{item.v}</p>
-                    </div>
-                  ))}
-                </div>
+            <div className="grid gap-8 md:grid-cols-[1.3fr_1fr] md:gap-16">
+              <div className="min-w-0">
+                <h3 className="mb-4 text-2xl font-light tracking-tight">{localizedName(product,language)}</h3>
+                {description?.split(/\n\s*\n/).map((paragraph,i)=><p key={i} className="mb-4 max-w-prose whitespace-pre-line break-words text-base leading-7 text-foreground/80">{paragraph}</p>)}
               </div>
+              <dl className="self-start rounded-sm bg-stone-50 px-6 py-3 text-sm">
+                {[
+                  [t('product.spec.itemCode'),product.item_code],
+                  [language==="en"?"Size":"尺寸",product.size_text],
+                  [t('product.spec.material'),materialNames],
+                  [language==="en"?"Material content":"物料成分",product.material_content],
+                  [language==="en"?"Origin":language==="zh-Hant"?"原產地":"原产地",product.origin],
+                  [language==="en"?"Recycled content":"含再生材料",product.recycled==null?null:product.recycled?[language==="en"?"Yes":"是",product.recycled_material,product.recycled_percent!=null?product.recycled_percent+"%":null].filter(Boolean).join(" · "):language==="en"?"No":"否"],
+                  [t('product.spec.moq'),moq],[t('product.spec.leadTime'),leadTime]
+                ].map(([label,value])=>value?<div key={label} className="flex justify-between gap-4 border-b border-stone-200 py-3 last:border-0">
+                  <dt className="text-muted-foreground">{label}</dt><dd className="max-w-[60%] break-words text-right font-medium">{value}</dd>
+                </div>:null)}
+              </dl>
             </div>
           </section>
 

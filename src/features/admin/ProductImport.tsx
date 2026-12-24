@@ -1,3 +1,4 @@
+import {Changes,TemplateButtons} from "./ImportTools";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -117,7 +118,7 @@ export function ProductImport() {
     <DialogTrigger asChild><Button variant="outline" size="sm" disabled={busy}>{title}</Button></DialogTrigger>
     <DialogContent className="max-w-4xl max-h-[90vh] overflow-auto">
       <DialogTitle>{title}</DialogTitle>
-      <a className="text-teal-800 underline" href="/product-template.xlsx" download>{t("Download template","下載範本","下载模板")}</a>
+      <TemplateButtons />
       <p className="text-sm">{t("Start on row 5. Row 4 is skipped. Matching codes update products. Blank optional fields keep existing data. Use published model filenames.","從第 5 列填寫，第 4 列範例不匯入。相同貨號更新產品，選填欄留空保留原值。素材請填已發布的檔名。","从第 5 行填写，第 4 行示例不导入。相同货号更新产品，选填栏留空保留原值。素材请填已发布的文件名。")}</p>
       <fieldset disabled={busy} className="flex gap-4 flex-wrap text-sm">
         <label>{t("Workbook","試算表","电子表格")}<input className="block" type="file" accept=".xlsx" onChange={e=>{reset();setFile(e.target.files?.[0])}}/></label>
@@ -125,14 +126,14 @@ export function ProductImport() {
         <Button disabled={!file||busy} onClick={check}>{t("Preview","預覽","预览")}</Button>
       </fieldset>
       {!!rows.length&&<>
-        <strong>{rows.length} {t("products","款產品","款产品")} · {problem} {t("issues","項問題","项问题")}</strong>
+        <strong>{rows.length} {t("products","款產品","款产品")} · {problem} {t(problem===1?"issue":"issues","項問題","项问题")}</strong>
         <div className="max-h-[37vh] overflow-auto"><table className="w-full text-sm text-left"><thead className="sticky top-0 bg-stone-100"><tr>
           {[t("Row","列","行"),t("Product","產品","产品"),t("Access","權限","权限"),t("Images","圖片","图片"),t("Model","模型","模型"),t("Action","操作","操作")].map(h=><th key={h} className="p-2">{h}</th>)}
         </tr></thead><tbody>{rows.map(r=><tr className="border-b" key={r.line}>
           <td>{r.line}</td><td className="py-2">{r.cells[0]}<br/>{r.cells[1]}</td>
-          <td>{r.cells[2].toLowerCase()==="house"?t("House","自家","自家"):r.cells[3]}</td>
+          <td>{["house","自家"].includes(r.cells[2].toLowerCase())?t("House","自家","自家"):r.cells[3]}</td>
           <td>{r.matched.length}</td><td>{r.cells[15]||"—"}</td>
-          <td className={r.error?"text-red-700":"text-teal-800"}>{r.error?r.error.split(",").map(key=>errors[key]||errors.required).join(" · "):r.existing?t("Update","更新","更新"):t("Create","新增","新增")}</td>
+          <td className={r.error?"text-red-700":"text-teal-800"}>{r.error?r.error.split(",").map(key=>errors[key]||errors.required).join(" · "):r.existing?t("Update","更新","更新"):t("Create","新增","新增")}<Changes row={r}/></td>
         </tr>)}</tbody></table></div>
         {!done&&<div className="flex gap-3 justify-end items-center">
           {rows.some(r=>r.active)&&<small>{t("Published items require Publish.","已上架產品請直接發布更新。","已上架产品请直接发布更新。")}</small>}
@@ -140,6 +141,11 @@ export function ProductImport() {
           <Button disabled={busy||!!problem} onClick={()=>save("publish")}>{t("Publish all","全部發布","全部发布")}</Button>
         </div>}
       </>}
+      {problem>0&&<Button variant="outline" onClick={()=>{
+        const result=rows.filter(r=>r.error).map(r=>[r.line,r.cells[0],r.error!.split(",").map(k=>errors[k]||errors.required).join(" · ")].join(" — ")).join("\n");
+        const link=document.createElement("a");link.href=URL.createObjectURL(new Blob([result],{type:"text/plain;charset=utf-8"}));
+        link.download="import-errors.txt";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000)
+      }}>{t("Download errors","下載錯誤報告","下载错误报告")}</Button>}
       <p role="status">{note}</p>
     </DialogContent>
   </Dialog>

@@ -1,3 +1,4 @@
+import {TemplateButtons,ImportHistory} from "@/features/admin/ImportTools";
 import { ProductImport } from "@/features/admin/ProductImport";
 import { CatalogueImage } from "@/features/images/CatalogueImage";
 import {useLocation} from "react-router-dom";
@@ -138,9 +139,12 @@ export default function AdminProducts() {
     [categories, familyId],
   );
 
+  const [incomplete,setIncomplete]=useState(false);
+  const fields=(language==="en"?"English name|Traditional name|Simplified name|English description|Traditional description|Simplified description|Category|Size|Material|Origin|Photo":language==="zh-Hant"?"英文名稱|繁體名稱|簡體名稱|英文描述|繁體描述|簡體描述|分類|尺寸|物料|原產地|圖片":"英文名称|繁体名称|简体名称|英文描述|繁体描述|简体描述|分类|尺寸|物料|原产地|图片").split("|");
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
     return products.filter((p) => {
+      if (incomplete&&!p.missing?.length) return false;
       if (familyId !== ALL && p.primary_category?.family_id !== familyId) return false;
       if (categoryId !== ALL && p.primary_category?.id !== categoryId) return false;
       if (status !== ALL && p.status !== status) return false;
@@ -149,11 +153,11 @@ export default function AdminProducts() {
       if (term && !p.name.toLowerCase().includes(term) && !(p.item_code ?? "").toLowerCase().includes(term)) return false;
       return true;
     });
-  }, [products, search, familyId, categoryId, status, materialId, model3d]);
+  }, [products, search, familyId, categoryId, status, materialId, model3d, incomplete]);
 
   useEffect(() => {
     setPage(0);
-  }, [search, familyId, categoryId, status, materialId, model3d]);
+  }, [search, familyId, categoryId, status, materialId, model3d, incomplete]);
 
   const pageCount = Math.max(1, Math.ceil(visible.length / DISPLAY_PAGE_SIZE));
   const pageRows = useMemo(
@@ -299,16 +303,22 @@ export default function AdminProducts() {
               : t("admin.products.countFiltered", { visible: visible.length, total: products.length })}
           </p>
         </div>
-        <Button asChild variant="outline" size="sm">
-          <a href="/product-template.xlsx" download>{language==="en" ? "Download Excel template with example" : language==="zh-Hant" ? "下載試算表範本（含範例）" : "下载电子表格模板（含示例）"}</a>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <ImportHistory/>
         <ProductImport />
         <Button size="sm" className="rounded-none" onClick={() => navigate("/admin/products/new")}>
           <Plus className="w-3.5 h-3.5 mr-2" />
           {t("admin.products.new")}
         </Button>
+        </div>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-3 border-y bg-muted/25 px-3 py-2">
+        <TemplateButtons/>
+        <Button size="sm" variant={incomplete?"default":"outline"} aria-pressed={incomplete} onClick={()=>setIncomplete(!incomplete)}>
+          {language==="en"?"Missing details":language==="zh-Hant"?"待補資料":"待补资料"} ({products.filter(p=>p.missing?.length).length})
+        </Button>
+      </div>
       {/* Filters */}
       <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
         <div className="relative">
@@ -467,6 +477,7 @@ export default function AdminProducts() {
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <span className="text-sm">{p.thumbnail_url&&<CatalogueImage alt="" className="inline-block w-9 h-9 mr-3 object-contain" src={p.thumbnail_url}/>}{localizedName(p,language)}</span>
+                        {p.missing&&<details className="text-xs text-muted-foreground" onClick={e=>e.stopPropagation()}><summary className="cursor-pointer">{language==="en"?"Details":"完整度"} {fields.length-p.missing.length}/{fields.length}</summary>{p.missing.map(i=>fields[i]).join(" · ")}</details>}
                         {p.brand_name && (
                           <Badge variant="outline" className="text-[10px]">
                             {p.brand_name}
