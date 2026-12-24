@@ -106,7 +106,14 @@ function RelatedProducts({ product }: { product: Product }) {
   const { t,language } = useI18n();
   const categorySlug = product.primary_category?.slug ?? product.categories?.[0]?.slug;
   const { products } = useProducts({ categories: categorySlug ? [categorySlug] : undefined });
-  const related = useMemo(() => products.filter((p) => p.id !== product.id).slice(0, 6), [products, product.id]);
+  const related = useMemo(() => {
+    const score = (item:Product) =>
+      (product.material_content && product.material_content === item.material_content ? 3 : 0) +
+      (product.materials?.some(m => item.materials?.some(n => n.id === m.id)) ? 2 : 0) +
+      (product.size_text && product.size_text === item.size_text ? 1 : 0);
+    return products.filter(p => p.id !== product.id && (p.primary_category?.slug === categorySlug || p.categories?.some(c => c.slug === categorySlug)))
+      .sort((a,b) => score(b) - score(a)).slice(0,6);
+  }, [products, product, categorySlug]);
   if (!related.length) return null;
 
   return (
@@ -118,6 +125,7 @@ function RelatedProducts({ product }: { product: Product }) {
                 <Layers className="h-4 w-4 text-background" />
               </div>
               <h2 className="text-sm font-bold uppercase tracking-[0.1em] text-foreground">{t('product.section.related')}</h2>
+              {product.primary_category && <p className="mt-2 text-sm text-muted-foreground">{localizedName(product.primary_category,language)}</p>}
             </div>
           {categorySlug && (
             <Link

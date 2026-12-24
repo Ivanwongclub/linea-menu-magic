@@ -68,7 +68,7 @@ export default function ProductCard({
   return (
     <div className="group bg-card border border-border rounded-[var(--radius)] overflow-hidden cursor-pointer hover-card transition-[border-color] duration-200 hover:border-foreground">
       {/* Image area */}
-      <div className="aspect-square relative overflow-hidden bg-secondary hover-img-zoom">
+      <div className="aspect-square relative overflow-hidden bg-secondary">
         {!imageLoaded && !imageError && (
           <div aria-hidden="true" className="absolute inset-0 bg-secondary animate-pulse" />
         )}
@@ -94,38 +94,6 @@ export default function ProductCard({
           className={`absolute inset-0 w-full h-full object-contain p-3 ${imageLoaded ? 'opacity-100' : 'opacity-0'}`}
         />
 
-        {/* Tag badges (top-left) */}
-        {visibleTags.length > 0 && (
-          <div className="absolute top-2.5 left-2.5 flex flex-col gap-1 z-20">
-            {visibleTags.map((tag) => (
-              <span key={tag.id} className="bg-foreground text-background text-[10px] font-medium uppercase tracking-[0.06em] px-2 py-0.5 rounded-[var(--radius)]">
-                {tag.name}
-              </span>
-            ))}
-            {extraTagCount > 0 && (
-              <span className="bg-foreground text-background text-[10px] font-medium px-2 py-0.5 rounded-[var(--radius)]">
-                +{extraTagCount}
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* 3D badge (top-right): a confirmed model, i.e. one the editor will open (5b R1). */}
-        {is3DReady(product) && <ThreeDBadge className="absolute top-2.5 right-2.5 z-20" />}
-
-        {/* Sustainability leaf badge (bottom-right) */}
-        {certs.length > 0 && (
-          <div className="absolute bottom-2 right-2 z-10">
-            <div className="bg-white/85 backdrop-blur-sm rounded-[var(--radius)] px-1.5 py-0.5 flex items-center gap-1">
-              <Leaf className="w-2.5 h-2.5 text-[hsl(var(--foreground))]" />
-              <span className="text-[9px] font-medium uppercase tracking-[0.06em] text-[hsl(var(--foreground))]">
-                {certs[0].abbreviation}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Quick View button */}
         {onQuickView && (
           <button
             onClick={(e) => { e.preventDefault(); e.stopPropagation(); onQuickView(product); }}
@@ -140,18 +108,48 @@ export default function ProductCard({
         )}
 
         {/* Customizable badge */}
+
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1 px-3 pt-2">
+        {visibleTags.length > 0 && (
+          <div className="flex flex-wrap gap-1 z-20">
+            {visibleTags.map((tag) => (
+              <span key={tag.id} className="bg-foreground text-background text-[10px] font-medium uppercase tracking-[0.06em] px-2 py-0.5 rounded-[var(--radius)]">
+                {tag.name}
+              </span>
+            ))}
+            {extraTagCount > 0 && (
+              <span className="bg-foreground text-background text-[10px] font-medium px-2 py-0.5 rounded-[var(--radius)]">
+                +{extraTagCount}
+              </span>
+            )}
+          </div>
+        )}
+
+        {is3DReady(product) && <ThreeDBadge className="ml-auto" />}
+
+        {certs.length > 0 && (
+          <div className="z-10">
+            <div className="bg-white/85 backdrop-blur-sm rounded-[var(--radius)] px-1.5 py-0.5 flex items-center gap-1">
+              <Leaf className="w-2.5 h-2.5 text-[hsl(var(--foreground))]" />
+              <span className="text-[9px] font-medium uppercase tracking-[0.06em] text-[hsl(var(--foreground))]">
+                {certs[0].abbreviation}
+              </span>
+            </div>
+          </div>
+        )}
+
         {product.is_customizable && !certs.length && (
-          <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 bg-foreground text-background text-[10px] px-2 py-0.5 rounded-[var(--radius)]">
+          <span className="inline-flex items-center gap-1 bg-foreground text-background text-[10px] px-2 py-0.5 rounded-[var(--radius)]">
             <Sparkles className="h-3 w-3" />
-            Custom
+            {language==="en"?"Custom":language==="zh-Hant"?"可訂製":"可定制"}
           </span>
         )}
       </div>
-
-      {/* Info area with hover reveal */}
       <div className="relative overflow-hidden">
         {/* Normal info */}
-        <div className="p-3 transition-transform duration-300 ease-out group-hover:-translate-y-[44px]">
+        <div className="p-3">
           {product.primary_category && (
             <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-[hsl(var(--muted-foreground))] mb-1 block">
               {localizedName(product.primary_category,language)}
@@ -167,16 +165,6 @@ export default function ProductCard({
           )}
         </div>
 
-        {/* Reveal panel — slides up on hover */}
-        <div className="absolute bottom-0 left-0 right-0 h-[44px] px-3 flex items-center justify-between bg-[hsl(var(--foreground))] translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out">
-          <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-white/70">
-            {product.materials?.[0]?.name ?? 'View details'}
-          </span>
-          <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-white flex items-center gap-1">
-            Enquire
-            <span className="transition-transform duration-200 group-hover:translate-x-1">→</span>
-          </span>
-        </div>
       </div>
     </div>
   );
@@ -228,7 +216,7 @@ function ProductCardFeatured({
           decoding="async"
           onLoad={onImageLoad}
           onError={onImageError}
-          className={`absolute inset-0 w-full h-full object-cover object-center transition-all duration-500 ease-out group-hover:scale-[1.04] ${imageLoaded ? 'opacity-100' : 'opacity-0'}`}
+          className={`absolute inset-0 w-full h-full object-contain p-3 ${imageLoaded ? 'opacity-100' : 'opacity-0'}`}
         />
 
         {is3DReady(product) && <ThreeDBadge className="absolute top-2.5 right-2.5 z-20" />}
@@ -314,7 +302,7 @@ function ProductCardList({
           alt={`${displayName}${product.primary_category ? ` — ${localizedName(product.primary_category,language)}` : ''}`}
           width={64}
           height={64}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-contain p-1"
           loading="lazy"
         />
       </div>

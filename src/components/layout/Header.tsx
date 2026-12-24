@@ -306,7 +306,7 @@ const Header = () => {
             : "bg-background border-b border-border shadow-[0_1px_8px_rgba(0,0,0,0.06)]"
         }`}
       >
-        <div className="w-full px-4 sm:px-6 lg:px-16 xl:px-24">
+        <div className="w-full px-4 sm:px-6 xl:px-8 2xl:px-24">
           <div className="flex items-center h-20 gap-3">
 
             {/* Logo: single shared wordmark component (always black) */}
@@ -315,12 +315,12 @@ const Header = () => {
             </Link>
 
             {/* Trial site indicator */}
-            <span className="flex-shrink-0 bg-[#C25B56] text-white text-[13px] font-medium uppercase tracking-[0.06em] px-3 py-1 rounded-sm">
-              PHASE 1
+            <span className="hidden min-[380px]:inline-block flex-shrink-0 bg-[#C25B56] text-white text-[13px] font-medium uppercase tracking-[0.06em] px-3 py-1 rounded-sm">
+              {language === "en" ? "Phase 1" : "第一期"}
             </span>
 
             {/* Desktop nav */}
-            <nav className="hidden lg:flex items-center justify-center gap-8 flex-1">
+            <nav className="hidden xl:flex items-center justify-center gap-4 2xl:gap-8 flex-1">
               {NAV_LINKS.map((link) => {
                 if (link.megaMenu === "products") {
                   return (
@@ -357,7 +357,7 @@ const Header = () => {
             </nav>
 
             {/* CTA buttons */}
-            <div className="hidden lg:flex items-center space-x-3 ml-auto">
+            <div className="hidden xl:flex items-center space-x-3 ml-auto">
               <LanguageSwitcher />
               <Link to="/contact" onClick={closeAllMenus}>
                 <Button
@@ -418,7 +418,7 @@ const Header = () => {
             </div>
 
             {/* Mobile controls */}
-            <div className="lg:hidden ml-auto flex items-center gap-1.5">
+            <div className="xl:hidden ml-auto flex items-center gap-1.5">
               <LanguageSwitcher compact />
               <button
                 ref={mobileMenuToggleRef}
@@ -437,7 +437,7 @@ const Header = () => {
 
       {/* ── Products Mega Menu ───────────────────────────────────────────────── */}
       <div
-        className="hidden lg:block fixed left-0 right-0 z-40"
+        className="hidden xl:block fixed left-0 right-0 z-40"
         style={{ top: "80px", pointerEvents: isProductsOpen ? "auto" : "none" }}
         onMouseEnter={handleProductsEnter}
         onMouseLeave={handleProductsLeave}
@@ -521,7 +521,7 @@ const Header = () => {
 
       {/* ── About Mega Menu ──────────────────────────────────────────────────── */}
       <div
-        className="hidden lg:block fixed left-0 right-0 z-40"
+        className="hidden xl:block fixed left-0 right-0 z-40"
         style={{ top: "80px", pointerEvents: isAboutOpen ? "auto" : "none" }}
         onMouseEnter={handleAboutEnter}
         onMouseLeave={handleAboutLeave}
@@ -627,7 +627,7 @@ const Header = () => {
           <div
             id="mobile-menu-panel"
             ref={mobileMenuRef}
-            className="lg:hidden fixed top-20 left-0 right-0 bottom-0 z-40 bg-white overflow-y-auto border-t border-border"
+            className="xl:hidden fixed top-20 left-0 right-0 bottom-0 z-40 bg-white overflow-y-auto border-t border-border"
             style={{ animation: "slideInDown 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards" }}
             role="dialog"
             aria-modal="true"

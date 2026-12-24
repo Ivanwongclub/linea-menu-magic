@@ -81,7 +81,9 @@ export default function Products() {
     pageSize: queryPageSize,
   });
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
-  const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
+  const copy = (en:string, tw:string, cn:string) => language === 'en' ? en : language === 'zh-Hant' ? tw : cn;
+  const categories = catalogue.familiesWithProducts.flatMap(f => f.categories);
+  const searchLabel = copy('Name, code or description','搜尋名稱、編號或描述','搜索名称、编号或描述');
 
   const setActiveFeatured = (value: string) => {
     setFilters({ featured: value === 'all' ? undefined : value });
@@ -244,16 +246,38 @@ export default function Products() {
         {/* Breadcrumb */}
         <PageBreadcrumb
           segments={[
-            { label: 'Home', href: '/' },
-            { label: 'Products' },
+            { label: copy('Home','首頁','首页'), href: '/' },
+            { label: copy('Products','產品','产品') },
           ]}
         />
 
 
 
 
+        <section className="max-w-7xl mx-auto px-6 lg:px-8 py-5">
+          <form role="search" className="flex border border-foreground/30 focus-within:border-foreground"
+            onSubmit={event => {
+              event.preventDefault();
+              const term = String(new FormData(event.currentTarget).get('term')).trim();
+              setFilters({ search: term || undefined });
+            }}>
+            <input type="search" name="term" maxLength={120} key={filters.search} defaultValue={filters.search}
+              placeholder={searchLabel} aria-label={searchLabel} className="min-w-0 flex-1 bg-transparent px-2 text-sm"
+              onChange={event => { if (!event.target.value && filters.search) setFilters({ search: undefined }); }} />
+            <button className="bg-foreground text-background px-4 py-3 text-sm">{copy('Search','搜尋','搜索')}</button>
+          </form>
+          <div className="flex flex-wrap gap-2 mt-4">
+            {[null,...categories].map(cat => (
+              <button key={cat?.slug ?? 'all'} aria-pressed={cat ? filters.categories?.includes(cat.slug) ?? false : !filters.categories?.length && !filters.family}
+                className="border rounded-full px-3 py-2 text-xs hover:border-foreground aria-pressed:bg-foreground aria-pressed:text-background"
+                onClick={() => setFilters({family:undefined,categories:cat ? [cat.slug] : undefined})}>
+                {cat ? localizedName(cat,language) : copy('All categories','全部分類','全部分类')}
+              </button>
+            ))}
+          </div>
+        </section>
         {/* Active chips */}
-        <div className="px-6 lg:px-8 min-h-[44px] flex items-center">
+        <div className="px-6 lg:px-8 flex items-center">
           <div className="max-w-7xl mx-auto w-full">
             {activeChips.length > 0 ? (
               <div className="flex flex-wrap gap-2 items-center py-2">
@@ -273,7 +297,7 @@ export default function Products() {
                     onClick={clearFilters}
                     className="text-xs text-muted-foreground hover:text-foreground transition-colors ml-1"
                   >
-                    Clear all
+                    {copy('Clear all','全部清除','全部清除')}
                   </button>
                 )}
               </div>
@@ -300,7 +324,7 @@ export default function Products() {
             {/* Main Content */}
             <div className="flex-1 min-w-0">
               {/* Mobile filter trigger */}
-              <div className="lg:hidden mb-6">
+              <div className="lg:hidden mb-3">
                 <Sheet>
                   <SheetTrigger asChild>
                     <Button
@@ -309,7 +333,7 @@ export default function Products() {
                       className="rounded-[var(--radius)] border-border text-xs tracking-wider uppercase gap-2"
                     >
                       <SlidersHorizontal className="h-3.5 w-3.5" />
-                      Filters
+                      {copy('Filters','篩選','筛选')}
                       {activeFilterCount > 0 && (
                         <span className="ml-1 bg-foreground text-background text-[10px] h-4 w-4 rounded-full inline-flex items-center justify-center">
                           {activeFilterCount}
@@ -318,7 +342,7 @@ export default function Products() {
                     </Button>
                   </SheetTrigger>
                   <SheetContent side="left" className="w-80 bg-background p-0 flex flex-col">
-                    <SheetTitle className="sr-only">Filters</SheetTitle>
+                    <SheetTitle className="sr-only">{copy('Filters','篩選','筛选')}</SheetTitle>
                     <div className="flex-1 overflow-y-auto overscroll-contain p-6 pb-24">
                       <ProductsSidebar {...sidebarProps} />
                     </div>
@@ -327,27 +351,11 @@ export default function Products() {
               </div>
 
               {/* Results header */}
-              <div className="flex items-center justify-between mb-6">
+              <div className="flex flex-wrap gap-2 items-center justify-between mb-6">
                 <div className="flex items-center gap-3">
                   <span className="text-sm text-muted-foreground whitespace-nowrap">
-                    {loading ? '…' : `${totalCount} product${totalCount !== 1 ? 's' : ''}`}
+                    {loading ? '…' : language !== 'en' ? totalCount + copy('', ' 款產品',' 款产品') : `${totalCount} product${totalCount !== 1 ? 's' : ''}`}
                   </span>
-                  <span className="text-border">|</span>
-                  <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide">
-                    {FEATURED_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        onClick={() => setActiveFeatured(opt.value)}
-                        className={`whitespace-nowrap text-[11px] px-2.5 py-1 rounded-none border transition-all duration-200 ${
-                          activeFeatured === opt.value
-                            ? 'bg-foreground text-background border-foreground'
-                            : 'bg-background text-foreground border-border hover:border-foreground/40'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
                 </div>
 
                 <div className="flex items-center gap-3">
@@ -355,14 +363,14 @@ export default function Products() {
                     <button
                       onClick={() => setViewMode('grid')}
                       className={`p-1 transition-colors ${viewMode === 'grid' ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                      aria-label="Grid view"
+                      aria-label={copy('Grid view','網格檢視','网格视图')}
                     >
                       <LayoutGrid className="h-4 w-4" />
                     </button>
                     <button
                       onClick={() => setViewMode('list')}
                       className={`p-1 transition-colors ${viewMode === 'list' ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                      aria-label="List view"
+                      aria-label={copy('List view','清單檢視','列表视图')}
                     >
                       <List className="h-4 w-4" />
                     </button>
@@ -373,11 +381,11 @@ export default function Products() {
                     onValueChange={(v) => setFilters({ sort: (v || undefined) as ProductFilters['sort'] })}
                   >
                     <SelectTrigger className="h-7 text-xs w-[120px] border-border">
-                      <SelectValue placeholder="Sort" />
+                      <SelectValue placeholder={copy('Sort','排序','排序')} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="name_asc">Name A–Z</SelectItem>
-                      <SelectItem value="name_desc">Name Z–A</SelectItem>
+                      <SelectItem value="name_asc">{copy('Name A–Z','名稱升序','名称升序')}</SelectItem>
+                      <SelectItem value="name_desc">{copy('Name Z–A','名稱降序','名称降序')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -389,23 +397,27 @@ export default function Products() {
               ) : products.length > 0 ? (
                 <div>
                   <div
-                    aria-label="Product catalog"
+                    aria-label={copy('Product catalog','產品目錄','产品目录')}
                     className={
                       viewMode === 'grid'
-                        ? 'grid grid-cols-2 md:grid-cols-4 gap-5 auto-rows-[1fr]'
+                        ? 'grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-5 auto-rows-[1fr]'
                         : 'flex flex-col gap-3'
                     }
                   >
                     {products.map((product, idx) => (
-                      <div key={product.id}>
+                      <div key={product.id} className="flex flex-col justify-between">
                         <Link to={`/products/${product.slug}`}>
                           <ProductCard
                             product={product}
                             viewMode={viewMode}
                             index={idx}
                             isHeroLayout={false}
-                            onQuickView={() => setQuickViewProduct(product)}
+
                           />
+                        </Link>
+                        <Link className="border text-sm px-3 py-2.5 flex justify-between hover:bg-foreground hover:text-background"
+                          to={'/contact?product=' + encodeURIComponent(product.slug)}>
+                          {copy('Request a quote','索取報價','索取报价')} <span aria-hidden>↗</span>
                         </Link>
                       </div>
                     ))}
@@ -419,10 +431,10 @@ export default function Products() {
                         disabled={currentPage <= 1}
                         onClick={() => setFilters({ page: currentPage - 1 })}
                       >
-                        Previous
+                        {copy('Previous','上一頁','上一页')}
                       </Button>
                       <span className="text-xs text-muted-foreground min-w-[92px] text-center">
-                        Page {currentPage} of {totalPages}
+                        {currentPage} / {totalPages}
                       </span>
                       <Button
                         size="sm"
@@ -430,7 +442,7 @@ export default function Products() {
                         disabled={currentPage >= totalPages}
                         onClick={() => setFilters({ page: currentPage + 1 })}
                       >
-                        Next
+                        {copy('Next','下一頁','下一页')}
                       </Button>
                     </div>
                   )}
@@ -438,8 +450,8 @@ export default function Products() {
               ) : (
                 <div role="status" className="flex flex-col items-center justify-center py-24 text-center">
                   <PackageOpen className="h-12 w-12 text-muted-foreground mb-4" />
-                  <p className="text-sm font-medium text-foreground mb-1">No products found</p>
-                  <p className="text-sm text-muted-foreground mb-4">Try adjusting your filters or browse selection.</p>
+                  <p className="text-sm font-medium text-foreground mb-1">{copy('No products found','找不到產品','找不到产品')}</p>
+                  <p className="text-sm text-muted-foreground mb-4">{copy('Try adjusting your filters or browse selection.','請更改關鍵字或清除篩選條件。','请更改关键词或清除筛选条件。')}</p>
                   <div className="flex gap-2">
                     {activeFeatured !== 'all' && (
                       <Button
@@ -449,10 +461,10 @@ export default function Products() {
                           setActiveFeatured('all');
                         }}
                       >
-                        Reset browse
+                        {copy('Reset browse','重新瀏覽','重新浏览')}
                       </Button>
                     )}
-                    <Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>
+                    <Button variant="outline" size="sm" onClick={clearFilters}>{copy('Clear filters','清除篩選','清除筛选')}</Button>
                   </div>
                 </div>
               )}
@@ -477,7 +489,7 @@ function ProductGridSkeleton({ viewMode = 'grid' }: { viewMode?: ViewMode }) {
   }
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
+    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-5">
       {Array.from({ length: 8 }).map((_, i) => (
         <div key={i}>
           <div className="space-y-3">

@@ -1,7 +1,6 @@
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import { Search, X, ChevronDown } from 'lucide-react';
+import { useState, useCallback, useMemo } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { ProductFilters } from '@/features/products/types';
 import type {
@@ -44,15 +43,6 @@ function toggleArrayFilter(
     return next.length > 0 ? next : undefined;
   }
   return [...arr, value];
-}
-
-function useDebouncedValue(value: string, delay: number) {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return debounced;
 }
 
 function SectionHeading({
@@ -109,41 +99,8 @@ export default function ProductsSidebar({
 }: ProductsSidebarProps) {
   const { t, language } = useI18n();
   const catalogue = useCatalogueTaxonomy();
-  const [localSearch, setLocalSearch] = useState(filters.search ?? '');
   // Families default open; only an explicit collapse is remembered.
   const [openFamilies, setOpenFamilies] = useState<Record<string, boolean>>({});
-  const debouncedSearch = useDebouncedValue(localSearch, 300);
-  const lastPushed = useRef(filters.search ?? '');
-
-  useEffect(() => {
-    if (debouncedSearch !== lastPushed.current) {
-      lastPushed.current = debouncedSearch;
-      setFilters({ search: debouncedSearch || undefined });
-    }
-  }, [debouncedSearch, setFilters]);
-
-  useEffect(() => {
-    if ((filters.search ?? '') !== localSearch && (filters.search ?? '') !== lastPushed.current) {
-      setLocalSearch(filters.search ?? '');
-      lastPushed.current = filters.search ?? '';
-    }
-  }, [filters.search]);
-
-  const clearAll = useCallback(() => {
-    setLocalSearch('');
-    lastPushed.current = '';
-    setFilters({
-      search: undefined,
-      family: undefined,
-      categories: undefined,
-      segments: undefined,
-      materials: undefined,
-      industries: undefined,
-      certifications: undefined,
-      tags: undefined,
-    });
-  }, [setFilters]);
-
   // Families and their categories from the database taxonomy — only those
   // with published products; counts are real published counts.
   const familyGroups = useMemo(
@@ -180,36 +137,11 @@ export default function ProductsSidebar({
   return (
     <div className="space-y-0">
 
-      {/* Search bar — top of sidebar */}
-      <div className="mb-4">
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            value={localSearch}
-            onChange={(e) => setLocalSearch(e.target.value)}
-            placeholder="Search by name or code..."
-            className="h-9 text-sm pl-8 pr-8"
-          />
-          {localSearch && (
-            <button
-              onClick={() => {
-                setLocalSearch('');
-                lastPushed.current = '';
-                setFilters({ search: undefined });
-              }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2"
-            >
-              <X className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
-            </button>
-          )}
-        </div>
-      </div>
-
       {/* Segments — prominent quick filter buttons (hidden while only one segment has families) */}
       {showSegments && (
       <div className="mb-4" data-testid="segments-block">
         <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-foreground mb-2">
-          Segments
+          {language==="en"?"Segments":language==="zh-Hant"?"產品系列":"产品系列"}
         </p>
         <div className="grid grid-cols-3 gap-2">
           {catalogue.segments.map((segment) => {
@@ -329,7 +261,7 @@ export default function ProductsSidebar({
       )}
 
       <div className="pt-6 pb-2 text-xs text-muted-foreground text-center">
-        {productCount} product{productCount !== 1 ? 's' : ''} found
+        {productCount} {language === 'en' ? (productCount === 1 ? 'product found' : 'products found') : language === 'zh-Hant' ? '款產品' : '款产品'}
       </div>
     </div>
   );

@@ -137,9 +137,13 @@ function transformProduct(row: Record<string, unknown>): Product {
     artwork_key:row.artwork_key as string|null, size_text:row.size_text as string|null, material_content:row.material_content as string|null,
     item_code: row.item_code as string,
     name: row.name as string,
+    name_zh_hant: row.name_zh_hant as string | null,
+    name_zh_hans: row.name_zh_hans as string | null,
     name_en: row.name_en as string | undefined,
     slug: row.slug as string,
     description: row.description as string | undefined,
+    description_zh_hant: row.description_zh_hant as string | null,
+    description_zh_hans: row.description_zh_hans as string | null,
     description_en: row.description_en as string | undefined,
     status: row.status as Product['status'],
     is_public: row.is_public as boolean,
@@ -373,12 +377,16 @@ async function fetchProducts(filters: ProductFilters): Promise<QueryPayload> {
   }
 
   if (filters.search) {
-    const term = `%${filters.search}%`;
-    // Search the trilingual columns, not the retired `name_en` override:
-    // a buyer browsing in Chinese searches in Chinese.
-    query = query.or(
-      `name.ilike.${term},name_zh_hant.ilike.${term},name_zh_hans.ilike.${term},item_code.ilike.${term}`,
-    );
+    const input = filters.search.trim();
+    const code = input.match(/^(?:winc[ -]*|#)(\d+)$/i);
+    // Quoted PostgREST values keep punctuation inside the search literal.
+    const literal = (code ? 'WINC-' + code[1].padStart(3, '0') : input)
+      .replace(/[\\%_]/g, '\\$&').replace(/\*/g, '＊');
+    const term = JSON.stringify('%' + literal + '%');
+    query = query.or([
+      'name', 'name_zh_hant', 'name_zh_hans', 'item_code',
+      'description', 'description_zh_hant', 'description_zh_hans',
+    ].map(column => column + '.ilike.' + term).join(','));
   }
 
   if (filters.is_customizable !== undefined) {
@@ -409,6 +417,7 @@ async function fetchProducts(filters: ProductFilters): Promise<QueryPayload> {
       break;
   }
 
+  query = query.order("id", { ascending: true });
   const hasPagination =
     typeof filters.page === 'number' &&
     typeof filters.pageSize === 'number' &&
