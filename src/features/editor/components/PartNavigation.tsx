@@ -84,8 +84,11 @@ export function PartNavigation({controls,boxes}:{controls:RefObject<OrbitControl
   }),[controls]);
 
   useEffect(()=>{
-    if(isolated!=null) useCanvasParts.setState({focus:null});
-  },[isolated]);
+    if (!focus) return;
+    // Keep the original return view while following a new selection.
+    if (isolated!=null || active?.kind!=="part") useCanvasParts.setState({focus:null});
+    else if (Number(active.id)!==focus.index) useCanvasParts.setState({focus:{index:Number(active.id)}});
+  },[isolated,active,focus]);
   useEffect(()=>{
     const cancel=(ev:KeyboardEvent)=>{
       if (ev.key==="Escape") useCanvasParts.setState(box?{box:false}:{focus:null,cycle:null});

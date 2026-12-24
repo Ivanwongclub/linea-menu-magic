@@ -411,14 +411,15 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                       .join(" · ")}
                   </div>
                   <p className="whitespace-pre-wrap">{r.message}</p>
-                  {issued && r.state === "sent" && (
+                  {issued && ["sent","accepted","revision"].includes(r.state) && (
                     <div className="flex items-center gap-3 flex-wrap rounded bg-teal-50 p-3">
+                      <span className="font-medium">{tr("Quote","報價","报价")} #{issued.data.number} · {labels[r.state]}</span>
                       <b>
                         {issued.data.currency}{" "}
                         {issued.data.total?.toLocaleString("en-GB", { minimumFractionDigits: 2 })}
                       </b>
                       <span className="mr-auto">
-                        {String(issued.data.until) < today() ? tr("Expired", "已逾期", "已逾期") : tr("Valid through","有效期至","有效期至")} · {issued.data.until}{" "}
+                        {r.state!=="sent" ? tr("Original validity","原有效期","原有效期") : String(issued.data.until) < today() ? tr("Expired", "已逾期", "已逾期") : tr("Valid through","有效期至","有效期至")} · {issued.data.until}{" "}
                         {tr("(HK)", "（香港時間）", "（香港时间）")}
                       </span>
                       <Quotation ticket={r} quote={issued.data as Quote} issued={issued.at} />
@@ -562,13 +563,18 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                       {ev.data.text && <p className="whitespace-pre-wrap">{ev.data.text}</p>}
                       {ev.kind === "sent" && (
                         <>
+                          <div className="text-xs font-semibold text-teal-800">
+                            {ev.id===issued?.id ? tr("Latest issued quote","最新發出的報價","最新发出的报价") : tr("Previous version · reference only","舊版本 · 僅供參考","旧版本 · 仅供参考")}
+                          </div>
                           <QuoteCard ticket={r} quote={ev.data as Quote} issued={ev.at} />
                           {!staff && r.state === "sent" && ev.id === issued?.id && (
                             <div className="flex gap-2">
                               {String(ev.data.until) >= today() ? (
                                 <Button
                                   onClick={() =>
-                                    confirm(tr("Accept this quotation and its terms?", "接受此報價及條款？", "接受此报价及条款？")) && void act("accept")
+                                    confirm([tr("Accept this quotation and its terms?", "接受此報價及條款？", "接受此报价及条款？"),
+                                      "#"+ev.data.number+" · "+ev.data.currency+" "+Number(ev.data.total).toFixed(2),
+                                      tr("Valid through","有效期至","有效期至")+" "+ev.data.until].join("\n")) && void act("accept")
                                   }
                                 >
                                   {tr("Accept quote","接受報價","接受报价")}
