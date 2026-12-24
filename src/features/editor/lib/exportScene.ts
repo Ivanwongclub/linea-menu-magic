@@ -99,7 +99,7 @@ export async function exportViewportImage(canvas: HTMLCanvasElement, baseName: s
 }
 
 /** Render the live design content with a stable camera, studio and square output. */
-export async function exportFixedSceneImage(root: Group, baseName: string, format: ViewportImageFormat, mode: Exclude<PreviewImageMode,"current-view"> = "front", studioConfig: StudioConfig = STUDIO): Promise<ViewportImageExportResult> {
+export async function exportFixedSceneImage(root: Group, baseName: string, format: ViewportImageFormat, mode: Exclude<PreviewImageMode,"current-view">|"back"|"side" = "front", studioConfig: StudioConfig = STUDIO): Promise<ViewportImageExportResult> {
   if (typeof document === "undefined" || typeof WebGLRenderer === "undefined") {
     throw new Error("A browser WebGL renderer is required for a studio image.");
   }
@@ -153,14 +153,16 @@ export async function exportFixedSceneImage(root: Group, baseName: string, forma
     scene.background = new Color("#f1f1ef");
     scene.add(clone);
     const extent = bounds.getSize(new Vector3());
-    const half = .59 * Math.max(extent.x, extent.y, sphere.radius / 100);
-    const camera = mode === "front"
+    const half = .59 * Math.max(mode==="side"?extent.z:extent.x, extent.y, sphere.radius / 100);
+    const camera = mode !== "studio-render"
       ? new OrthographicCamera(-half,half,half,-half,.001,sphere.radius*100)
       : new PerspectiveCamera(32, 1, Math.max(sphere.radius / 1000, 0.001), sphere.radius * 100);
     const elevation = Math.PI / 6;
     const azimuth = -25 * Math.PI / 180;
     const distance = sphere.radius * 1.2 / Math.sin(32 * Math.PI / 360);
-    if (mode === "front") camera.position.set(0,0,distance);
+    if(mode==="side")camera.position.set(distance,0,0);
+    else if(mode==="back")camera.position.set(0,0,-distance);
+    else if (mode === "front") camera.position.set(0,0,distance);
     else camera.position.set(distance * Math.cos(elevation) * Math.sin(azimuth), distance * Math.sin(elevation), distance * Math.cos(elevation) * Math.cos(azimuth));
     camera.position.add(center);
     camera.lookAt(center);
@@ -178,7 +180,7 @@ export async function exportFixedSceneImage(root: Group, baseName: string, forma
     });
     if (blob.type !== mime || blob.size === 0) throw new Error("The browser could not encode the requested studio image format.");
     const name = cleanName(baseName.replace(/\.(?:obj\.zip|glb|stl|obj)$/i, ""), "wincyc-design");
-    return { blob, filename: `${name}-${mode==="front"?"front":"studio"}-preview.${format === "jpeg" ? "jpg" : "png"}`, width: FIXED_PREVIEW_IMAGE_SIZE, height: FIXED_PREVIEW_IMAGE_SIZE };
+    return { blob, filename: `${name}-${mode==="studio-render"?"studio":mode}-preview.${format === "jpeg" ? "jpg" : "png"}`, width: FIXED_PREVIEW_IMAGE_SIZE, height: FIXED_PREVIEW_IMAGE_SIZE };
   } catch (error) {
     if (error instanceof Error && /design has no visible|cannot be framed|browser WebGL/.test(error.message)) throw error;
     throw new Error(`The fixed-scene studio render failed: ${error instanceof Error ? error.message : "unknown rendering error"}`);

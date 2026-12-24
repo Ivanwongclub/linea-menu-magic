@@ -2147,6 +2147,8 @@ export type Database = {
         Returns: number
       }
       artwork_structure: { Args: { k: string }; Returns: Json }
+      production_history: { Args: Record<PropertyKey, never>; Returns: Json }
+      attach_design_views: { Args:{d:string;stamp_at:string;front_image:string;back_image:string;side_image:string}; Returns:boolean }
       production_batch: { Args: { changes?: Json; restore_id?:string }; Returns:string }
       attach_design_proof: { Args:{d:string;stamp_at:string;photo:string}; Returns:boolean }
       save_artwork_structure: { Args: { k: string; parts: number; expected: number; layout?: Json }; Returns: number }

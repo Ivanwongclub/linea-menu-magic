@@ -18,13 +18,19 @@ export function QuoteProof({root,id,disabled}:{root:RefObject<Group|null>;id:str
      const saved=await supabase.from("designs").select("draft_updated_at,draft_recipe").eq("id",id).single();
      if(!saved.data?.draft_updated_at||!root.current||state.hydratedFor!==id||
        JSON.stringify(normalizeRecipe(state.recipe))!==JSON.stringify(normalizeRecipe(saved.data.draft_recipe)))throw Error();
-     const {blob}=await exportFixedSceneImage(root.current,"proof","jpeg","front",BALANCED_CALIBRATION_STUDIO);
+     const source=root.current;
+     const photos:string[]=[];
+     for(const view of ["front","back","side"] as const){
+     if(source!==root.current||useEditorStore.getState().recipe!==state.recipe)throw Error();
+     const {blob}=await exportFixedSceneImage(source,"proof","jpeg",view,BALANCED_CALIBRATION_STUDIO);
      const image=await createImageBitmap(blob);
      const canvas=document.createElement("canvas");
      canvas.width=canvas.height=420;
      canvas.getContext("2d")!.drawImage(image,0,0,420,420);image.close();
      if(useEditorStore.getState().recipe!==state.recipe)throw Error();
-     const result=await supabase.rpc("attach_design_proof",{d:id,stamp_at:saved.data.draft_updated_at,photo:canvas.toDataURL("image/jpeg",.86)});
+     photos.push(canvas.toDataURL("image/jpeg",.86));
+     }
+     const result=await supabase.rpc("attach_design_views",{d:id,stamp_at:saved.data.draft_updated_at,front_image:photos[0],back_image:photos[1],side_image:photos[2]});
      if(result.error||!result.data)throw Error();
      window.location.assign("/contact?design="+encodeURIComponent(id));
    }catch{fail(true)}finally{setBusy(false)}

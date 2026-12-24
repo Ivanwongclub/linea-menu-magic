@@ -1,3 +1,4 @@
+import {DesignViews} from "./Specification";
 import {decorationDetails} from "./decorationDetails";
 import {finishSummary} from "./finishSummary";
 import { createContext, useContext, useState, useEffect, useRef } from "react";
@@ -137,8 +138,8 @@ export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Qu
               </tbody>
             </table>
             {ticket.snapshot&&(ticket.snapshot.proof||ticket.snapshot.details?.length||decorations.length)?<div style={{display:"flex",gap:"12px",alignItems:"start",margin:"8px 0"}}>
-              {ticket.snapshot.proof&&<img alt={tr("Design","設計","设计")} src={ticket.snapshot.proof} width={112} height={112}/>}
-              <div style={{fontSize:"11px"}}><b>{tr("Production details","加工明細","加工明细")}</b>
+              <DesignViews snapshot={ticket.snapshot} compact/>
+              <div style={{fontSize:"11px"}}><b>{tr("Production details","加工明細","加工明细")}</b> {ticket.snapshot.proofVersion?.slice(0,8)}
               {decorations.map((row,i)=><div key={"decoration-"+i}>
                 {row.part!==null&&"#"+row.part+" · "}{row.kind==="text"?tr("Text","文字"):tr("Logo","標誌","标志")} · {row.method==="printed"?tr("Print","印刷"):row.method==="deboss"?tr("Deboss","凹刻"):row.method==="emboss"?tr("Emboss","凸起"):tr("Confirm process","工藝待確認","工艺待确认")}
                 {row.depth!=null&&" · "+row.depth+tr(" mm"," 毫米")}

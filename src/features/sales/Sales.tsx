@@ -1,3 +1,4 @@
+import {Specification,DesignViews} from "./Specification";
 import {finishSummary} from "./finishSummary";
 import {useI18n} from "@/features/i18n/I18nProvider";
 import { useState } from "react";
@@ -29,7 +30,7 @@ type Entry = {
   by: string;
   at: string;
   delivery?: string;
-  data: Partial<Quote> & { batch?: {code:string;quantity:number;sent:number;remaining:number}[]; text?: string; eta?:string; tracking?:string };
+  data: Partial<Quote> & { designVersion?:string;quoteNumber?:number;batch?: {code:string;quantity:number;sent:number;remaining:number}[]; text?: string; eta?:string; tracking?:string };
 };
 const englishQueues = {
   all: "All enquiries",
@@ -61,7 +62,7 @@ export type Ticket = {
   updated: string;
   guest: boolean;
   contact: { name: string; email: string; phone: string; company: string };
-  snapshot?: { proof?:string;details?:{group:string;finish:string;colour:string|null;qty:number}[];production?: {revision:number;linked:number;fixed:number;parts?:number}; recipe: { part_finishes?:Record<string,string>;hidden_groups?:number[];finish_id?: string; size_variant_id?: string; layers?: unknown[] } };
+  snapshot?: { angles?:{back:string;side:string};code?:string;proofVersion?:string;signoff?:{at:string;design:string;quote:number;terms:Quote};proof?:string;details?:{group:string;finish:string;colour:string|null;qty:number}[];production?: {revision:number;linked:number;fixed:number;parts?:number}; recipe: { part_finishes?:Record<string,string>;hidden_groups?:number[];finish_id?: string; size_variant_id?: string; layers?: unknown[] } };
   draft?: Quote;
   events: Entry[];
 };
@@ -165,7 +166,9 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
     queryFn: () => inbox({ ...scope, id }),
   });
   const r = detail.isError || list.isError ? undefined : detail.data?.items[0];
+  const [checkedDesign,checkDesign]=useState("");
   const issued = r?.events.filter((ev) => ev.kind === "sent").at(-1);
+  const confirmationKey=r?.id+"-"+r?.version;
   const stages = ["ordered","production","shipped","fulfilled"];
   const stage = r?.events.filter(ev=>stages.includes(ev.kind)||ev.kind==="partial").at(-1);
   const nextStep = stage?.kind==="partial" ? "shipped" : stages[stage ? stages.indexOf(stage.kind)+1 : 0];
@@ -476,7 +479,7 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                         </form>}
                     </section>
                   )}
-                  {r.snapshot?.proof&&<img alt={tr("Design preview","設計預覽","设计预览")} width={120} src={r.snapshot.proof}/>}
+                  {r.snapshot&&<><Specification ticket={r} staff={staff}/><DesignViews snapshot={r.snapshot} compact/></>}
                   {r.snapshot?.production && <p>{tr("Production revision","生產版本","生产版本")} {r.snapshot.production.revision} · {tr("Linked","聯動","联动")} {r.snapshot.production.linked} · {tr("Fixed","固定")} {r.snapshot.production.fixed}</p>}
                   {r.snapshot && (
                     <details className="bg-stone-50 p-3">
@@ -625,13 +628,14 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                           </div>
                           <QuoteCard ticket={r} quote={ev.data as Quote} issued={ev.at} />
                           {!staff && r.state === "sent" && ev.id === issued?.id && (
-                            <div className="flex gap-2">
+                            <div className="flex gap-2 flex-wrap">
+                              {r.snapshot&&<label className="basis-full flex gap-2 items-center text-sm"><input type="checkbox" checked={checkedDesign===confirmationKey} onChange={e=>checkDesign(e.target.checked?confirmationKey:"")}/>{tr("I confirm this design and its production details. Acceptance locks this version.","我確認此設計及加工明細，接受報價後鎖定此版本。","我确认此设计及加工明细，接受报价后锁定此版本。")} · {(r.snapshot.proofVersion??r.id).slice(0,8)}</label>}
                               {String(ev.data.until) >= today() ? (
-                                <Button
+                                <Button disabled={!!r.snapshot&&checkedDesign!==confirmationKey}
                                   onClick={() =>
                                     confirm([tr("Accept this quotation and its terms?", "接受此報價及條款？", "接受此报价及条款？"),
                                       "#"+ev.data.number+" · "+ev.data.currency+" "+Number(ev.data.total).toFixed(2),
-                                      tr("Valid through","有效期至","有效期至")+" "+ev.data.until].join("\n")) && void act("accept")
+                                      tr("Valid through","有效期至","有效期至")+" "+ev.data.until].join("\n")) && void act("accept",r.snapshot?{confirmedDesign:r.snapshot.proofVersion??r.id,confirmedQuote:String(ev.data.number)}:{})
                                   }
                                 >
                                   {tr("Accept quote","接受報價","接受报价")}
