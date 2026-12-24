@@ -39,6 +39,7 @@ export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[],litSele
   controls.addEventListener("change",render);
   const relief=productRelief(parts,24);
   let material:ReturnType<typeof compilePreviewFinish>;
+  let trial:typeof material|undefined;
   const accent=litSelection?new T.MeshStandardMaterial({color:0x16bfae,roughness:.36,metalness:.52,side:T.DoubleSide}):new T.MeshBasicMaterial({color:0x28d5c2,side:T.DoubleSide});
   const point=new T.PointsMaterial({size:6,color:0xffbb58,depthTest:false});
   const meshes=parts.map(g=>new T.Mesh(g,[accent,accent] as T.Material[]));
@@ -142,6 +143,13 @@ export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[],litSele
       }
       return ends.findIndex(n=>n>face);
     },
+    testFinish(name?:string){
+      trial?.dispose();
+      trial=name?compilePreviewFinish(name,relief):undefined;
+      if(trial)trial.side=T.DoubleSide;
+      for(const mesh of meshes)mesh.material=[material,trial??accent];
+      render();
+    },
     apply(name:string){
       const next=compilePreviewFinish(name,relief);
       next.side=T.DoubleSide;
@@ -170,7 +178,7 @@ export function viewer(canvas:HTMLCanvasElement,parts:T.BufferGeometry[],litSele
     dispose(){
       observer.disconnect();controls.dispose();material?.dispose();relief.texture.dispose();
       decal.value?.dispose();height.value?.dispose();
-      accent.dispose();point.dispose();
+      trial?.dispose();accent.dispose();point.dispose();
       parts.forEach(g=>g.dispose());env.dispose();renderer.dispose();
     }
   };

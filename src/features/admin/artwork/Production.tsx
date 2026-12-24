@@ -12,7 +12,7 @@ function useLabels(){
   const {language}=useI18n();
   return (en:string,tw:string,cn=tw)=>language==="en"?en:language==="zh-Hans"?cn:tw;
 }
-function usePresets(){
+export function usePresets(){
   return useQuery({queryKey:["production-presets"],queryFn:async()=>{
     const {data,error}=await supabase.from("production_presets").select("*").order("name");
     if(error)throw error;
@@ -40,7 +40,7 @@ export function Presets({policy}:{policy?:Policy}){
     <div className="flex flex-wrap gap-2">{data?.filter(x=>x.kind===kind).map(x=><button type="button" key={x.name} className={field} onClick={()=>save(x.name)}>{x.name} ×</button>)}</div>
   </div>
 }
-export function Production({groups,change,marked,meshes,modelKey,busy,dirty}:{groups:StructureGroup[];change:(g:StructureGroup[])=>void;marked:number[];meshes:Mesh[];modelKey:string;busy:boolean;dirty:boolean}){
+export function Production({preview,groups,change,marked,meshes,modelKey,busy,dirty}:{preview:(ids:number[],finish?:number)=>void;groups:StructureGroup[];change:(g:StructureGroup[])=>void;marked:number[];meshes:Mesh[];modelKey:string;busy:boolean;dirty:boolean}){
   const t=useLabels(),{data=[]}=usePresets();
   const [tab,show]=useState(""),[policy,set]=useState<Policy>(free),[status,msg]=useState("");
   const pending=groups.filter(g=>!g.partType&&!g.customType);
@@ -59,8 +59,8 @@ export function Production({groups,change,marked,meshes,modelKey,busy,dirty}:{gr
   const options=[["rules",t("Design rules","設計規則","设计规则")],["types",t("Part types","部件類型","部件类型")],["preview",t("Customer preview","客戶預覽","客户预览")]];
   return <fieldset disabled={busy} className="rounded border bg-stone-50 p-3 space-y-2">
     <div className="flex flex-wrap gap-2 items-center">
-      <button className={field} onClick={()=>show(tab==="pending"?"":"pending")}>{t("Classified","已分類","已分类")} {meshes.length-parts}/{meshes.length} · {t("Review","待覆核","待复核")} {pending.length} {t("groups","組","组")}</button>
-      {options.map(([id,label])=><button key={id} data-testid={"prod-"+id} aria-pressed={tab===id} className={field+" aria-pressed:bg-teal-900 aria-pressed:text-white"} onClick={()=>{show(tab===id?"":id);msg("")}}>{label}</button>)}
+      <button className={field} onClick={()=>{preview([]);show(tab==="pending"?"":"pending")}}>{t("Classified","已分類","已分类")} {meshes.length-parts}/{meshes.length} · {t("Review","待覆核","待复核")} {pending.length} {t("groups","組","组")}</button>
+      {options.map(([id,label])=><button key={id} data-testid={"prod-"+id} aria-pressed={tab===id} className={field+" aria-pressed:bg-teal-900 aria-pressed:text-white"} onClick={()=>{preview([]);show(tab===id?"":id);msg("")}}>{label}</button>)}
     </div>
     {tab==="pending"&&<div className="max-h-36 overflow-auto">{pending.map(g=><span key={g.name} className="inline-block p-2">{g.name} × {g.indices.length}</span>)}</div>}
     {tab==="types"&&<>
@@ -102,8 +102,8 @@ export function Production({groups,change,marked,meshes,modelKey,busy,dirty}:{gr
       <p role="status">{status}</p><Presets policy={policy}/>
     </div>}
     {tab==="preview"&&<div className="max-h-52 overflow-auto">
-      {!dirty?<a className="underline" href={"/designer-studio/editor/new?artwork="+modelKey} target="_blank" rel="noreferrer">{t("Open published editor","開啟已發布設計器","打开已发布设计器")} ↗</a>:t("Draft · save to test in editor","草稿 · 儲存後可在設計器試用","草稿 · 保存后可在设计器试用")}
-      {units(groups).map((g,i)=><div className="flex gap-2 items-center border-t py-1" key={i}><StructureThumbnail meshes={meshes} indices={g.indices}/><b>{g.name}</b> × {g.indices.length} · {g.policy?.mode==="fixed"?t("Fixed","固定"):operations.filter(k=>(g.policy??free)[k]).map(k=>labels[k]).join(" / ")} {g.policy?.mode!=="fixed"&&g.policy?.finish&&g.policy.finishes.join(" ")}</div>)}
+      {!dirty?<a className="underline" href={"/designer-studio/editor/new?artwork="+modelKey} target="_blank" rel="noreferrer">{t("Open published editor","開啟已發布設計器","打开已发布设计器")} ↗</a>:t("Draft · try finishes below","草稿 · 點選編號試看效果","草稿 · 点击编号试看效果")}
+      {units(groups).map((g,i)=><div className="flex gap-2 items-center border-t py-1" key={i}><StructureThumbnail meshes={meshes} indices={g.indices}/><button className={field} onClick={()=>preview(g.indices)}>{g.name}</button> × {g.indices.length} · {g.policy?.mode==="fixed"?t("Fixed","固定"):operations.filter(k=>(g.policy??free)[k]).map(k=>labels[k]).join(" / ")} {g.policy?.mode!=="fixed"&&(g.policy??free).finish&&(g.policy??free).finishes.map(code=><button key={code} className={field} onClick={()=>preview(g.indices,Number(code)-1)}>{code}</button>)}</div>)}
     </div>}
   </fieldset>
 }

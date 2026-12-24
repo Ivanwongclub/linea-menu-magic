@@ -1,3 +1,4 @@
+import {finishSummary} from "./finishSummary";
 import { createContext, useContext, useState, useEffect, useRef } from "react";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -118,6 +119,8 @@ export function Quotation({ ticket, quote, issued }: { ticket: Ticket; quote: Qu
                 </tr>) : <tr>
                   <td>
                     <b>{item}</b>
+                    {ticket.snapshot && <div>{tr("Finish","表面處理","表面处理")} {finishSummary(ticket.snapshot)} · {tr("Layers","圖層","图层")} {ticket.snapshot.recipe?.layers?.length??0}
+                    {ticket.snapshot.production && <div>{tr("Production revision","生產版本","生产版本")} {ticket.snapshot.production.revision} · {tr("Linked","聯動","联动")} {ticket.snapshot.production.linked} · {tr("Fixed","固定")} {ticket.snapshot.production.fixed}</div>}</div>}
                     {ticket.name && ticket.product && <div>{ticket.product}</div>}
                     <div>{tr("Enquiry", "查詢編號", "查询编号")} {ticket.ref}</div>
                   </td>

@@ -31,3 +31,32 @@ test('reject malformed presets and preserve unrestricted recipes',()=>{
   const edited={...before,hidden_groups:[3]};
   assert.equal(enforce(before,edited,[]),edited);
 });
+
+import {reviewProduction,productionDefaults} from '../../../src/features/editor/lib/productionPolicy.ts';
+
+test('new CMS artwork starts with an allowed finish even with locked neighbours',()=>{
+ const draft={...before,finish_id:finishKeys[1],artwork_key:'fedcba1234567890'};
+ const safe=productionDefaults(draft,groups);
+ assert.equal(safe.finish_id,finishKeys[3]);
+ assert.deepEqual(safe.part_finishes,{3:finishKeys[0],7:finishKeys[0],9:finishKeys[0]});
+ assert.equal(reviewProduction(safe,groups),null);
+ assert.equal(draft.finish_id,finishKeys[1]);
+ assert.equal(productionDefaults(draft,[]),draft);
+});
+test('old mismatched finishes, hidden parts and forbidden text require review without mutation',()=>{
+ const good=productionDefaults(before,groups);
+ for(const patch of [{part_colours:{9:'#aaa'}},{hidden_groups:[7,9,3]},{layers:[{id:'legacy',kind:'text',placement:{targetPart:7}}]}]){
+   const r={...good,...patch};
+   const copy=structuredClone(r);
+   assert.equal(reviewProduction(r,groups),'Band');
+   assert.deepEqual(r,copy);
+ }
+});
+
+import {finishSummary} from '../../../src/features/sales/finishSummary.ts';
+test('quote reflects visible per-part finishes instead of a fully overridden base',()=>{
+ const production={parts:3};
+ const recipe={finish_id:finishKeys[3],part_finishes:{0:finishKeys[2],1:finishKeys[2]}};
+ assert.equal(finishSummary({production,recipe}),'#03 / #04');
+ assert.equal(finishSummary({production,recipe:{...recipe,hidden_groups:[2]}}),'#03');
+});

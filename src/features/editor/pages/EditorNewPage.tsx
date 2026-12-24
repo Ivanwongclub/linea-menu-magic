@@ -1,3 +1,7 @@
+import {useQuery} from "@tanstack/react-query";
+import {readStructure} from "../hooks/useStructure";
+import {productionDefaults} from "../lib/productionPolicy";
+import type {StructureGroup} from "../lib/structureLayout";
 import {displayFinishes} from "../lib/displayProduct";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -42,14 +46,14 @@ function defaultRecipe(product: EditorProduct): DraftRecipe {
 }
 
 /** The anonymous draft's recipe, with any id it never chose filled from the product's defaults. */
-function startingRecipe(product: EditorProduct, code:string|null): DraftRecipe {
+function startingRecipe(product: EditorProduct, code:string|null,groups:StructureGroup[]): DraftRecipe {
   const draft = readAnonymousDraft(product.slug)?.recipe;
   const defaults = defaultRecipe(product);
   if(product.id.startsWith("display:")){
     const finish=displayFinishes.find(f=>f.cyc_code===code);
     if(finish)defaults.finish_id=finish.id;
   }
-  if (!draft) return defaults;
+  if (!draft) return productionDefaults(defaults,groups);
   return {
     ...draft,
     size_variant_id: draft.size_variant_id ?? defaults.size_variant_id,
@@ -85,7 +89,17 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
   const { isEditor: isCatalogueEditor } = useCatalogueEditorStatus();
   const catalogue = useEditorProductBySlug(productSlug);
   const display = useDisplayProduct(artwork);
-  const { data: product, isLoading, error } = artwork ? display : catalogue;
+  const source=artwork ? display : catalogue;
+  const model=display.models?.find(m=>"display:"+m.key===display.data?.id);
+  const structure=useQuery({
+    queryKey:["display-structure",model?.key,model?.layers.length],
+    enabled:!!artwork && !!model && /^[a-f0-9]{16}$/.test(model.key),
+    queryFn:({signal})=>readStructure(model!.key,model!.layers.length,signal),
+    retry:1, gcTime:0,
+  });
+  const isLoading=source.isLoading||structure.isLoading;
+  const error=source.error||structure.error;
+  const product=isLoading||error?undefined:source.data;
   const [storageFailed, setStorageFailed] = useState(false);
   const [claimFailed,setClaimFailed] = useState(false);
   const { finishOptions, selectedFinish, selectedColour, colours, onSelectColour, isMetal, localModel, appearanceMode, setAppearanceMode, onSelectFinish } = useEditorAppearance(product);
@@ -112,8 +126,8 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
     initializedFor.current = product.id;
     // The draft's files first: `initialize` keeps only those its layers use.
     setPendingLogos(readAnonymousDraft(product.slug)?.logos ?? {});
-    initialize(startingRecipe(product,finishCode), `new:${product.slug}`);
-  }, [product, initialize, setPendingLogos, finishCode]);
+    initialize(startingRecipe(product,finishCode,structure.data?.groups??[]), `new:${product.slug}`);
+  }, [product, initialize, setPendingLogos, finishCode,structure.data]);
 
   // Only once the store holds this product's recipe — never a previous page's.
   useEffect(() => {
@@ -137,7 +151,7 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
         brand_id=data.brand;
         product_id=data.product;
       }
-      const recipeToClaim = startingRecipe(product,finishCode);
+      const recipeToClaim = startingRecipe(product,finishCode,structure.data?.groups??[]);
       // 4k R2: a logo the anonymous draft was holding is uploaded now, and
       // the layer that referenced nothing gets its `design_assets` id. Every
       // other field of the recipe is claimed verbatim (collision 23).
@@ -179,7 +193,7 @@ export function EditorNewPage({ productSlug, artwork = null }: { productSlug: st
       navigate(`/designer-studio/editor/${data.id}`, { replace: true });
     };
     void claim().catch(()=>setClaimFailed(true));
-  }, [session, user, product, localModel, artwork, authLoading, membershipLoading, staffLoading, isStaff, primaryBrand, navigate, setPendingLogos, finishCode]);
+  }, [session, user, product, localModel, artwork, authLoading, membershipLoading, staffLoading, isStaff, primaryBrand, navigate, setPendingLogos, finishCode,structure.data]);
 
   if (claimFailed) return <div className="m-auto text-sm" role="alert">
     {language==="en" ? "Couldn't save your design. " : "未能儲存設計。"}

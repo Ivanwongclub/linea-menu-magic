@@ -78,7 +78,9 @@ const Contact = () => {
       formRef.current?.scrollIntoView({ block: "center" });
     } catch (err) {
       setFailure(
-        err instanceof Error && err.message.includes("Too many")
+        err instanceof Error && err.message.includes("Production review:")
+          ? copy("Open the saved design and review the current production rules before requesting a quote.","請開啟已儲存的設計，按最新生產規則覆核後再詢價。","请打开已保存的设计，按最新生产规则复核后再询价。")
+          : err instanceof Error && err.message.includes("Too many")
           ? copy('Please wait ten minutes before sending another request.','請於十分鐘後再提交。','请于十分钟后再提交。')
           : copy('Unable to confirm receipt. Check your details and connection, then retry.','未能確認收件，請檢查資料及網絡後重試。','未能确认收件，请检查资料和网络后重试。'),
       );

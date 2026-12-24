@@ -11,7 +11,7 @@ export const free:Policy={mode:"free",link:"",colour:true,finish:true,text:true,
 export function validPolicy(p:Policy){
   return !!p && ["free","linked","fixed"].includes(p.mode) && typeof p.link==="string" &&
     (p.mode!=="linked" || (!!p.link.trim() && p.link.length<=50)) && operations.every(k=>typeof p[k]==="boolean")
-    && Array.isArray(p.finishes) && p.finishes.every(code=>codes.includes(code));
+    && Array.isArray(p.finishes) && (p.mode==="fixed"||!p.finish||p.finishes.length>0) && p.finishes.every(code=>codes.includes(code));
 }
 export function units(groups:StructureGroup[]){
   const result:StructureGroup[]=[], links=new Map<string,StructureGroup>();
@@ -79,4 +79,39 @@ export function enforce(before:DraftRecipe,after:DraftRecipe,groups:StructureGro
     }
   }
   return next;
+}
+
+/** Diagnose old drafts without mutating the customer's saved appearance. */
+export function reviewProduction(r:DraftRecipe, groups:StructureGroup[]){
+  for(const g of groups){
+    const p=g.policy;
+    if(!p)continue;
+    const hidden=new Set(r.hidden_groups);
+    const appearance=(i:number)=>[r.part_colours?.[i],r.part_gradients?.[i],r.part_finishes?.[i],hidden.has(i)];
+    const first=appearance(g.indices[0]);
+    if(p.mode==="linked" && g.indices.some(i=>!same(appearance(i),first)))return g.name;
+    if(!permitted(p,"finish") && (r.finish_id && r.finish_id!==finishKeys[3] || g.indices.some(i=>r.part_finishes?.[i])))return g.name;
+    if(permitted(p,"finish") && g.indices.some(i=>!p.finishes.includes(codes[finishKeys.indexOf(r.part_finishes?.[i]??r.finish_id??finishKeys[3])])))return g.name;
+    const clean:DraftRecipe={...r,base_colour:undefined,colour_id:null,base_colour_hex:undefined,base_gradient:undefined,
+      base_opacity:r.base_opacity===1?1:undefined,hidden_groups:[],part_colours:{},part_gradients:{},
+      layers:[],zones:[],paint_groups:[]};
+    if(!enforce(clean,{...r,zones:r.zones??[],paint_groups:r.paint_groups??[]},[g]))return g.name;
+  }
+  return null;
+}
+
+// On a new design, preserve the requested finish wherever production allows it.
+// Only initialise missing overrides. Saved designs are reviewed separately.
+export function productionDefaults(recipe:DraftRecipe,groups:StructureGroup[]){
+  if(!groups.some(g=>g.policy))return recipe;
+  const base=groups.some(g=>!permitted(g.policy,"finish"))?finishKeys[3]:recipe.finish_id??finishKeys[3];
+  const parts:Record<string,string>={};
+  for(const g of groups){
+    const p=g.policy;
+    if(!p||!permitted(p,"finish"))continue;
+    const desired=recipe.finish_id??base;
+    const chosen=p.finishes.includes(codes[finishKeys.indexOf(desired)])?desired:finishKeys[codes.indexOf(p.finishes[0])];
+    if(chosen&&chosen!==base)for(const id of g.indices)parts[id]=chosen;
+  }
+  return {...recipe,finish_id:base,...(Object.keys(parts).length?{part_finishes:parts}:{})};
 }

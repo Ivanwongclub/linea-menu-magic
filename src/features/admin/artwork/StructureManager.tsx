@@ -317,6 +317,7 @@ function Edit({
   const group = groups[active];
   const highlighted = selected.length ? selected : group?.indices;
   useEffect(() => {
+    scene.current?.testFinish();
     if (highlighted) scene.current?.show(ends, new Set(highlighted), new Set(), solo, false);
   }, [highlighted, ends, solo]);
   function open(i: number) {
@@ -474,7 +475,10 @@ function Edit({
       {group && (!valid || state === "invalid") && (
         <p role="alert">{t("請使用不重複的組名。", "Use a unique name for each group.", "请使用不重复的组名。")}</p>
       )}
-      {shape && <Production {...{groups,change,busy,dirty}} marked={markedGroups} meshes={shape.meshes} modelKey={m.key}/>}
+      {shape && <Production preview={(ids,finish)=>{
+        scene.current?.testFinish(finish===undefined?undefined:finishNames[finish]);
+        scene.current?.show(ends,new Set(ids.length?ids:highlighted),new Set(),false,false);
+      }} {...{groups,change,busy,dirty}} marked={markedGroups} meshes={shape.meshes} modelKey={m.key}/>}
       <div className="grid gap-3 lg:grid-cols-[295px_1fr_290px]">
         <fieldset disabled={busy} className="border rounded p-2 max-h-[570px] overflow-auto">
           <h2 className="p-2 font-semibold">{t("結構", "Structure", "结构")}</h2>

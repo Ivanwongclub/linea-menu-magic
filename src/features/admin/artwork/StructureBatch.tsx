@@ -1,3 +1,4 @@
+import {BatchProduction} from "./BatchProduction";
 import { useArtworkText } from "@/features/admin/artwork/useArtworkText";
 import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
@@ -137,7 +138,7 @@ export function StructureBatch({
     }
   }
   return (
-    <section className="space-y-4">
+    <section className="space-y-4"><BatchProduction {...{list,en,lock}} disabled={busy}/>
       <div className="rounded-lg bg-teal-50 p-4 space-y-3">
         <div className="flex gap-2 flex-wrap items-center">
           <h2 className="text-lg font-semibold mr-auto">{t("批量覆核", "Batch review")}</h2>

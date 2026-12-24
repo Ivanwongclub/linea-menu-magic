@@ -1,3 +1,4 @@
+import {finishSummary} from "./finishSummary";
 import {useI18n} from "@/features/i18n/I18nProvider";
 import { useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -60,7 +61,7 @@ export type Ticket = {
   updated: string;
   guest: boolean;
   contact: { name: string; email: string; phone: string; company: string };
-  snapshot?: { recipe: { finish_id?: string; size_variant_id?: string; layers?: unknown[] } };
+  snapshot?: { production?: {revision:number;linked:number;fixed:number;parts?:number}; recipe: { part_finishes?:Record<string,string>;hidden_groups?:number[];finish_id?: string; size_variant_id?: string; layers?: unknown[] } };
   draft?: Quote;
   events: Entry[];
 };
@@ -475,10 +476,11 @@ function Workspace({ staff, token, uid }: { staff: boolean; token: string; uid: 
                         </form>}
                     </section>
                   )}
+                  {r.snapshot?.production && <p>{tr("Production revision","生產版本","生产版本")} {r.snapshot.production.revision} · {tr("Linked","聯動","联动")} {r.snapshot.production.linked} · {tr("Fixed","固定")} {r.snapshot.production.fixed}</p>}
                   {r.snapshot && (
                     <details className="bg-stone-50 p-3">
                       <summary className="cursor-pointer">
-                        {tr("Design at submission ·", "提交時的設計 ·", "提交时的设计 ·")} {r.product} {String(r.snapshot.recipe?.finish_id || "")} ·{" "}
+                        {tr("Design at submission ·", "提交時的設計 ·", "提交时的设计 ·")} {r.product} {finishSummary(r.snapshot)} ·{" "}
                         {Array.isArray(r.snapshot.recipe?.layers) ? r.snapshot.recipe.layers.length : 0}{" "}
                         {language === "en" ? (r.snapshot.recipe?.layers?.length === 1 ? "layer" : "layers") : tr("","個圖層","个图层")}
                       </summary>
